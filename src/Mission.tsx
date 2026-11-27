@@ -520,6 +520,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
       cur = { b, id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: cp[0], oy: cp[1], on: false, key, sc: loadPos()[key]?.[2] };
       window.clearTimeout(timer);
       if (editRef.current) { cur.on = true; setSelKey(key); b.style.zIndex = '30'; try { b.setPointerCapture(e.pointerId); } catch { /* */ } return; }
+      if (!editRef.current) { cur = null; return; } // поза режимом розстановки довге натискання показує підказку, а не тягне кнопку
       timer = window.setTimeout(() => { if (!cur) return; cur.on = true; b.style.zIndex = '30'; b.style.outline = '2px dashed #7ee0ff'; b.style.opacity = '0.85'; try { b.setPointerCapture(cur.id); navigator.vibrate?.(25); } catch { /* */ } }, 450);
     };
     const move = (e: PointerEvent) => {
@@ -738,7 +739,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
             <button style={nb(false, false)} onClick={() => { setHelp(true); setMore(false); }}>📖 Довідка: як усе працює</button>
             <button style={nb(false, false)} onClick={() => { resetTutorial(); setTutKey(k => k + 1); setMore(false); }}>Повторити навчання</button>
             <button style={nb(false, false)} onClick={() => { try { localStorage.removeItem('ap_btnpos'); } catch { /* */ } setBtnEpoch(n => n + 1); }}>Скинути позиції кнопок</button>
-            <div style={{ opacity: 0.6, maxWidth: 200, lineHeight: 1.35 }}>{touch ? '1 палець — рухати карту, 2 — обертати, щипок — масштаб, довге натискання — повернути бійця. Довге натискання на кнопці — перемістити її.' : 'ЛКМ із затисканням — рухати карту, ПКМ із затисканням — обертати, колесо — масштаб, затиснуте колесо — пауза (в реальному часі). Клік ПКМ — повернути бійця.'}</div>
+            <div style={{ opacity: 0.6, maxWidth: 200, lineHeight: 1.35 }}>{touch ? '1 палець — рухати карту, 2 — обертати, щипок — масштаб, довге натискання — повернути бійця. Довге натискання на кнопці — підказка. Переставити кнопки: ⚙ → «Налаштувати кнопки».' : 'ЛКМ із затисканням — рухати карту, ПКМ із затисканням — обертати, колесо — масштаб, затиснуте колесо — пауза (в реальному часі). Клік ПКМ — повернути бійця.'}</div>
             <div style={{ opacity: 0.45, textAlign: 'center' }}>{VERSION}</div>
           </div>
         )}
