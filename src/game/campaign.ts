@@ -107,8 +107,8 @@ function mkSoldier(c: Campaign, name: string, bio: string, cls?: ClassId): Soldi
 
 export function newCampaign(difficulty: Difficulty, seed = Date.now() >>> 0, sandbox = false): Campaign {
   const c: Campaign = {
-    v: 1, rng: seed, difficulty, missionNo: 1, objective: 'clear', biome: 'ruins', mapSize: 44, roster: [], fallen: [], scrap: 3,
-    tech: { armor: false, optics: false, kits: false, grenades: false }, nextId: 1, over: false, weapons: ['rifle', 'smg', 'p01', 'a01'], armors: ['none'], helmets: ['none', 'cap'], gears: ['kneepads'], boss: false, risky: false, variant: 0, rt: false, options: [],
+    v: 1, rng: seed, difficulty, rt: true, missionNo: 1, objective: 'clear', biome: 'ruins', mapSize: 44, roster: [], fallen: [], scrap: 3,
+    tech: { armor: false, optics: false, kits: false, grenades: false }, nextId: 1, over: false, weapons: ['rifle', 'smg', 'p01', 'a01'], armors: ['none'], helmets: ['none', 'cap'], gears: ['kneepads'], boss: false, risky: false, variant: 0, options: [],
   };
   for (const r of shuffle(ROSTER, c).slice(0, DEPLOY)) c.roster.push(mkSoldier(c, r.name, r.bio));
   c.biome = pickBiome(c);
@@ -246,7 +246,7 @@ export function load(sandbox = false): Campaign | null {
     c.weapons ??= ['rifle', 'smg'];
     c.armors ??= ['none'];
     c.helmets ??= ['none', 'cap']; c.gears ??= ['kneepads'];
-    c.boss ??= false; c.risky ??= false; c.variant ??= 0; c.rt ??= false;
+    c.boss ??= false; c.risky ??= false; c.variant ??= 0; if (!c.sandbox) c.rt = true; c.rt ??= true; // реальний час — основний режим кампанії
     c.options ??= [{ objective: c.objective, biome: c.biome, boss: false, risky: false }];
     for (const s of c.roster) { s.xp ??= 0; s.rank ??= 0; s.perks ??= []; s.perkPoints ??= 0; s.weapon ??= 'rifle'; s.armor ??= 'none'; s.cls ??= 'assault'; }
     return c;

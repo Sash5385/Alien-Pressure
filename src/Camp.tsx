@@ -153,11 +153,11 @@ export function Camp({ c, onChange, onStart, onMenu }: {
       </div>
       )}
       <div style={{ ...panel, display: 'grid', gap: 8, fontSize: 13, padding: 12 }}>
-        <span style={{ opacity: 0.8 }}>Режим бою</span>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+        {c.sandbox && <span style={{ opacity: 0.8 }}>Режим бою</span>}
+        {c.sandbox && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
         <button style={{ ...btn(!c.rt), padding: '8px 10px', fontSize: 13 }} onClick={() => act(x => setRt(x, false))}>Покроковий</button>
         <button style={{ ...btn(c.rt), padding: '8px 10px', fontSize: 13 }} title="Час іде сам, пауза на пробіл, швидкість ×0.5 або ×1" onClick={() => act(x => setRt(x, true))}>Реальний час</button>
-        </div>
+        </div>}
         <span style={{ opacity: 0.8 }}>Розмір карти</span>
         <div style={{ display: 'grid', gridTemplateColumns: `repeat(${narrow ? 2 : 4}, minmax(0, 1fr))`, gap: 6 }}>
         {([44, 64, 640, 1024] as const).map(n => (
