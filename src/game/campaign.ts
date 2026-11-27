@@ -32,6 +32,7 @@ export interface Campaign {
   armors: ArmorId[]; // разблокированная броня
   helmets?: string[]; gears?: string[]; // разблокированные каски и обвес
   boss: boolean; // следующая миссия — с боссом
+  losses?: number; // програні місії
   won?: boolean; // кампанію пройдено (фінальний бос переможений)
   endless?: boolean; // гра триває після фіналу
   risky: boolean; // рискованная: +2 пехотинца, +3 трофея
@@ -221,8 +222,12 @@ export function finishMission(c: Campaign, s: GameState, deployed: number[]) {
     c.missionNo += 1;
     c.options = pickOptions(c);
     chooseOption(c, 0);
-  } else c.over = true;
-  if (c.roster.length === 0) c.over = true;
+  } else { // поразка — не кінець: трофеїв нема, загиблі втрачені, та сама місія з новим вибором завдань
+    c.losses = (c.losses ?? 0) + 1;
+    c.options = pickOptions(c);
+    chooseOption(c, 0);
+  }
+  if (c.roster.length === 0) c.over = true; // кампанія завершується лише без жодного бійця
   if (c.sandbox) { fillSandbox(c); sandboxMission(c, keep); } // песочница: миссия и отряд сохраняются
 }
 

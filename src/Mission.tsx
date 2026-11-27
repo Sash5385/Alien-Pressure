@@ -790,10 +790,10 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
       {s.status !== 'playing' && (
         <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: '#0b0f18cc' }}>
           <div style={{ textAlign: 'center', ...glass, zoom: z, borderRadius: 22, padding: '24px 32px', maxWidth: 'calc(100vw - 32px)' }}>
-            <h1 style={{ margin: 0 }}>{s.status === 'won' ? 'Зачистку завершено' : 'Загін знищено'}</h1>
+            <h1 style={{ margin: 0 }}>{s.status === 'won' ? 'Зачистку завершено' : 'Місію провалено'}</h1>
             <p>Ходів: {s.turnNo} · вижило: {living(s, 'human').length}/{s.units.filter(u => u.team === 'human').length}</p>
             {s.status === 'lost' && <button style={{ ...cta(), marginRight: 8 }} onClick={() => onExit(s, true)}>Повторити місію</button>}
-            <button style={s.status === 'won' ? cta() : btn()} onClick={leave}>{s.status === 'won' ? 'До табору' : 'Далі (загін втрачено)'}</button>
+            <button style={s.status === 'won' ? cta() : btn()} onClick={leave}>{s.status === 'won' ? 'До табору' : 'До табору (без нагороди)'}</button>
           </div>
         </div>
       )}
