@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { runAlienTurn } from './game/ai';
-import { PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
+import { hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
 import { CLASSES } from './game/classes';
 import type { GameState, Unit } from './game/types';
 import { btn, cta, glass, loadUi, saveUi, UI_NAMES, UI_SCALES, VERSION } from './ui';
@@ -678,6 +678,11 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
       {/* ——— инфо о бойце и цели, по центру ——— */}
       <div style={{ position: 'absolute', top: narrow ? 172 : 50, left: '50%', transform: 'translateX(-50%)', width: narrow ? vw(94) : 560, display: 'grid', gap: 5, justifyItems: 'center', textAlign: 'center', pointerEvents: 'none', textShadow: '0 1px 2px #000' }}>
         <div style={{ fontWeight: 700 }}>{info}</div>
+        {sel && tgt && (() => { const P = hitParts(s, sel, tgt); if (!P) return null; const tot = Math.round(Math.min(95, Math.max(5, P.reduce((x, [, v]) => x + v, 0))));
+          return (
+            <div style={{ ...nbBase, borderRadius: 12, padding: '4px 10px', fontSize: narrow ? 11 : 12, fontWeight: 600, maxWidth: narrow ? vw(92) : 520, textAlign: 'center', boxShadow: OUTS, pointerEvents: 'auto' }}>
+              <b>Шанс {tot}%</b>{P.map(([l, v], i) => <span key={l} style={{ whiteSpace: 'nowrap' }}>{i === 0 ? ' = ' : ' · '}{l.toLowerCase()} <b style={{ color: i === 0 ? '#16213a' : v > 0 ? '#1f8a3a' : '#c0392b' }}>{i === 0 ? v : (v > 0 ? '+' : '−') + Math.abs(v)}</b></span>)}{tot === 95 || tot === 5 ? ` (межа ${tot}%)` : ''}
+            </div>); })()}
         {sel && sel.team === 'human' && (() => { const h = sel.hurt ?? [], c = (k: string) => h.includes(k) ? '#e23b3b' : '#4a5a6a'; return (
           <svg width="34" height="52" viewBox="0 0 34 52" role="img" aria-label="Стан частин тіла" style={{ pointerEvents: 'none' }}>
             <circle cx="17" cy="6" r="5" fill="#4a5a6a" /><rect x="10" y="13" width="14" height="17" rx="3" fill={c('torso')} />

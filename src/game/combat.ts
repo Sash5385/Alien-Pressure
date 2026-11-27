@@ -95,14 +95,43 @@ export function isFlanked(s: GameState, a: Unit, t: Unit): boolean {
 export const coverBonus = (s: GameState, shooter: Unit, target: Unit) => coverSource(s, shooter, target)?.bonus ?? 0;
 
 /** Шанс попадания, % — или null, если выстрел невозможен. */
-export function hitChance(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 0): number | null {
+/** Складники шансу влучити — той самий розрахунок, що й hitChance, але з підписами для гравця. */
+export function hitParts(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 0): [string, number][] | null {
+  const P: [string, number][] = [];
+  return calcHit(s, a, t, reaction, bonus, P) === null ? null : P;
+}
+/** Сума складників; out — якщо треба підписи (без нього нічого не виділяє: ШІ кличе це тисячі разів). */
+function calcHit(s: GameState, a: Unit, t: Unit, reaction: boolean, bonus: number, out?: [string, number][]): number | null {
   if (a.ammo <= 0 || a.hp <= 0 || t.hp <= 0 || a.team === t.team) return null;
   const dist = Math.hypot(a.x - t.x, a.y - t.y);
   if (dist > a.range || !los(s, a, t) || !canFire(a)) return null;
-  const c = a.aim - coverBonus(s, a, t) - Math.max(0, dist - a.falloffFrom) * a.falloff - (reaction ? 10 : 0)
-    - (a.fracture ? 20 : 0) - (a.team === 'alien' && hurtN(a, 'arm') === 1 ? 15 : 0) - (a.morale < 50 ? 10 : 0) + (t.team === 'alien' && !t.alert ? 15 : 0) + bonus - (a.suppressed ? 25 : 0) + heightBonus(s, a, t) - (a.team === 'human' && (a.sta ?? 100) < 30 ? Math.round((30 - (a.sta ?? 100)) / 2) : 0) - Math.round(encumbrance(a) * 8) + (a.stance === 'kneel' || a.stance === 'prone' ? a.kneelAim ?? 0 : 0) - (a.team === 'human' ? Math.round(a.rec ?? 0) : 0) - stanceDefense(a, t) + (a.stance === 'kneel' ? 5 : a.stance === 'prone' ? 10 : 0); // скрытая атака, умения, подавление, высота, стойка
-  const cat = catOf(a.weapon), tweak = cat === 'mg' ? (a.stance === 'prone' ? 10 : a.stance === 'kneel' ? 4 : -6) : cat === 'pistol' ? (dist <= 3 ? 10 : dist > 7 ? -6 : 0) : 0; // пулемёт — с сошек, пистолет — вблизи
-  return Math.round(Math.min(95, Math.max(5, c + tweak + (a.team === 'human' && isFlanked(s, a, t) ? 10 : 0))));
+  const cat = catOf(a.weapon);
+  let sum = a.aim; out?.push(['Влучність бійця', a.aim]);
+  const add = (l: string, v: number) => { if (v) { v = Math.round(v); sum += v; out?.push([l, v]); } };
+  add('Укриття цілі', -coverBonus(s, a, t));
+  add('Відстань понад прицільну', -Math.max(0, dist - a.falloffFrom) * a.falloff);
+  add('Постріл із засідки', reaction ? -10 : 0);
+  add('Перелом', a.fracture ? -20 : 0);
+  add('Поранена рука', a.team === 'alien' && hurtN(a, 'arm') === 1 ? -15 : 0);
+  add('Низька мораль', a.morale < 50 ? -10 : 0);
+  add('Ціль не насторожі', t.team === 'alien' && !t.alert ? 15 : 0);
+  add('Вміння', bonus);
+  add('Під придушенням', a.suppressed ? -25 : 0);
+  add('Висота', heightBonus(s, a, t));
+  add('Втома', a.team === 'human' && (a.sta ?? 100) < 30 ? -Math.round((30 - (a.sta ?? 100)) / 2) : 0);
+  add('Перевантаження', -Math.round(encumbrance(a) * 8));
+  add('Наколінники', a.stance === 'kneel' || a.stance === 'prone' ? a.kneelAim ?? 0 : 0);
+  add('Віддача', a.team === 'human' ? -Math.round(a.rec ?? 0) : 0);
+  add('Ціль лежить/присіла', -stanceDefense(a, t));
+  add(a.stance === 'prone' ? 'Лежачи' : 'З коліна', a.stance === 'kneel' ? 5 : a.stance === 'prone' ? 10 : 0);
+  add(cat === 'mg' ? 'Кулемет: позиція' : 'Пістолет: дистанція', cat === 'mg' ? (a.stance === 'prone' ? 10 : a.stance === 'kneel' ? 4 : -6) : cat === 'pistol' ? (dist <= 3 ? 10 : dist > 7 ? -6 : 0) : 0);
+  add('Фланг', a.team === 'human' && isFlanked(s, a, t) ? 10 : 0);
+  return sum;
+}
+
+export function hitChance(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 0): number | null {
+  const sum = calcHit(s, a, t, reaction, bonus);
+  return sum === null ? null : Math.round(Math.min(95, Math.max(5, sum)));
 }
 
 const has = (u: Unit, t: string) => (u.traits as string[]).includes(t) || (u.perks as string[]).includes(t) || u.cls === t;
