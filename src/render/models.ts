@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -173,6 +174,7 @@ function addGear(inner: THREE.Object3D, mixer: THREE.AnimationMixer, aim?: THREE
   items.push(box(0.17, 0.2, 0.025, met, 0.37, 0.4, -0.02, hips));
   inner.updateMatrixWorld(true);
   for (const it of items) it.host.attach(it.o);
+  mergeOnBones(items);
   if (aim) aim.stop();
 }
 
@@ -180,6 +182,37 @@ function addGear(inner: THREE.Object3D, mixer: THREE.AnimationMixer, aim?: THREE
 export interface Who { id: number; cls?: string; kind?: string; weapon?: string; helmet?: string; gear?: string[]; sec?: string; grenades?: number; mags?: number }
 const TONES = [0xffffff, 0xc89a78, 0x9a6a4a, 0xe2b48f];
 /** Детали внешности и экипировки: лицо, шлем, знаки класса; у пришельцев — светящиеся глаза, шипы, пластины. Позиции в системе модели, привязка к костям. */
+
+/** Одна спільна матеріал-«фарба» для злитого спорядження: колір у вершинах. */
+const MERGED_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.08, flatShading: true });
+/** Злити дрібні деталі на кожній кістці в один меш: десятки викликів відмальовки → один на кістку. Світні й прозорі лишаються окремо. */
+function mergeOnBones(items: { o: THREE.Object3D; host: THREE.Object3D }[]) {
+  const byHost = new Map<THREE.Object3D, THREE.Mesh[]>();
+  for (const { o, host } of items) {
+    const m = o as THREE.Mesh, mat = m.material as THREE.MeshStandardMaterial;
+    if (!m.isMesh || Array.isArray(m.material) || !mat?.color || mat.transparent || (mat.emissiveIntensity > 0 && mat.emissive && mat.emissive.getHex() !== 0) || m.children.length) continue;
+    let a = byHost.get(host); if (!a) byHost.set(host, a = []); a.push(m);
+  }
+  const mat = MERGED_MAT.clone(); // своя копія на персонажа: GameView міняє матеріали юніта (світіння прибульців)
+  for (const [host, list] of byHost) {
+    if (list.length < 2) continue;
+    const geos: THREE.BufferGeometry[] = [];
+    for (const m of list) {
+      m.updateMatrix();
+      const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      const c = (m.material as THREE.MeshStandardMaterial).color, n = g.attributes.position.count, col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geos.push(g);
+    }
+    const merged = mergeGeometries(geos, false); geos.forEach(g => g.dispose());
+    if (!merged) continue;
+    for (const m of list) { host.remove(m); m.geometry.dispose(); }
+    const mm = new THREE.Mesh(merged, mat); mm.castShadow = true; mm.userData.gearMerged = true; host.add(mm);
+  }
+}
+
 function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose: THREE.AnimationAction | undefined, name: ModelName, who: Who) {
   if (pose) { pose.play(); mixer.update(0); }
   inner.updateMatrixWorld(true);
@@ -265,6 +298,7 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
   }
   inner.updateMatrixWorld(true);
   for (const it of items) it.host.attach(it.o);
+  mergeOnBones(items);
   pose?.stop();
 }
 

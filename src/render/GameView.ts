@@ -73,6 +73,10 @@ export class GameView {
   private ray = new THREE.Raycaster();
   private ground: THREE.Mesh;
   private coverMeshes = new Map<string, THREE.Object3D>();
+  private coverBatches: THREE.InstancedMesh[] = []; private batchDirty = false; private frameNo = 0; // однакові укриття малюються одним викликом
+  private shared = new Map<string, THREE.Material | THREE.BufferGeometry>();
+  private sharedMat(k: string, make: () => THREE.Material) { let m = this.shared.get('m' + k) as THREE.Material | undefined; if (!m) { m = make(); this.shared.set('m' + k, m); } return m; }
+  private sharedGeo(k: string, make: () => THREE.BufferGeometry) { let g = this.shared.get('g' + k) as THREE.BufferGeometry | undefined; if (!g) { g = make(); this.shared.set('g' + k, g); } return g; }
   private fogData!: Uint8Array;
   private fogTex!: THREE.DataTexture;
   private unitMeshes = new Map<number, THREE.Object3D>();
@@ -268,9 +272,12 @@ export class GameView {
       if (this.state.huge) { if (this.skyMesh) this.skyMesh.position.set(this.controls.target.x, 0, this.controls.target.z); this.hugeT += rawDt; if (this.hugeT > 0.15) { this.hugeT = 0; this.updateHuge(); } }
       if (this.prints.length) { const now = this.clock.elapsedTime; this.prints = this.prints.filter(p => { const k = (now - p.t0) / 40; if (k >= 1) { this.scene.remove(p.m); (p.m.material as THREE.Material).dispose(); return false; } (p.m.material as THREE.MeshLambertMaterial).opacity = 0.38 * (1 - k); return true; }); }
       if (this.leaves) { const tr = this.treeSpots.filter(t => this.coverMeshes.has(t.k)); this.leaves.ambient(dt, this.controls.target.x, this.controls.target.z, tr); this.leaves.update(dt); }
+      const byId = new Map<number, Unit>(); for (const v of this.state.units) byId.set(v.id, v); // один прохід замість пошуку для кожного юніта
+      const camT = this.controls.target, farR2 = this.state.huge ? 40 * 40 : 1e9;
+      this.frameNo = (this.frameNo + 1) % 1024;
       for (const [id, m] of this.unitMeshes) {
         const g = this.goals.get(id);
-        const u = this.state.units.find(v => v.id === id);
+        const u = byId.get(id);
         if (g && !this.dying.has(id)) {
           // постоянная скорость к цели (без рывков); при большом отставании догоняем быстрее
           const dx = g.x - m.position.x, dz = g.z - m.position.z, dist = Math.hypot(dx, dz);
@@ -286,7 +293,7 @@ export class GameView {
           }
           m.position.y += (g.y - m.position.y) * (1 - Math.exp(-14 * dt)); // плавный подъём/спуск по рельефу
           const runA = this.rigs.get(id)?.actions.get(this.anim.get(id) === 'Run_Gun' ? 'Run_Gun' : 'Run');
-          if (runA) runA.timeScale = (0.6 + nv * 0.18) / slowMul(this.state.units.find(v => v.id === id)!);
+          if (runA) runA.timeScale = (0.6 + nv * 0.18) / slowMul(u!);
           const rn = this.rigs.get(id)?.actions.has('Run_Gun') && this.rigs.get(id)?.armed ? 'Run_Gun' : 'Run';
           if (dist > 0.12 && this.rigs.has(id)) this.play(id, rn);
           else if (this.anim.get(id) === 'Run' || this.anim.get(id) === 'Run_Gun') this.play(id, 'Idle');
@@ -330,7 +337,8 @@ export class GameView {
           m.rotation.y += d * (1 - Math.exp(-10 * dt));
         }
         if (sp?.modBase) { sp.mod.forEach((b, i) => b.quaternion.copy(sp.modBase![i])); sp.modBase = undefined; } // микшер пишет кости только при смене позы
-        if (m.visible) this.rigs.get(id)?.mixer.update(dt * TS);
+        const far = (m.position.x - camT.x) ** 2 + (m.position.z - camT.z) ** 2 > farR2; // далекі юніти анімуються вчетверо рідше
+        if (m.visible && (!far || (this.frameNo + id) % 4 === 0)) this.rigs.get(id)?.mixer.update(dt * TS * (far ? 4 : 1));
         if (sp && u && !this.dying.has(id)) { sp.modBase = sp.mod.map(b => b.quaternion.clone()); const pk = Math.max(0, sp.inner.rotation.x - 0.1) / 1.35; this.proneArms(sp, pk); this.lookAtTarget(sp, m, u, id, dt, pk); applyTwoHands(sp); }
       }
       const tt = this.clock.elapsedTime;
@@ -391,13 +399,13 @@ export class GameView {
     const g = new THREE.Group();
     g.position.set(x + 0.5, this.hy(x, y), y + 0.5);
     g.rotation.y = hash;
-    const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(t === 'full' ? 0.55 : 0.42, 0), new THREE.MeshStandardMaterial({ color: [0x7d7a72, 0x6e6c66, 0x8a867a][hash % 3], roughness: 1, flatShading: true }));
+    const rock = new THREE.Mesh(this.sharedGeo('rock' + t, () => new THREE.IcosahedronGeometry(t === 'full' ? 0.55 : 0.42, 0)), this.sharedMat('rock' + (hash % 3), () => new THREE.MeshStandardMaterial({ color: [0x7d7a72, 0x6e6c66, 0x8a867a][hash % 3], roughness: 1, flatShading: true })));
     rock.scale.set(1.05, t === 'full' ? 1.55 : 0.75, 0.95);
     rock.position.y = t === 'full' ? 0.62 : 0.26;
     rock.castShadow = rock.receiveShadow = true;
     g.add(rock);
     if (t === 'full') {
-      const small = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 0), rock.material);
+      const small = new THREE.Mesh(this.sharedGeo('rocks', () => new THREE.IcosahedronGeometry(0.28, 0)), rock.material);
       small.position.set(0.3, 0.2, 0.25); small.castShadow = true;
       g.add(small);
     }
@@ -499,13 +507,13 @@ export class GameView {
     g.position.set(x + 0.5, this.hy(x, y), y + 0.5);
     g.rotation.y = hash;
     if (t === 'half') {
-      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), new THREE.MeshStandardMaterial({ color: 0x3f7a2e, flatShading: true }));
+      const b = new THREE.Mesh(this.sharedGeo('bush', () => new THREE.IcosahedronGeometry(0.42, 0)), this.sharedMat('bush', () => new THREE.MeshStandardMaterial({ color: 0x3f7a2e, flatShading: true })));
       b.position.y = 0.3; b.scale.set(1.1, 0.8, 1.1); b.castShadow = true;
       g.add(b);
     } else {
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.8, 6), new THREE.MeshStandardMaterial({ color: 0x5a3f25 }));
+      const trunk = new THREE.Mesh(this.sharedGeo('trunk', () => new THREE.CylinderGeometry(0.08, 0.12, 0.8, 6)), this.sharedMat('trunk', () => new THREE.MeshStandardMaterial({ color: 0x5a3f25 })));
       trunk.position.y = 0.4; trunk.castShadow = true;
-      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.4, 7), new THREE.MeshStandardMaterial({ color: 0x2f6a2a, flatShading: true }));
+      const crown = new THREE.Mesh(this.sharedGeo('crown', () => new THREE.ConeGeometry(0.5, 1.4, 7)), this.sharedMat('crown', () => new THREE.MeshStandardMaterial({ color: 0x2f6a2a, flatShading: true })));
       crown.position.y = 1.3; crown.castShadow = true;
       g.add(trunk, crown);
     }
@@ -1102,7 +1110,7 @@ void main(){
     const mat = { half: new THREE.MeshStandardMaterial({ color: 0x6b6254 }), full: new THREE.MeshStandardMaterial({ color: 0x4a4f57 }) };
     const boxOf = (t: 'half' | 'full', x: number, y: number) => {
       const h = t === 'half' ? 0.6 : 1.4;
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.9, h, 0.9), mat[t]);
+      const box = new THREE.Mesh(this.sharedGeo('box' + t, () => new THREE.BoxGeometry(0.9, h, 0.9)), mat[t]);
       box.position.set(x + 0.5, this.hy(x, y) + h / 2, y + 0.5);
       box.castShadow = box.receiveShadow = true;
       return box as THREE.Object3D;
@@ -1127,6 +1135,33 @@ void main(){
       }
       this.scene.add(m);
       this.coverMeshes.set(`${x},${y}`, m);
+    }
+    this.batchCover();
+  }
+
+  /** Пакетування: однакові меші укриттів (геометрія + матеріал) — один InstancedMesh замість сотень викликів. */
+  private batchCover() {
+    for (const b of this.coverBatches) { this.scene.remove(b); b.dispose(); }
+    this.coverBatches = [];
+    const groups = new Map<string, THREE.Mesh[]>();
+    for (const o of this.coverMeshes.values()) {
+      o.updateMatrixWorld(true);
+      o.traverse(c => {
+        const m = c as THREE.Mesh;
+        if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh || (m as THREE.InstancedMesh).isInstancedMesh) return;
+        if (m.userData.batched) m.visible = true;
+        const mk = Array.isArray(m.material) ? m.material.map(q => q.uuid).join(',') : m.material.uuid;
+        const k = m.geometry.uuid + '|' + mk;
+        let a = groups.get(k); if (!a) groups.set(k, a = []); a.push(m);
+      });
+    }
+    for (const list of groups.values()) {
+      if (list.length < 3) continue;
+      const f = list[0], im = new THREE.InstancedMesh(f.geometry, f.material, list.length);
+      list.forEach((m, i) => { im.setMatrixAt(i, m.matrixWorld); m.visible = false; m.userData.batched = true; });
+      im.castShadow = f.castShadow; im.receiveShadow = f.receiveShadow;
+      im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
+      this.scene.add(im); this.coverBatches.push(im);
     }
   }
 
@@ -1431,10 +1466,11 @@ void main(){
     for (const [k, m] of this.coverMeshes) {
       const [cx, cy] = k.split(',').map(Number);
       if (this.state.cover[cy][cx] === 'none') {
-        this.scene.remove(m); this.coverMeshes.delete(k);
+        this.scene.remove(m); this.coverMeshes.delete(k); this.batchDirty = true;
         if (this.sndReady && performance.now() - this.crumbleAt > 400) { this.crumbleAt = performance.now(); sfx('crumble'); }
       }
     }
+    if (this.batchDirty) { this.batchDirty = false; this.batchCover(); }
     this.syncTactics();
     for (const b of this.state.beacons) {
       const m = this.beaconMeshes.get(`${b.x},${b.y}`);
@@ -1457,7 +1493,7 @@ void main(){
       for (let yy = h.hs.y; yy < h.hs.y + h.hs.h; yy++) for (let xx = h.hs.x; xx < h.hs.x + h.hs.w; xx++) {
         const rk = this.makeRock('half', xx, yy, xx * 3 + yy);
         this.scene.add(rk);
-        this.coverMeshes.set(`${xx},${yy}`, rk);
+        this.coverMeshes.set(`${xx},${yy}`, rk); this.batchDirty = true;
       }
     }
     for (const [k, g] of this.bridgeMeshes) {

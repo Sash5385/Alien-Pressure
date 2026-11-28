@@ -52,12 +52,16 @@ export class Particles {
     this.c0.set([a.r, a.g, a.b], i * 3); this.c1.set([b.r, b.g, b.b], i * 3);
     this.age[i] = 0; this.life[i] = p.life; this.s0[i] = p.size; this.grow[i] = p.grow ?? 0; this.a0[i] = p.a ?? 1;
     this.phys.set([p.drag ?? 1, p.buoy ?? 0, p.grav ?? 0, p.wind ?? 0], i * 4);
+    this.live++;
   }
+  private live = 0; // скільки частинок ще живі: якщо нуль — кадр без роботи й без пересилання в GPU
   update(dt: number, wind: { x: number; z: number }, scale: number) {
     this.mat.uniforms.uScale.value = scale;
+    if (this.live <= 0) { this.points.visible = false; return; }
+    this.points.visible = true; let alive = 0;
     for (let i = 0; i < this.n; i++) {
       if (this.age[i] >= this.life[i]) { if (this.al[i] !== 0) { this.al[i] = 0; } continue; }
-      this.age[i] += dt; const k = Math.min(1, this.age[i] / this.life[i]);
+      alive++; this.age[i] += dt; const k = Math.min(1, this.age[i] / this.life[i]);
       const dr = Math.exp(-this.phys[i * 4] * dt), w = this.phys[i * 4 + 3];
       this.vel[i * 3] = this.vel[i * 3] * dr + wind.x * w * dt;
       this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * dr + (this.phys[i * 4 + 1] - this.phys[i * 4 + 2]) * dt;
@@ -67,6 +71,7 @@ export class Particles {
       this.sz[i] = Math.max(0, this.s0[i] * (1 + this.grow[i] * k));
       this.al[i] = this.a0[i] * Math.min(1, k * 8) * (1 - k) * (1 - k * 0.3); // швидка поява, плавне згасання
     }
+    this.live = alive;
     for (const n of ['position', 'aColor', 'aSize', 'aAlpha']) (this.geo.attributes[n] as THREE.BufferAttribute).needsUpdate = true;
   }
 }

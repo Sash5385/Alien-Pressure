@@ -557,6 +557,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
   return (
     <div style={{ position: 'fixed', inset: 0, color: '#d8dccf', fontFamily: 'system-ui, sans-serif', fontSize: 14 }}>
       <div ref={host} style={{ position: 'absolute', inset: 0 }} />
+      {view.current?.getQuality() === 'low' && <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: 'radial-gradient(ellipse at center, transparent 55%, rgba(10,14,24,.28) 100%)' }} />}
       {help && <Help onClose={() => setHelp(false)} />}
       {brief ? (() => { const a = actOf(s.missionNo); return (
         <div role="dialog" aria-label="Брифінг" style={{ position: 'fixed', inset: 0, zIndex: 40, display: 'grid', placeItems: 'center', background: 'rgba(22,33,58,.55)', padding: 16 }}>
