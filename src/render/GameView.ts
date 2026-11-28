@@ -157,9 +157,9 @@ export class GameView {
     this.scene.fog = new THREE.Fog(0x0b0e0c, 36, Math.max(90, n * 2.4));
 
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.3, 300);
-    this.camera.position.set(n / 2, 16, n - 1); // сначала смотрим на точку высадки (юг карты)
+    this.camera.position.set(n / 2, 10, n - 3); // спочатку дивимось на точку висадки (південь карти), ближче — щоб бійців було видно на телефоні
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(n / 2, 0, n - 13);
+    this.controls.target.set(n / 2, 0, n - 12);
     if (state.scn) { const hs = state.units.filter(u => u.team === 'human'), cx = hs.reduce((a, u) => a + u.x, 0) / (hs.length || 1) + 0.5, cz = hs.reduce((a, u) => a + u.y, 0) / (hs.length || 1) + 0.5; this.controls.target.set(cx, 0, cz); this.camera.position.set(cx, 15, cz + 12); } // квартал: смотрим на отряд
     this.controls.maxPolarAngle = Math.PI / 2.2;
     this.controls.minDistance = 6;
@@ -335,7 +335,7 @@ export class GameView {
       }
       const tt = this.clock.elapsedTime;
       for (const g of this.fireMeshes.values()) { // полум'я частинками (без окремих ламп: зміна кількості світла гальмує телефон)
-        fireEmit(this.fxA, this.fxN, g.position.x, g.position.y, g.position.z, dt);
+        fireEmit(this.fxA, this.fxN, g.position.x, g.position.y, g.position.z, this.quality === 'low' ? dt * 0.45 : dt); // на слабкій графіці — менше частинок
       }
       if (!this.fxA.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
       { const h = this.renderer.domElement.height, sc = h * 0.5 / Math.tan((this.camera.fov * Math.PI) / 360), w = windVec(tt); this.fxA.update(dt, w, sc); this.fxN.update(dt, w, sc); }
@@ -2223,7 +2223,7 @@ void main(){
     light.position.set(to.x, to.y + 0.9, to.z);
     this.scene.add(light);
     if (!this.fxA.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
-    explosionFx(this.fxA, this.fxN, to.x, to.y, to.z, Math.max(0.8, (res.r ?? BLAST) / BLAST));
+    explosionFx(this.fxA, this.fxN, to.x, to.y, to.z, Math.max(0.8, (res.r ?? BLAST) / BLAST), this.quality === 'low');
     { const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), new THREE.MeshBasicMaterial({ color: 0xfff1d0, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2; ring.position.set(to.x, to.y + 0.06, to.z); this.scene.add(ring); // ударна хвиля по землі
       void this.tween(420, k => { ring.scale.setScalar(0.3 + k * (res.r ?? BLAST) * 1.6); (ring.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k) * (1 - k); }).then(() => { this.scene.remove(ring); ring.geometry.dispose(); }); }

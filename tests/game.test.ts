@@ -1,0 +1,104 @@
+// Автотести бойової й кампанійної логіки: `npm test` (node:test + tsx).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createMission } from '../src/game/mission';
+import { canFire, hitChance, hitParts, immobile, living, moveRange, shoot } from '../src/game/combat';
+import { CATALOG } from '../src/game/catalog';
+import { bagOf } from '../src/game/inventory';
+import { finishMission, newCampaign } from '../src/game/campaign';
+import { actOf, FINAL_MISSION } from '../src/game/story';
+
+const soldier = (i: number, extra: Record<string, unknown> = {}) => ({ id: i + 1, name: 'S' + i, weapon: 'a06', armor: 'vest', cls: 'assault', traits: [], perks: [], bio: '', hpLoss: 0, fracture: false, att: [], ...extra });
+const mission = (o: Record<string, unknown> = {}) => createMission({ rng: 777, difficulty: 'normal', missionNo: 3, objective: 'clear', biome: 'ruins', size: 44, soldiers: [0, 1, 2, 3].map(i => soldier(i)), tech: { armor: false, optics: false, kits: false, grenades: false }, ...o } as never);
+const pair = () => { // боєць і прибулець поруч на відкритій землі
+  const s = mission(); const h = living(s, 'human')[0], a = living(s, 'alien')[0];
+  for (let y = 2; y < s.size - 2; y++) for (let x = 2; x < s.size - 4; x++) if ([0, 1, 2, 3].every(d => s.terrain[y][x + d] === 'ground' && s.cover[y][x + d] === 'none' && (s.height[y][x + d] ?? 0) === 0)) { h.x = x; h.y = y; a.x = x + 3; a.y = y; s.units = [h, a]; return { s, h, a }; }
+  throw new Error('немає вільної ділянки');
+};
+
+test('шанс влучання: у межах 5–95 і збігається з сумою складників', () => {
+  const { s, h, a } = pair();
+  const c = hitChance(s, h, a); const P = hitParts(s, h, a);
+  assert.ok(c !== null && P !== null);
+  assert.ok(c! >= 5 && c! <= 95);
+  assert.equal(c, Math.round(Math.min(95, Math.max(5, P!.reduce((x, [, v]) => x + v, 0)))));
+});
+
+test('без набоїв і поза дальністю стріляти не можна', () => {
+  const { s, h, a } = pair();
+  h.ammo = 0; assert.equal(hitChance(s, h, a), null);
+  h.ammo = 5; a.x = h.x + h.range + 3; assert.equal(hitChance(s, h, a), null);
+});
+
+test('руки: з однією пораненою — лише пістолет; прибулець з однією стріляє', () => {
+  const { h, a } = pair();
+  h.hurt = ['armL']; h.weapon = 'a06'; assert.equal(canFire(h), false);
+  h.weapon = 'p01'; assert.equal(canFire(h), true);
+  h.hurt = ['armL', 'armR']; assert.equal(canFire(h), false);
+  a.hurt = ['armL']; assert.equal(canFire(a), true);
+  a.hurt = ['armL', 'armR']; assert.equal(canFire(a), false);
+});
+
+test('ноги: одна — рух удвічі менший, дві — не рухається', () => {
+  const { h } = pair();
+  const full = moveRange(h);
+  h.hurt = ['legL']; assert.ok(moveRange(h) <= Math.ceil(full / 2) + 1);
+  h.hurt = ['legL', 'legR']; assert.equal(moveRange(h), 0); assert.equal(immobile(h), true);
+});
+
+test('з повного здоров’я один постріл не вбиває бійця (запобіжник на голову)', () => {
+  const { s, h, a } = pair();
+  for (let i = 0; i < 400; i++) {
+    h.hp = h.maxHp; h.hurt = []; h.down = false; h.revived = false; h.bleeding = false; a.ammo = 9; s.status = 'playing';
+    const r = shoot(s, a, h, false, 200);
+    if (r.dmg < h.maxHp) assert.ok(h.hp > 0, `постріл ${i}: −${r.dmg}, зона ${r.part}`);
+  }
+});
+
+test('каталог: 100 стволів, у кожній категорії всі різні, ціни в межах', () => {
+  assert.equal(CATALOG.length, 100);
+  assert.equal(new Set(CATALOG.map(g => g.id)).size, 100);
+  for (const cat of ['pistol', 'auto', 'rifle', 'mg'] as const) {
+    const g = CATALOG.filter(x => x.cat === cat);
+    assert.equal(new Set(g.map(x => JSON.stringify(x.stats))).size, 25, cat);
+    for (const x of g) { assert.ok(x.stats.dmg[0] >= 1 && x.stats.dmg[1] >= x.stats.dmg[0]); assert.ok(x.stats.cost >= 0 && x.stats.cost <= 14); }
+  }
+  assert.ok(CATALOG.filter(x => x.cat === 'pistol').every(x => x.stats.cost <= 8));
+});
+
+test('рюкзак: підсумки й рюкзак додають місця', () => {
+  const s = mission({ soldiers: [soldier(0, { gear: ['pouches', 'backpack'] }), soldier(1)] });
+  const [a, b] = living(s, 'human');
+  assert.equal(bagOf(a) - bagOf(b), 6);
+});
+
+test('навчальна перша місія: ясно і троє рядових прибульців', () => {
+  const s = mission({ missionNo: 1, intro: true });
+  const al = living(s, 'alien');
+  assert.equal(al.length, 3);
+  assert.equal(s.weather, 'clear');
+  assert.ok(al.every(u => u.kind === 'trooper'));
+});
+
+test('прибульці з номером місії міцнішають', () => {
+  const hp = (m: number) => living(mission({ missionNo: m }), 'alien').filter(u => u.kind === 'trooper')[0]?.maxHp ?? 0;
+  assert.ok(hp(14) > hp(2));
+});
+
+test('поразка не завершує кампанію, перемога веде далі', () => {
+  const c = newCampaign('normal', 4242);
+  const s = mission({ missionNo: 1 });
+  const ids = c.roster.slice(0, 2).map(x => x.id);
+  s.units.filter(u => u.team === 'human').forEach((u, i) => { u.id = ids[i % ids.length]; u.hp = i < 2 ? 0 : u.hp; });
+  s.status = 'lost';
+  finishMission(c, s, ids);
+  assert.equal(c.over, false);
+  assert.equal(c.missionNo, 1);
+  assert.ok(c.roster.length > 0);
+});
+
+test('сюжет: 15 місій, фінал на останній', () => {
+  assert.equal(FINAL_MISSION, 15);
+  assert.match(actOf(1).title, /Розділ 1/);
+  assert.match(actOf(FINAL_MISSION).title, /Фінал/);
+});

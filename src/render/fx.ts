@@ -74,21 +74,22 @@ export class Particles {
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** Вибух: спалах, вогняна куля, іскри, клуби диму, що піднімаються й розходяться. */
-export function explosionFx(add: Particles, norm: Particles, x: number, y: number, z: number, r: number) {
+export function explosionFx(add: Particles, norm: Particles, x: number, y: number, z: number, r: number, lite = false) {
+  const q = lite ? 0.5 : 1; // слабка графіка — удвічі менше частинок
   for (let i = 0; i < 6; i++) add.spawn({ x, y: y + 0.3, z, size: 1.2 * r, grow: 0.6, life: 0.14, c0: 0xfff0c0, c1: 0xff9030, a: 0.8 }); // спалах
-  for (let i = 0; i < 46; i++) { // вогняна куля: швидко розлітається й гасне, змінюючи колір від жовтого до червоного
+  for (let i = 0; i < 46 * q; i++) { // вогняна куля: швидко розлітається й гасне, змінюючи колір від жовтого до червоного
     const a = Math.random() * Math.PI * 2, e = rnd(-0.2, 1.2), sp = rnd(1.5, 4.5) * r;
     add.spawn({ x, y: y + 0.2, z, vx: Math.cos(a) * Math.cos(e) * sp, vy: Math.sin(e) * sp + 1, vz: Math.sin(a) * Math.cos(e) * sp, size: rnd(0.35, 0.65) * r, grow: 0.9, life: rnd(0.35, 0.7), c0: 0xffb24a, c1: 0x8a1a04, drag: 4.5, buoy: 2.5, a: 0.7 });
   }
-  for (let i = 0; i < 40; i++) { // іскри з гравітацією
+  for (let i = 0; i < 40 * q; i++) { // іскри з гравітацією
     const a = Math.random() * Math.PI * 2, sp = rnd(4, 9);
     add.spawn({ x, y: y + 0.3, z, vx: Math.cos(a) * sp, vy: rnd(2, 8), vz: Math.sin(a) * sp, size: 0.07, grow: -0.6, life: rnd(0.5, 1.1), c0: 0xfff0a0, c1: 0xff6a10, drag: 1.2, grav: 12 });
   }
-  for (let i = 0; i < 34; i++) { // дим: темні клуби повільно піднімаються, ростуть, зносяться вітром
+  for (let i = 0; i < 34 * q; i++) { // дим: темні клуби повільно піднімаються, ростуть, зносяться вітром
     const a = Math.random() * Math.PI * 2, d = rnd(0, 0.7) * r;
     norm.spawn({ x: x + Math.cos(a) * d, y: y + rnd(0.2, 0.8), z: z + Math.sin(a) * d, vx: Math.cos(a) * rnd(0.3, 1.2), vy: rnd(0.6, 1.8), vz: Math.sin(a) * rnd(0.3, 1.2), size: rnd(0.5, 0.85) * r, grow: 1.9, life: rnd(2.2, 3.6), c0: 0x2a2622, c1: 0x8a8682, drag: 1.3, buoy: 0.25, wind: 0.8, a: 0.5 });
   }
-  for (let i = 0; i < 26; i++) { // пил по землі — кільце, що розходиться
+  for (let i = 0; i < 26 * q; i++) { // пил по землі — кільце, що розходиться
     const a = (i / 26) * Math.PI * 2;
     norm.spawn({ x, y: y + 0.1, z, vx: Math.cos(a) * 5 * r, vy: 0.2, vz: Math.sin(a) * 5 * r, size: 0.45 * r, grow: 1.5, life: 0.9, c0: 0x8a7a5a, c1: 0xb8aa8a, drag: 4, a: 0.4 });
   }

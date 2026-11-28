@@ -37,6 +37,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
   const [achOpen, setAchOpen] = useState(false);
   const [arsenal, setArsenal] = useState<'weapon' | 'sec' | null>(null);
   const [equipTab, setEquipTab] = useState<EquipTab | null>(null);
+  const [tab, setTab] = useState<'mission' | 'squad' | 'store'>('squad');
   const [open, setOpen] = useState<'weapon' | 'armor' | 'helm' | 'gear' | 'cls' | 'att' | 'sec' | null>(null);
   const narrow = typeof window !== 'undefined' && window.innerWidth < 600;
   const ids = deploy.filter(id => c.roster.some(s => s.id === id));
@@ -101,6 +102,10 @@ export function Camp({ c, onChange, onStart, onMenu }: {
         <b style={{ border: `4px solid ${HN.line}`, background: HN.sel, borderRadius: 12, padding: '3px 12px', color: HN.fg, boxShadow: `0 4px 0 ${HN.line}` }}>{c.sandbox ? 'Пісочниця: усе відкрито' : `Трофеї: ${c.scrap}`}</b>
         </div>
       </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+        {([['mission', '🗺 Місія'], ['squad', '🪖 Загін'], ['store', '🛠 Склад']] as const).map(([k, n]) => <button key={k} style={{ ...btn(tab === k), padding: '10px 6px' }} onClick={() => setTab(k)}>{n}</button>)}
+      </div>
+      {tab === 'mission' && (<>
       {c.sandbox && (() => {
         const cur = { objective: c.objective, biome: c.biome, boss: c.boss, risky: c.risky, variant: c.variant ?? 0 };
         const set = (patch: Partial<typeof cur>) => act(x => sandboxMission(x, { ...cur, ...patch }));
@@ -175,6 +180,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
         {c.mapSize >= 640 && <button style={{ ...btn(worldMap), padding: '8px 10px', fontSize: 13 }} onClick={() => setWorldMap(true)}>🗺 Карта світу ({(c.cleared ?? []).length}/{LOCATIONS.length})</button>}
         </div>
       </div>
+      </>)}
       {equipTab && (() => { const sd = c.roster.find(x => x.id === selId) ?? c.roster[0]; if (!sd) return null; return <Equip c={c} soldier={sd} tab={equipTab} onClose={() => setEquipTab(null)}
         onEquip={(kind, id) => act(cc => kind === 'helm' ? setHelmet(cc, sd.id, id) : kind === 'armor' ? equip(cc, sd.id, 'armor', id) : toggleGearItem(cc, sd.id, id))}
         onBuy={(kind, id) => act(cc => unlockGear(cc, kind === 'helm' ? 'helmet' : kind, id))} />; })()}
@@ -224,6 +230,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
         </div>
       )}
 
+      {tab === 'squad' && (<>
       {(() => {
         const s = c.roster.find(x => x.id === selId) ?? c.roster[0];
         if (!s) return null;
@@ -237,7 +244,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
           <button key={lab} disabled={!k} onClick={() => { if (k === 'helm' || k === 'armor' || k === 'gear') setEquipTab(k); else if (k) setOpen(open === k ? null : k); }}
             style={{ textAlign: side === 'l' ? 'left' : 'right', padding: narrow ? '5px 6px' : '6px 9px', border: `3px solid ${HN.line}`, borderRadius: 12, background: open === k && k ? HN.sel : HN.solid, color: HN.fg, cursor: k ? 'pointer' : 'default', font: 'inherit', width: '100%', height: '100%', minWidth: 0, display: 'grid', alignContent: 'center',
               boxShadow: `0 3px 0 ${HN.line}` }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, justifyContent: side === 'l' ? 'flex-start' : 'flex-end', fontSize: narrow ? 10 : 11, flexWrap: 'wrap', letterSpacing: narrow ? '.04em' : '.2em', textTransform: 'uppercase', color: HN.dim }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, justifyContent: side === 'l' ? 'flex-start' : 'flex-end', fontSize: narrow ? 9 : 11, flexWrap: 'wrap', letterSpacing: narrow ? '.04em' : '.2em', textTransform: 'uppercase', color: HN.dim }}>
               {icon && (icon.startsWith('data:') ? <img src={icon} alt="" style={{ width: 28, height: 14, objectFit: 'contain', filter: 'none' }} /> : <span style={{ fontSize: 12 }}>{icon}</span>)}{lab}
             </div>
             <b style={{ fontSize: narrow ? 12 : 14, lineHeight: 1.1, display: 'block', overflowWrap: 'anywhere' }}>{val}</b>
@@ -304,7 +311,9 @@ export function Camp({ c, onChange, onStart, onMenu }: {
           </div>
         );
       })()}
+      </>)}
 
+      {tab === 'store' && (<>
       <div style={{ ...panel, display: 'grid', gridTemplateColumns: `repeat(${narrow ? 1 : symCols(1 + Object.keys(TECH_INFO).length, 5)}, minmax(0, 1fr))`, gap: 8 }}>
         <button style={btn(false, c.roster.length >= MAX_ROSTER)} onClick={() => act(recruit)}>
           Найняти бійця ({COST.recruit}) · {c.roster.length}/{MAX_ROSTER}
@@ -326,6 +335,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
           {c.armors.length === Object.keys(ARMORS).length && <span style={{ opacity: 0.7, gridColumn: '1 / -1', textAlign: 'center' }}>Усе відкрито.</span>}
         </div>
       </div>
+      </>)}
 
       {msg && <div style={{ color: '#ff8a8a' }}>{msg}</div>}
       {c.fallen.length > 0 && (
