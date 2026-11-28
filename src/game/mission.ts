@@ -387,6 +387,14 @@ export function createMission(o: MissionOpts): GameState {
   const aliens = kinds.slice(0, chosen.length).map((k, i) => { const a = alien(1000 + i, k, k === 'trooper' ? ++tn : 0, chosen[i][0], chosen[i][1], o.difficulty); a.grp = i % Math.max(1, centers.length); return a; });
 
   const bossU = o.boss ? aliens.find(a => a.kind === 'commander') : undefined;
+  { // крива складності: з кожною місією прибульці трохи міцніші й влучніші (до +42% HP і +10 влучності на 15-й), з 6-ї важкі в броні
+    const m = Math.max(0, o.missionNo - 1);
+    for (const u of aliens) {
+      u.maxHp = u.hp = Math.max(1, Math.round(u.maxHp * (1 + 0.03 * m)));
+      if (u.kind !== 'psi') u.aim += Math.min(10, Math.round(m * 0.7));
+      if (u.kind === 'heavy' && o.missionNo >= 6) u.cut = Math.max(u.cut, 1);
+    }
+  }
   if (bossU) { bossU.maxHp = bossU.hp = Math.round((11 + o.missionNo) * DIFF[o.difficulty].hp); bossU.cut = 1; bossU.name = 'Тиран'; bossU.dmg = [3, 6]; bossU.ap = bossU.maxAp = 3; }
   if (hold) aliens.forEach(a => { a.alert = true; }); // волны атакуют сразу
   const seen = grid(n, false);
