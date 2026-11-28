@@ -467,7 +467,7 @@ export function planWave(s: GameState) {
   const free = spawnTiles(s);
   const turn = s.turnNo + 1;
   const wave = s.objective === 'defend' ? Math.min(3 + (s.waveBoost ?? 0), 1 + Math.floor(turn / 5) + (s.size >= 64 ? 1 : 0) + (s.waveBoost ?? 0)) : 1;
-  const kinds: AlienKind[] = ['trooper', 'trooper', 'trooper', 'trooper', 'heavy', 'sniper', 'psi'];
+  const kinds: AlienKind[] = ['trooper', 'trooper', 'trooper', 'trooper', 'heavy', 'sniper', 'trooper']; // псіоніків у грі немає
   const plan: NonNullable<GameState['wavePlan']> = [];
   for (let k = 0; k < wave && free.length; k++) {
     const j = Math.floor(rand(s) * free.length), [x, y] = free.splice(j, 1)[0];

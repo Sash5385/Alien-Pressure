@@ -6,7 +6,7 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { findArm, reachArm, type ArmRig } from './ik';
 
 export type ModelName = 'Soldier' | 'Enemy' | 'Hazmat';
-const NAMES: ModelName[] = ['Soldier', 'Enemy', 'Hazmat'];
+const NAMES: ModelName[] = ['Soldier', 'Enemy']; // модель у захисному костюмі більше не потрібна: прибульці — «сірі»
 
 interface Loaded { scene: THREE.Object3D; clips: THREE.AnimationClip[]; height: number }
 const cache = new Map<ModelName, Loaded>();
@@ -19,6 +19,15 @@ export type Att = GunAtt;
 const loadGuns = loadGunFile;
 
 /** Грузит glTF из public/models/. Не найденные файлы просто пропускаются — сцена использует примитивы. */
+/** Завантажити модель під назвою вже відомого типу (для перегляду нових прибульців). */
+export async function loadModelAs(name: ModelName, url: string): Promise<boolean> {
+  try {
+    const g = await new GLTFLoader().loadAsync(url);
+    const box = new THREE.Box3().setFromObject(g.scene);
+    cache.set(name, { scene: g.scene, clips: g.animations, height: Math.max(0.1, box.max.y - box.min.y) });
+    return true;
+  } catch { return false; }
+}
 export async function loadModels(covers = true): Promise<void> {
   const loader = new GLTFLoader();
   await Promise.all([loadGuns(), covers ? loadCovers() : Promise.resolve(), ...NAMES.map(async n => {
@@ -194,7 +203,9 @@ function mergeOnBones(items: { o: THREE.Object3D; host: THREE.Object3D }[]) {
     let a = byHost.get(host); if (!a) byHost.set(host, a = []); a.push(m);
   }
   const mat = MERGED_MAT.clone(); // своя копія на персонажа: GameView міняє матеріали юніта (світіння прибульців)
-  for (const [host, list] of byHost) {
+  const smooth = MERGED_MAT.clone(); smooth.flatShading = false; // гладкі деталі (голова «сірого») — окремо, щоб не стали гранчастими
+  for (const [host, all] of byHost) for (const flat of [true, false]) {
+    const list = all.filter(m => !!(m.material as THREE.MeshStandardMaterial).flatShading === flat);
     if (list.length < 2) continue;
     const geos: THREE.BufferGeometry[] = [];
     for (const m of list) {
@@ -209,7 +220,7 @@ function mergeOnBones(items: { o: THREE.Object3D; host: THREE.Object3D }[]) {
     const merged = mergeGeometries(geos, false); geos.forEach(g => g.dispose());
     if (!merged) continue;
     for (const m of list) { host.remove(m); m.geometry.dispose(); }
-    const mm = new THREE.Mesh(merged, mat); mm.castShadow = true; mm.userData.gearMerged = true; host.add(mm);
+    const mm = new THREE.Mesh(merged, flat ? mat : smooth); mm.castShadow = true; mm.userData.gearMerged = true; host.add(mm);
   }
 }
 
@@ -279,22 +290,31 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
     // рюкзак с скаткой и рацией (антенна у каждого третьего)
     put(box(0.5, 0.55, 0.24), std(0x38412c, 0.9), 0, hc.y - 0.62, -0.38, torso); put(cyl(0.1, 0.55, 8), std(0x5a5a44, 0.95), 0, hc.y - 0.3, -0.38, torso, [0, 0, Math.PI / 2]);
     if (who.id % 3 === 0) put(cyl(0.012, 0.9, 4), std(0x15171a), 0.16, hc.y - 0.1, -0.4, torso);
-  } else { // пришельцы
+  } else { // прибульці — класичні «сірі»: великий череп, мигдалеподібні чорні очі, сіра шкіра; типи різняться бронею й акцентами
     const k = who.kind ?? 'trooper';
     const eye = { trooper: 0x39ff7a, sniper: 0x35e0ff, psi: 0xc06bff, heavy: 0xffd23a, commander: 0xff3a3a }[k] ?? 0x39ff7a;
-    const eg = glow(eye, 2.2);
-    for (const x of [-0.1, 0.1]) put(sph(0.045), eg, hc.x + x, hc.y + 0.02, F + 0.01, head); // светящиеся глаза
-    const hornM = std(0x2a2e24, 0.6, 0.2), plate = std(0x303842, 0.5, 0.5);
-    if (k === 'trooper') { for (let i = -1; i <= 1; i++) put(new THREE.ConeGeometry(0.045, 0.2 + (i === 0 ? 0.08 : 0), 6), hornM, hc.x + i * 0.12, hc.y + 0.36, hc.z - 0.02, head, [-0.2, 0, i * 0.25]); }
-    else if (k === 'heavy') { for (const sx of [-1, 1]) { put(box(0.3, 0.2, 0.44), plate, sx * 0.46, hc.y - 0.37, 0.0, torso); put(new THREE.ConeGeometry(0.07, 0.3, 6), hornM, sx * 0.5, hc.y - 0.15, 0.0, torso, [0, 0, -sx * 0.6]); } put(box(0.62, 0.42, 0.1), plate, 0, hc.y - 0.6, 0.3, torso); put(box(0.5, 0.12, 0.3), plate, hc.x, hc.y + 0.3, hc.z, head); }
-    else if (k === 'sniper') { put(box(0.5, 0.06, 0.08), glow(eye, 1.6), hc.x, hc.y + 0.02, F + 0.02, head); put(cyl(0.012, 0.7, 4), std(0x20262b), hc.x + 0.25, hc.y + 0.4, hc.z, head); put(sph(0.035), eg, hc.x + 0.25, hc.y + 0.78, hc.z, head); }
-    else if (k === 'commander') { for (let i = -2; i <= 2; i++) put(box(0.05, 0.28 - Math.abs(i) * 0.04, 0.05), std(0xc8a030, 0.4, 0.7), hc.x + i * 0.11, hc.y + 0.38, hc.z - 0.05, head, [0, 0, i * 0.18]); // золотой гребень
-      put(box(0.7, 0.9, 0.04), std(0x7a1418, 0.9), 0, hc.y - 0.7, -0.3, torso, [0.12, 0, 0]); // плащ
-      for (const sx of [-1, 1]) put(box(0.26, 0.1, 0.34), std(0xc8a030, 0.4, 0.7), sx * 0.42, hc.y - 0.3, 0, torso); }
-    else if (k === 'psi') { put(box(0.5, 0.2, 0.06), glow(0xc06bff, 1.0), hc.x, hc.y + 0.0, F + 0.04, head); for (const sx of [-1, 1]) put(cyl(0.03, 0.5, 6), std(0x3a4a2a, 0.6), sx * 0.2, hc.y - 0.5, 0.3, torso, [0.5, 0, sx * 0.3]); }
-    // светящиеся «жилы» на предплечьях и спине
-    for (const n of ['L', 'R']) { const la = bone('LowerArm.' + n); if (la) { const lw = inner.worldToLocal(la.getWorldPosition(new THREE.Vector3())); put(box(0.04, 0.2, 0.04), glow(eye, 1.0), lw.x, lw.y - 0.05, lw.z + 0.06, la); } }
-    put(box(0.04, 0.4, 0.04), glow(eye, 0.9), 0, hc.y - 0.55, -0.27, torso);
+    const skin = new THREE.MeshStandardMaterial({ color: 0x8e9a9a, roughness: 0.5, metalness: 0.02 });
+    const blackEye = new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.08, metalness: 0.35 });
+    const dkS = std(0x23262c, 0.9), armor = std(0x2e3340, 0.45, 0.55), acc = glow(eye, 1.4);
+    const ball = (r: number, sx: number, sy: number, sz: number, mat: THREE.Material, x: number, y: number, z: number, host: THREE.Object3D, rot?: [number, number, number]) => { const m = put(new THREE.SphereGeometry(r, 28, 20), mat, x, y, z, host, rot); m.scale.set(sx, sy, sz); return m; };
+    const big = k === 'psi' ? 1.12 : 1;
+    ball(0.36 * big, 1.0, 1.2, 1.08, skin, hc.x, hc.y + 0.16, hc.z - 0.04, head); // великий череп
+    ball(0.2, 0.82, 1.0, 0.85, skin, hc.x, hc.y - 0.14, hc.z + 0.08, head); // вузьке видовжене підборіддя
+    put(cyl(0.07, 0.22, 10), skin, hc.x, hc.y - 0.3, hc.z, head); // тонка шия
+    for (const sx of [-1, 1]) { // великі мигдалеподібні очі з тонким відблиском кольору типу
+      ball(0.11, 1.55, 0.72, 0.5, blackEye, hc.x + sx * 0.14, hc.y + 0.03, hc.z + 0.3 + (big - 1) * 0.35, head, [0.15, sx * 0.35, -sx * 0.5]);
+      put(sph(0.014), glow(eye, 2.0), hc.x + sx * 0.16, hc.y + 0.07, hc.z + 0.345 + (big - 1) * 0.35, head);
+    }
+    for (const sx of [-1, 1]) put(sph(0.01), dkS, hc.x + sx * 0.022, hc.y - 0.1, hc.z + 0.24, head); // ніздрі
+    put(box(0.06, 0.008, 0.02), dkS, hc.x, hc.y - 0.2, hc.z + 0.22, head); // рот
+    // спорядження за типом
+    const chest = () => { put(box(0.52, 0.42, 0.1), armor, 0, hc.y - 0.62, 0.27, torso); put(box(0.36, 0.04, 0.02), acc, 0, hc.y - 0.5, 0.33, torso); };
+    if (k === 'trooper') { chest(); for (const sx of [-1, 1]) put(box(0.22, 0.1, 0.3), armor, sx * 0.4, hc.y - 0.33, 0, torso); }
+    else if (k === 'sniper') { put(box(0.5, 0.07, 0.06), acc, hc.x, hc.y + 0.05, hc.z + 0.36, head); put(box(0.14, 0.12, 0.14), armor, hc.x + 0.27, hc.y + 0.05, hc.z + 0.22, head); put(cyl(0.012, 0.6, 4), dkS, hc.x - 0.22, hc.y + 0.45, hc.z - 0.1, head); put(sph(0.03), acc, hc.x - 0.22, hc.y + 0.76, hc.z - 0.1, head); put(box(0.4, 0.5, 0.18), dkS, 0, hc.y - 0.6, -0.32, torso); }
+    else if (k === 'heavy') { chest(); ball(0.39, 1.05, 0.72, 1.1, armor, hc.x, hc.y + 0.36, hc.z - 0.05, head); for (const sx of [-1, 1]) { put(box(0.32, 0.22, 0.46), armor, sx * 0.47, hc.y - 0.35, 0, torso); put(box(0.04, 0.16, 0.42), acc, sx * 0.64, hc.y - 0.35, 0, torso); } put(box(0.62, 0.2, 0.36), armor, 0, hc.y - 0.95, 0.05, torso); }
+    else if (k === 'psi') { for (let i = -2; i <= 2; i++) put(box(0.02, 0.34, 0.02), glow(eye, 1.8), hc.x + i * 0.09, hc.y + 0.4, hc.z + 0.2 - Math.abs(i) * 0.05, head, [0.6, 0, i * 0.12]); put(new THREE.TorusGeometry(0.22, 0.03, 8, 20), acc, 0, hc.y - 0.38, 0, torso, [Math.PI / 2, 0, 0]); put(box(0.6, 0.9, 0.04), std(0x3a2a5a, 0.9), 0, hc.y - 0.75, -0.28, torso, [0.1, 0, 0]); }
+    else if (k === 'commander') { chest(); for (let i = -2; i <= 2; i++) put(box(0.05, 0.3 - Math.abs(i) * 0.05, 0.05), std(0xc8a030, 0.4, 0.7), hc.x + i * 0.1, hc.y + 0.6, hc.z - 0.1, head, [0, 0, i * 0.18]); put(box(0.7, 0.95, 0.04), std(0x7a1418, 0.9), 0, hc.y - 0.72, -0.3, torso, [0.12, 0, 0]); for (const sx of [-1, 1]) put(box(0.26, 0.1, 0.34), std(0xc8a030, 0.4, 0.7), sx * 0.42, hc.y - 0.32, 0, torso); }
+    for (const n of ['L', 'R']) { const la = bone('LowerArm.' + n); if (la) { const lw = inner.worldToLocal(la.getWorldPosition(new THREE.Vector3())); put(box(0.1, 0.16, 0.1), armor, lw.x, lw.y - 0.08, lw.z, la); put(box(0.02, 0.12, 0.02), acc, lw.x, lw.y - 0.08, lw.z + 0.055, la); } } // наручі зі світною смугою
   }
   inner.updateMatrixWorld(true);
   for (const it of items) it.host.attach(it.o);
@@ -467,12 +487,16 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
     if (!mesh.isMesh) return;
     mesh.castShadow = true;
     const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-    if (tint !== undefined && mat.color) mat.color.lerp(new THREE.Color(tint), name === 'Soldier' ? 0.5 : 0.32);
+    if (tint !== undefined && mat.color && name !== 'Enemy') mat.color.lerp(new THREE.Color(tint), name === 'Soldier' ? 0.5 : 0.32);
     if (name === 'Soldier' && (mat.name === 'Pants' || mat.name === 'Character_Main')) camo(mat);
-    if (name !== 'Soldier' && mat.color) { const hsl = { h: 0, s: 0, l: 0 }; mat.color.getHSL(hsl); mat.color.setHSL(hsl.h, hsl.s * 0.72, hsl.l * 0.78); mat.roughness = 0.65; } // пришельцы: темнее и приглушённее
+    if (name === 'Enemy' && mat.color) { // «сірі»: сіра шкіра, темний костюм
+      const map: Record<string, number> = { Skin: 0x9aa3a6, Enemy_Red: 0x2a2e36, Grey: 0x353a44, DarkGrey: 0x22252b };
+      if (map[mat.name] !== undefined) mat.color.setHex(map[mat.name]);
+    } else if (name !== 'Soldier' && mat.color) { const hsl = { h: 0, s: 0, l: 0 }; mat.color.getHSL(hsl); mat.color.setHSL(hsl.h, hsl.s * 0.72, hsl.l * 0.78); mat.roughness = 0.65; } // пришельцы: темнее и приглушённее
     if (who && name === 'Soldier' && mat.name === 'Skin') mat.color.multiply(new THREE.Color(TONES[who.id % TONES.length]));
     mesh.material = mat;
   });
+  if (name === 'Enemy') inner.traverse(o => { if (/Enemy_Head/.test(o.name)) o.visible = false; }); // свою голову замінюємо на голову «сірого»
   obj.add(inner);
   const mixer = new THREE.AnimationMixer(inner);
   const actions = new Map<string, THREE.AnimationAction>();
