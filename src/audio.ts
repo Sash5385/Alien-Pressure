@@ -11,6 +11,17 @@ const KEY = 'alien-pressure:mute';
 let ctx: AudioContext | null = null;
 let bus: AudioNode | null = null;
 let wet: GainNode | null = null;
+let masterG: GainNode | null = null;
+const VKEY = 'ap_vol';
+const loadVol = (): { sfx: number; music: number } => { try { const v = JSON.parse(localStorage.getItem(VKEY) ?? ''); return { sfx: Math.min(1, Math.max(0, Number(v.sfx ?? 1))), music: Math.min(1, Math.max(0, Number(v.music ?? 1))) }; } catch { return { sfx: 1, music: 1 }; } };
+let vols = loadVol();
+export const getVolumes = () => ({ ...vols });
+/** Гучність ефектів (разом із фоном погоди) та музики, 0..1; зберігається в браузері. */
+export function setVolumes(v: Partial<{ sfx: number; music: number }>) {
+  vols = { ...vols, ...v };
+  try { localStorage.setItem(VKEY, JSON.stringify(vols)); } catch { /* */ }
+  if (masterG && ctx) masterG.gain.setTargetAtTime(0.9 * vols.sfx, ctx.currentTime, 0.05);
+}
 /** Насколько гулкое место: 0 — открытое поле, 1 — каменный город. */
 export function setReverb(amount: number) { if (wet) wet.gain.setTargetAtTime(0.05 + 0.4 * Math.max(0, Math.min(1, amount)), ctx!.currentTime, 0.6); }
 let V = 1; // громкость текущего звука
@@ -55,7 +66,7 @@ function ac(): AudioContext | null {
       const comp = ctx.createDynamicsCompressor(); // много звуков сразу не клиппуют
       comp.threshold.value = -14; comp.ratio.value = 6;
       const master = ctx.createGain();
-      master.gain.value = 0.9;
+      master.gain.value = 0.9 * vols.sfx; masterG = master;
       comp.connect(master).connect(ctx.destination);
       // вход: сухой сигнал + реверберация (эхо в городе, в лесу короче)
       const inp = ctx.createGain(); inp.connect(comp);
@@ -221,7 +232,7 @@ export function startMusic(o: { boss?: boolean; n?: number } = {}) {
   const tick = setInterval(() => {
     tensionNow += (tension - tensionNow) * 0.08;
     const k = Math.min(1, tensionNow * 1.6), ease = (cur: number, want: number) => Math.min(1, Math.max(0, cur + (want - cur) * 0.12));
-    calm.volume = ease(calm.volume, 0.22 * (1 - k)); fight.volume = ease(fight.volume, 0.34 * k + (o.boss ? 0.08 : 0));
+    calm.volume = ease(calm.volume, 0.22 * (1 - k) * vols.music); fight.volume = ease(fight.volume, (0.34 * k + (o.boss ? 0.08 : 0)) * vols.music);
   }, 200);
   mus = { stop: () => { clearInterval(tick); const fade = setInterval(() => { calm.volume = Math.max(0, calm.volume - 0.03); fight.volume = Math.max(0, fight.volume - 0.03); if (calm.volume <= 0 && fight.volume <= 0) { clearInterval(fade); calm.pause(); fight.pause(); calm.src = ''; fight.src = ''; } }, 60); } };
 }

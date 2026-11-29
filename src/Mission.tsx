@@ -15,7 +15,7 @@ import { todLabel } from './game/tod';
 import { weaponIcon } from './render/models';
 import { kickDoor, nearDoor, openQuiet } from './game/doors';
 import { SMOKE, SMOKE_IDS, smokeCount } from './game/smoke';
-import { isMusicOn, setMusicOn, setTension, startMusic, stopMusic } from './audio';
+import { getVolumes, setVolumes, isMusicOn, setMusicOn, setTension, startMusic, stopMusic } from './audio';
 import { Tutorial, resetTutorial } from './Tutorial';
 import { actOf } from './game/story';
 import { Help } from './Help';
@@ -729,6 +729,11 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setViewSq(!v.isViewSq()); rerender(); }}>Квадрати огляду: {view.current?.isViewSq() ? 'ввімк' : 'вимк'}</button>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setWeatherOn(!v.isWeatherOn()); rerender(); }}>Погода: {view.current?.isWeatherOn() === false ? 'вимк' : 'ввімк'}</button>
             <button style={nb(false, false)} onClick={() => { setMusicOn(!isMusicOn()); rerender(); }}>Музика: {isMusicOn() ? 'ввімк' : 'вимк'}</button>
+            {([['music', '🎵 Гучність музики'], ['sfx', '🔊 Гучність звуків']] as const).map(([k, l]) => (
+              <label key={k} style={{ display: 'grid', gap: 2, fontSize: 11, fontWeight: 700 }}>{l}: {Math.round(getVolumes()[k] * 100)}%
+                <input type="range" min={0} max={100} step={5} value={Math.round(getVolumes()[k] * 100)} aria-label={l} onChange={e => { setVolumes({ [k]: Number(e.target.value) / 100 }); rerender(); }} onPointerUp={() => k === 'sfx' && sfx('click')} style={{ width: '100%', accentColor: '#e8590c', minHeight: 28 }} />
+              </label>
+            ))}
             <button style={nb(false, false)} onClick={() => { setMuted(!isMuted()); sfx('click'); rerender(); }}>{isMuted() ? 'Звук: вимк' : 'Звук: ввімк'}</button>
             <div style={{ display: 'grid', gap: 4 }}>
               <span style={{ opacity: 0.7, fontSize: 11 }}>Розмір інтерфейсу</span>
