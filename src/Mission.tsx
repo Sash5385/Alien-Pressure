@@ -177,7 +177,10 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
   const canAct = !!view.current && s.status === 'playing' && (s.rt ? true : s.turn === 'human' && !s.busy);
   const tb = s.targetBarrel;
   const barrelOk = canAct && !!sel && !!tb && canShootBarrel(s, sel, tb.x, tb.y);
-  const canFire = wl ? canAct && !!sel && sel.ap >= LAUNCH[wl].ap && sel.ammo >= LAUNCH[wl].rounds : (canAct && !!sel && sel.ap > 0 && chance !== null) || barrelOk;
+  // авто-ціль: якщо ціль не вибрано, кнопка ВОГОНЬ бере найкращого видимого прибульця
+  const autoT = sel && !tgt && !wl ? s.units.filter(u => u.team === 'alien' && u.hp > 0 && isVisible(s, u)).map(u => ({ u, c: hitChance(s, sel, u) ?? peekTile(s, sel, u)?.chance ?? -1 })).filter(e => e.c >= 0).sort((a, b) => b.c - a.c)[0] : undefined;
+  const fireT = tgt ?? autoT?.u, fireC = tgt ? chance : autoT?.c ?? null;
+  const canFire = wl ? canAct && !!sel && sel.ap >= LAUNCH[wl].ap && sel.ammo >= LAUNCH[wl].rounds : (canAct && !!sel && !sel.down && (s.rt || sel.ap > 0) && fireC !== null) || barrelOk;
   const canBandage = canAct && !!sel && sel.ap > 0 && s.medkits > 0 &&
     living(s, 'human').some(h => h.bleeding && Math.abs(h.x - sel.x) + Math.abs(h.y - sel.y) <= 1);
   const canGrenade = canAct && !!sel && sel.ap > 0 && sel.grenades > 0 && sel.stance !== 'prone';
@@ -225,7 +228,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
     const r = melee(s, sel, tgt);
     rerender();
     await view.current!.meleeFx(r);
-    if (tgt.hp <= 0) s.targetId = null;
+    if (tgt!.hp <= 0) s.targetId = null;
     s.busy = false; checkEnd(s);
     view.current!.syncUnits(); rerender();
   };
@@ -305,14 +308,17 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
       rerender();
       return;
     }
-    if (!canFire || !sel || !tgt) return;
+    if (!canFire || !sel || !fireT) return;
+    s.targetId = fireT.id;
+    if (s.rt && (sel.ap <= 0 || (sel.cd ?? 0) > 0 || sel.busyRt)) { orderAttack(sel, fireT); sfx('click'); view.current!.syncUnits(); rerender(); return; } // боєць перезаряджається/чекає: наказ виконається, щойно буде готовий (працює й на паузі)
     s.busy = true;
-    if (s.rt) orderAttack(sel, tgt);
-    const r = (direct === null ? peekShot(s, sel, tgt) : null) ?? shoot(s, sel, tgt);
+    if (s.rt) orderAttack(sel, fireT);
+    const tgt2 = fireT, d2 = hitChance(s, sel, tgt2);
+    const r = (d2 === null ? peekShot(s, sel, tgt2) : null) ?? shoot(s, sel, tgt2);
     sel.overwatch = false;
     rerender();
     await view.current!.shotFx(r);
-    if (tgt.hp <= 0) s.targetId = null;
+    if (tgt2.hp <= 0) s.targetId = null;
     s.busy = false;
     view.current!.syncUnits();
     rerender();
@@ -459,9 +465,6 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
     it('👁', 'Огляд', '', !!s.lookMode, !sel, toggleLook, 'Огляд: підсвітити зону огляду й дальність обраного бійця (без витрат AP)'),
   ];
   // показуємо лише доречні зараз дії; базові (засідка, граната, огляд) — завжди
-  const CORE = ['Граната', 'Огляд', 'Заряд'];
-  const ctx = (a: Item[]) => a.filter(i => !i.off || CORE.includes(i.label));
-  itemsL.splice(0, itemsL.length, ...ctx(itemsL)); itemsR.splice(0, itemsR.length, ...ctx(itemsR));
   const fan = !narrow && vwE >= 900;
   const cornerBottom = fan ? 262 : lift ? (narrow ? 215 : 150) : 8;
   const txt = (i: Item) => <button key={i.label} style={nb(i.on, i.off)} disabled={i.off} title={i.title} onClick={i.click}><span style={{ fontSize: 15, lineHeight: 1 }}>{i.icon}</span>{i.label}{i.sub && <small style={{ fontWeight: 700, opacity: 0.75, fontSize: 11 }}>{i.sub}</small>}</button>;
@@ -480,8 +483,8 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
   };
   const fireBtn = (size: number, extra: React.CSSProperties = {}) => (
     <button data-dk="fire" disabled={!canFire} onClick={fire} style={{ width: size, height: size, borderRadius: '50%', border: '4px solid #16213a', background: 'linear-gradient(180deg,#ff7a4a,#e8410c)', color: '#fff', textShadow: '0 2px 0 #16213a', fontWeight: 800, fontSize: size < 100 ? 14 : 16, font: 'inherit', cursor: canFire ? 'pointer' : 'default', opacity: canFire ? 1 : 0.45, boxShadow: OUT, display: 'grid', placeItems: 'center', alignContent: 'center', pointerEvents: 'auto', ...extra }}>
-      <span style={{ fontWeight: 800 }}>{peek ? 'ВИГЛЯНУТИ' : wl && !tgt ? 'ЦІЛЬ' : 'ВОГОНЬ'}</span>
-      <small style={{ fontWeight: 600, opacity: 0.75 }}>{wl ? LAUNCH[wl].name : chance !== null ? `${chance}%` : tb ? 'бочка' : ''}</small>
+      <span style={{ fontWeight: 800 }}>{peek && tgt ? 'ВИГЛЯНУТИ' : wl && !tgt ? 'ЦІЛЬ' : 'ВОГОНЬ'}</span>
+      <small style={{ fontWeight: 600, opacity: 0.75 }}>{wl ? LAUNCH[wl].name : fireC !== null ? `${fireC}%${tgt ? '' : ' авто'}` : tb ? 'бочка' : sel ? 'нема цілі' : ''}</small>
     </button>
   );
   const rtOrEnd = s.rt ? (
@@ -580,14 +583,8 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
       )}
       <style>{'.hud>*{pointer-events:auto}@keyframes apPulse{0%,100%{opacity:.55}50%{opacity:1}}'}</style>
       <div className="hud" ref={hudRef} style={{ position: 'absolute', left: 0, top: 0, width: `${100 / z}%`, height: `${100 / z}%`, transform: `scale(${z})`, transformOrigin: '0 0', pointerEvents: 'none' }}>
-      {s.rt?.paused && s.status === 'playing' && (
-        <div style={{ position: 'absolute', left: '50%', top: narrow ? '34%' : '30%', transform: 'translate(-50%,-50%)', pointerEvents: 'none', textAlign: 'center', animation: 'apPulse 1.6s ease-in-out infinite' }}>
-          <div style={{ ...nbBase, borderRadius: 999, padding: narrow ? '8px 18px' : '12px 30px', fontSize: narrow ? 20 : 30, fontWeight: 800, letterSpacing: '.18em' }}>II ПАУЗА</div>
-          <div style={{ marginTop: 6, fontSize: 12, textShadow: '0 1px 2px #000' }}>Режим планування: віддавай накази (Shift+клік — додати точку маршруту), потім Пробіл або ▶.</div>
-        </div>
-      )}
       {s.smokeMode && sel && s.aiming === 'grenade' && (
-        <div data-nodrag="1" style={{ position: 'absolute', top: narrow ? 92 : 64, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'center', maxWidth: narrow ? vw(94) : 640, pointerEvents: 'auto', zIndex: 4 }}>
+        <div data-nodrag="1" style={{ position: 'absolute', bottom: narrow ? 200 : 140, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'center', maxWidth: narrow ? vw(94) : 640, pointerEvents: 'auto', zIndex: 4 }}>
           {SMOKE_IDS.filter(k => (sel.smoke?.[k] ?? 0) > 0 || (k === 'white' && sel.grenades > 0)).map(k => (
             <button key={k} title={SMOKE[k].desc} style={{ ...nb(s.smokeKind === k, false), minHeight: 40, minWidth: 0, padding: '4px 8px' }} onClick={() => { s.smokeKind = k; sfx('click'); rerender(); }}>{SMOKE[k].icon} {SMOKE[k].name}<small style={{ opacity: 0.7, fontSize: 10 }}>×{sel.smoke?.[k] ?? sel.grenades}</small></button>
           ))}
@@ -642,7 +639,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         </div>
       )}
       {ordersOpen && s.rt && s.status === 'playing' && (
-        <div data-nodrag="1" style={{ position: 'absolute', top: narrow ? 92 : 64, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', maxWidth: narrow ? vw(94) : 520, pointerEvents: 'auto' }}>
+        <div data-nodrag="1" style={{ position: 'absolute', bottom: narrow ? 200 : 140, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', maxWidth: narrow ? vw(94) : 520, pointerEvents: 'auto' }}>
           {(() => {
             const ld = sel ?? s.units.find(u => u.team === 'human' && u.hp > 0 && !u.down);
             const run = (f: (l: NonNullable<typeof ld>) => string | boolean | null | void) => { if (!ld) return; const r = f(ld); if (typeof r === 'string') s.log.push(r); sfx('click'); view.current?.syncUnits(); rerender(); };
@@ -656,12 +653,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
           })()}
         </div>
       )}
-      {/* ——— верх: статус по центру, отряд зеркально слева/справа ——— */}
-      <div style={{ position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', maxWidth: narrow ? vw(94) : 560, pointerEvents: 'none', textAlign: 'center' }}>
-        <div style={{ ...nbBase, borderRadius: 999, boxShadow: OUTS, padding: '6px 14px', fontSize: narrow ? 11 : 13, fontWeight: 700 }}>
-          Місія {s.missionNo} · {BIOME_NAME[s.biome]} · {goal} · Хід {s.turnNo} · {s.rt ? `${Math.floor(s.rt.clock / 60)}:${String(Math.floor(s.rt.clock % 60)).padStart(2, '0')}${s.rt.paused ? ' · ПАУЗА' : ` · ×${s.rt.speed}`}` : s.turn === 'human' ? 'твій хід' : 'хід прибульців…'} · видно: {aliens}{waveText}{campHint}{s.todOn ? ` · ${todLabel(s.tod ?? 0.5)}` : ''}{view.current?.perfNote ? ` · ⚙ ${view.current.perfNote}` : ''}{((s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)) !== 'clear' && view.current?.isWeatherOn() !== false ? ` · ${WEATHER_NAME[(s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)]}` : ''}
-        </div>
-      </div>
+      {/* ——— верх: лише відряд по краях; центр екрана вільний ——— */}
       {[[humans.slice(0, half), 'left'], [humans.slice(half), 'right']].map(([list, side]) => (
         <div key={side as string} style={{ position: 'absolute', top: narrow ? 68 : 8, [side as string]: 8, display: 'flex', flexDirection: 'column', gap: 6, alignItems: side === 'left' ? 'flex-start' : 'flex-end', width: narrow ? vw(46) : undefined }}>
           {(list as Unit[]).map(u => (
@@ -677,7 +669,10 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         </div>
       ))}
       {/* ——— инфо о бойце и цели, по центру ——— */}
-      <div style={{ position: 'absolute', top: narrow ? 172 : 50, left: '50%', transform: 'translateX(-50%)', width: narrow ? vw(94) : 560, display: 'grid', gap: 5, justifyItems: 'center', textAlign: 'center', pointerEvents: 'none', textShadow: '0 1px 2px #000' }}>
+      <div style={{ position: 'absolute', top: narrow ? 258 : 132, left: 8, width: narrow ? vw(52) : 250, maxHeight: `calc(100% - ${narrow ? 258 + 235 : 132 + 160}px)`, overflow: 'hidden', boxSizing: 'border-box', minWidth: 0, display: 'grid', gap: 5, justifyItems: 'start', textAlign: 'left', pointerEvents: 'auto', zIndex: 2, ...nbBase, borderRadius: 14, boxShadow: OUTS, padding: '6px 8px', fontSize: narrow ? 11 : 12, textShadow: 'none' }}>
+        <div style={{ fontSize: narrow ? 10 : 11, color: '#4a5a7a', fontWeight: 700 }}>
+          Місія {s.missionNo} · {BIOME_NAME[s.biome]} · {goal} · Хід {s.turnNo} · {s.rt ? `${Math.floor(s.rt.clock / 60)}:${String(Math.floor(s.rt.clock % 60)).padStart(2, '0')}${s.rt.paused ? ' · ПАУЗА' : ` · ×${s.rt.speed}`}` : s.turn === 'human' ? 'твій хід' : 'хід прибульців…'} · видно: {aliens}{waveText}{campHint}{s.todOn ? ` · ${todLabel(s.tod ?? 0.5)}` : ''}{view.current?.perfNote ? ` · ⚙ ${view.current.perfNote}` : ''}{((s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)) !== 'clear' && view.current?.isWeatherOn() !== false ? ` · ${WEATHER_NAME[(s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)]}` : ''}
+        </div>
         <div style={{ fontWeight: 700 }}>{info}</div>
         {sel && tgt && (() => { const P = hitParts(s, sel, tgt); if (!P) return null; const tot = Math.round(Math.min(95, Math.max(5, P.reduce((x, [, v]) => x + v, 0))));
           return (
@@ -698,10 +693,10 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
           </div>
         )}
         {sel && (
-          <div style={{ display: 'flex', gap: 6, pointerEvents: 'auto', alignItems: 'center' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, pointerEvents: 'auto', alignItems: 'center' }}>
             {([['stand', 'Стоячи'], ['kneel', 'Навколішки'], ['prone', 'Лежачи']] as const).map(([st, label]) => (
               <button key={st} disabled={!canStance(st)} title="Опуститися — 1 AP, підвестися — безкоштовно. Лежачи: +10% влучності, −20% шанс влучити в тебе, гранати не можна; повзком не більше 2 клітинок (у реальному часі повільно)"
-                style={{ ...nb(stanceNow === st, !canStance(st) && stanceNow !== st), minWidth: 0, minHeight: touch ? 40 : 32, padding: '4px 12px', borderRadius: 999, fontSize: 12 }} onClick={() => doStance(st)}>{label}</button>
+                style={{ ...nb(stanceNow === st, !canStance(st) && stanceNow !== st), minWidth: 0, minHeight: touch ? 36 : 30, padding: '4px 10px', borderRadius: 999, fontSize: 12 }} onClick={() => doStance(st)}>{label}</button>
             ))}
           </div>
         )}

@@ -114,7 +114,7 @@ function learn(s: GameState, u: Unit, g: Grp | undefined, humans: Unit[]) {
 const believed = (s: GameState, humans: Unit[]) => humans.filter(h => s.aiMem?.[h.id]).map(h => ({ ...h, x: s.aiMem![h.id].x, y: s.aiMem![h.id].y }));
 
 /** Состояние решений одного пришельца в рамках хода (в реальном времени хранится между вызовами). */
-export interface AiSt { shots: number; retreated: boolean }
+export interface AiSt { shots: number; retreated: boolean; covered?: boolean }
 
 /** Один шаг решения пришельца. 'stop' — дальше в этот ход (цикл) он не действует. */
 export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | undefined, st: AiSt): Promise<'next' | 'stop'> {
@@ -195,6 +195,22 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
       const r = blast(s, u, pick.x, pick.y, `${u.name} кидає гранату`, false, undefined, same ? flOf(pick) : 0);
       await h.blast?.(r); return 'next';
     }
+  }
+  // під вогнем у відкритому місці — спершу в укриття, з якого ще видно ціль, і лише потім стріляємо
+  if (options.length && !st.covered && !u.static && (u.fl ?? 0) === 0 && u.ap >= 2 && !hasCover(s, u.x, u.y) && !trenchAt(s, u.x, u.y) && u.kind !== 'psi') {
+    let bestC: [number, number] | null = null, bc = Infinity;
+    for (const k of reachable(s, u.x, u.y, Math.min(moveRange(u), 4)).keys()) {
+      const [x, y] = k.split(',').map(Number);
+      if ((x === u.x && y === u.y) || !hasCover(s, x, y)) continue;
+      const ghost = { ...u, x, y };
+      const seen = humans.filter(t => score(s, ghost, t) !== null).length;
+      if (!seen) continue; // з укриття має лишатися лінія вогню
+      const expo = humans.reduce((n, t) => n + (!t.down && hitChance(s, t, ghost) !== null ? 1 : 0), 0);
+      const d = Math.hypot(x - u.x, y - u.y) * 0.4 + expo * 1.5 - seen * 0.5;
+      if (d < bc) { bc = d; bestC = [x, y]; }
+    }
+    if (bestC) { st.covered = true; u.ap -= 1; u.stance = 'stand'; await walk(bestC); return 'next'; }
+    st.covered = true;
   }
   if (options.length) {
     const t = options[0].t;

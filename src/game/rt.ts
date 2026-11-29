@@ -180,7 +180,7 @@ export function rtTick(s: GameState, dt: number, hooks: RtHooks) {
       const st = aiState.get(u) ?? { shots: 0, retreated: false };
       aiState.set(u, st);
       u.busyRt = true;
-      void alienIter(s, u, hooks, g, st).then(r => { if (r === 'stop') { st.shots = 0; st.retreated = false; } })
+      void alienIter(s, u, hooks, g, st).then(r => { if (r === 'stop') { st.shots = 0; st.retreated = false; st.covered = false; } })
         .catch(() => {})
         .finally(() => { u.busyRt = false; if (u.hp > 0 && u.ap === u.maxAp) u.cd = 0.6; });
     }

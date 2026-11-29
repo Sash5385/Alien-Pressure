@@ -102,3 +102,13 @@ test('сюжет: 15 місій, фінал на останній', () => {
   assert.match(actOf(1).title, /Розділ 1/);
   assert.match(actOf(FINAL_MISSION).title, /Фінал/);
 });
+
+test('під вогнем нерухомий боєць лягає, а той, що йде, — ні', () => {
+  const { s, h, a } = pair();
+  h.stance = 'stand'; h.dest = undefined; h.queue = undefined; h.route = undefined; a.ammo = 9;
+  shoot(s, a, h, false, 200);
+  assert.equal(h.stance, 'prone');
+  h.stance = 'stand'; h.dest = { x: h.x + 1, y: h.y }; h.hp = h.maxHp; h.hurt = [];
+  shoot(s, a, h, false, 200);
+  assert.equal(h.stance, 'stand');
+});
