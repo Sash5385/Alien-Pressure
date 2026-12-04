@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { runAlienTurn } from './game/ai';
-import { hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
+import { setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
 import { CLASSES } from './game/classes';
 import type { GameState, Unit } from './game/types';
 import { btn, cta, glass, loadUi, saveUi, UI_NAMES, UI_SCALES, VERSION } from './ui';
@@ -742,6 +742,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
               </div>
             </div>
             <button style={nb(edit, false)} onClick={() => { setEdit(true); setMore(false); setSelKey(null); }}>Налаштувати кнопки</button>
+            <button style={nb(autoReact.on, false)} title="Боєць без наказу, по якому стріляють, сам лягає. Вимкни, щоб керувати стійками вручну." onClick={() => { setAutoReact(!autoReact.on); rerender(); }}>Авто-лягання під вогнем: {autoReact.on ? 'ввімк' : 'вимк'}</button>
             <button style={nb(false, false)} onClick={() => { setHelp(true); setMore(false); }}>📖 Довідка: як усе працює</button>
             <button style={nb(false, false)} onClick={() => { resetTutorial(); setTutKey(k => k + 1); setMore(false); }}>Повторити навчання</button>
             <button style={nb(false, false)} onClick={() => { try { localStorage.removeItem('ap_btnpos'); } catch { /* */ } setBtnEpoch(n => n + 1); }}>Скинути позиції кнопок</button>
@@ -765,13 +766,13 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         </div>
         {!fan && narrow && s.rt && <div style={{ pointerEvents: 'auto' }}>{rtOrEnd}</div>}
         {fan ? <div style={{ pointerEvents: 'auto' }}>{rtOrEnd}</div> : (
-          <div style={{ display: narrow ? 'grid' : 'flex', gridTemplateColumns: narrow ? 'minmax(0,1fr) auto minmax(0,1fr)' : undefined, width: narrow ? '100%' : undefined, alignItems: 'flex-end', justifyContent: 'center', gap: narrow ? 6 : 14, pointerEvents: 'auto' }}>
+          <div style={{ display: narrow ? 'grid' : 'flex', gridTemplateColumns: narrow ? 'minmax(0,1fr) auto minmax(0,1fr)' : undefined, width: narrow ? '100%' : undefined, alignItems: 'flex-end', justifyContent: 'center', gap: narrow ? 6 : 14, pointerEvents: 'none' }}>
             <div style={{ display: narrow ? 'grid' : 'flex', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, alignItems: 'flex-end', minWidth: 0 }}>
-              {[bigL, ...itemsL].map((b, i) => <div key={i} style={{ minWidth: 0 }}>{txt(b)}</div>)}
+              {[bigL, ...itemsL].map((b, i) => <div key={i} style={{ minWidth: 0, pointerEvents: 'auto' }}>{txt(b)}</div>)}
             </div>
-            <div style={{ display: 'grid', gap: 8, justifyItems: 'center' }}>{!(narrow && s.rt) && rtOrEnd}{fireBtn(narrow ? 84 : 104)}</div>
+            <div style={{ display: 'grid', gap: 8, justifyItems: 'center', pointerEvents: 'auto' }}>{!(narrow && s.rt) && rtOrEnd}{fireBtn(narrow ? 84 : 104)}</div>
             <div style={{ display: narrow ? 'grid' : 'flex', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, alignItems: 'flex-end', minWidth: 0 }}>
-              {itemsR.map((b, i) => <div key={i} style={{ minWidth: 0 }}>{txt(b)}</div>)}
+              {itemsR.map((b, i) => <div key={i} style={{ minWidth: 0, pointerEvents: 'auto' }}>{txt(b)}</div>)}
             </div>
           </div>
         )}
