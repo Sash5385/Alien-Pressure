@@ -20,6 +20,7 @@ import { Tutorial, resetTutorial } from './Tutorial';
 import { actOf } from './game/story';
 import { Help } from './Help';
 import { BagIcon, type BagKind } from './BagIcons';
+import { MapUI, type RadialItem } from './MapUI';
 import { bagOf, bagUsed, canSwap, capOf, encumbrance, loadOf, giveItem, searchStash, stashNear, swapWeapons, takeWeapon, weaponHere } from './game/inventory';
 import { loadModels } from './render/models';
 import { isMuted, setMuted, sfx } from './audio';
@@ -92,6 +93,9 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
   const [, rerender] = useReducer(n => n + 1, 0);
   const [tutKey, setTutKey] = useState(0);
   const [help, setHelp] = useState(false);
+  const [uiMode, setUiModeS] = useState<'map' | 'classic'>(() => { try { return localStorage.getItem('ap_uimode') === 'classic' ? 'classic' : 'map'; } catch { return 'map'; } });
+  const setUiMode = (m: 'map' | 'classic') => { setUiModeS(m); try { localStorage.setItem('ap_uimode', m); } catch { /* */ } };
+  const [allActs, setAllActs] = useState(false); // у режимі «на карті» повна панель дій по кутах — за кнопкою ☰
   const [brief, setBrief] = useState(() => initial.turnNo === 1 && initial.log.length <= 4 && !(initial.rt && initial.rt.clock > 1));
   useEffect(() => { if (brief && state.current.rt) state.current.rt.paused = true; }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -100,6 +104,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
     loadModels().then(() => {
       if (dead) return;
       view.current = new GameView(host.current!, state.current, rerender);
+      if (location.search.includes('debug')) (window as unknown as Record<string, unknown>).__ap = { s: state.current, view: view.current }; // для автотестів
       let wasPaused = false; // зажатое колесо мыши: время стоит, пока держишь
       view.current.onMiddle = down => {
         const rt = state.current.rt;
@@ -466,6 +471,8 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
   ];
   // показуємо лише доречні зараз дії; базові (засідка, граната, огляд) — завжди
   const fan = !narrow && vwE >= 900;
+  const cornerActs = uiMode === 'classic' || allActs; // кутові панелі дій
+
   const cornerBottom = fan ? 262 : lift ? (narrow ? 215 : 150) : 8;
   const txt = (i: Item) => <button key={i.label} style={nb(i.on, i.off)} disabled={i.off} title={i.title} onClick={i.click}><span style={{ fontSize: 15, lineHeight: 1 }}>{i.icon}</span>{i.label}{i.sub && <small style={{ fontWeight: 700, opacity: 0.75, fontSize: 11 }}>{i.sub}</small>}</button>;
   const FR = 150, FC = 70;
@@ -668,18 +675,28 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
           ))}
         </div>
       ))}
+      {(() => { // інтерфейс на карті
+        if (uiMode !== 'map' || s.status !== 'playing' || brief) return null;
+        const ORDER = ['Відкрити', 'Виламати', 'Обшук', 'Взяти', 'Підняти', 'Підірвати', 'Підрив', 'Засідка', 'Заряд', 'Граната', 'Дим', 'Бинт', 'Придуш.', 'Снайп.', 'Лікувати', 'Міна', 'Вміння', 'Окіп', 'Перекат', 'Мішки', 'Зброя', 'Удар', 'Вгору', 'Вниз', 'Підств.', 'Огляд'];
+        const all = [bigL, ...itemsL, ...itemsR].filter(i => !i.off).sort((a, b) => (ORDER.indexOf(a.label) < 0 ? 99 : ORDER.indexOf(a.label)) - (ORDER.indexOf(b.label) < 0 ? 99 : ORDER.indexOf(b.label)));
+        const radial: RadialItem[] = all.slice(0, 8).map(i => ({ key: i.label, icon: i.icon, label: i.label, sub: i.sub || undefined, on: i.on, title: i.title, click: i.click }));
+        const showRadial = !!sel && !s.radialOff && !s.turning && !s.aiming && !sel.dest && !help && !invOpen && !ordersOpen && radial.length > 0;
+        const target = sel && tgt && !wl ? { u: tgt, chance, peek: !!peek && direct === null, can: canFire && chance !== null, auto: false, parts: hitParts(s, sel, tgt), fire } : null;
+        return <MapUI view={view.current} s={s} items={radial} stanceNow={stanceNow} zoom={Math.min(1.25, z)} narrow={narrow} showRadial={showRadial} target={target}
+          stances={([['stand', '🧍', 'Стоячи'], ['kneel', '🧎', 'Навколішки'], ['prone', '🛌', 'Лежачи']] as const).map(([k, ic, lb]) => ({ key: k, icon: ic, label: lb, on: stanceNow === k, off: !canStance(k) && stanceNow !== k, click: () => doStance(k) }))} />;
+      })()}
       {/* ——— инфо о бойце и цели, по центру ——— */}
       <div style={{ position: 'absolute', top: narrow ? 258 : 132, left: 8, width: narrow ? vw(52) : 250, maxHeight: `calc(100% - ${narrow ? 258 + 235 : 132 + 160}px)`, overflow: 'hidden', boxSizing: 'border-box', minWidth: 0, display: 'grid', gap: 5, justifyItems: 'start', textAlign: 'left', pointerEvents: 'auto', zIndex: 2, ...nbBase, borderRadius: 14, boxShadow: OUTS, padding: '6px 8px', fontSize: narrow ? 11 : 12, textShadow: 'none' }}>
         <div style={{ fontSize: narrow ? 10 : 11, color: '#4a5a7a', fontWeight: 700 }}>
           Місія {s.missionNo} · {BIOME_NAME[s.biome]} · {goal} · Хід {s.turnNo} · {s.rt ? `${Math.floor(s.rt.clock / 60)}:${String(Math.floor(s.rt.clock % 60)).padStart(2, '0')}${s.rt.paused ? ' · ПАУЗА' : ` · ×${s.rt.speed}`}` : s.turn === 'human' ? 'твій хід' : 'хід прибульців…'} · видно: {aliens}{waveText}{campHint}{s.todOn ? ` · ${todLabel(s.tod ?? 0.5)}` : ''}{view.current?.perfNote ? ` · ⚙ ${view.current.perfNote}` : ''}{((s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)) !== 'clear' && view.current?.isWeatherOn() !== false ? ` · ${WEATHER_NAME[(s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)]}` : ''}
         </div>
         <div style={{ fontWeight: 700 }}>{info}</div>
-        {sel && tgt && (() => { const P = hitParts(s, sel, tgt); if (!P) return null; const tot = Math.round(Math.min(95, Math.max(5, P.reduce((x, [, v]) => x + v, 0))));
+        {uiMode !== 'map' && sel && tgt && (() => { const P = hitParts(s, sel, tgt); if (!P) return null; const tot = Math.round(Math.min(95, Math.max(5, P.reduce((x, [, v]) => x + v, 0))));
           return (
             <div style={{ ...nbBase, borderRadius: 12, padding: '4px 10px', fontSize: narrow ? 11 : 12, fontWeight: 600, maxWidth: narrow ? vw(92) : 520, textAlign: 'center', boxShadow: OUTS, pointerEvents: 'auto' }}>
               <b>Шанс {tot}%</b>{P.map(([l, v], i) => <span key={l} style={{ whiteSpace: 'nowrap' }}>{i === 0 ? ' = ' : ' · '}{l.toLowerCase()} <b style={{ color: i === 0 ? '#16213a' : v > 0 ? '#1f8a3a' : '#c0392b' }}>{i === 0 ? v : (v > 0 ? '+' : '−') + Math.abs(v)}</b></span>)}{tot === 95 || tot === 5 ? ` (межа ${tot}%)` : ''}
             </div>); })()}
-        {sel && sel.team === 'human' && (() => { const h = sel.hurt ?? [], c = (k: string) => h.includes(k) ? '#e23b3b' : '#4a5a6a'; return (
+        {sel && sel.team === 'human' && (uiMode !== 'map' || (sel.hurt?.length ?? 0) > 0) && (() => { const h = sel.hurt ?? [], c = (k: string) => h.includes(k) ? '#e23b3b' : '#4a5a6a'; return (
           <svg width="34" height="52" viewBox="0 0 34 52" role="img" aria-label="Стан частин тіла" style={{ pointerEvents: 'none' }}>
             <circle cx="17" cy="6" r="5" fill="#4a5a6a" /><rect x="10" y="13" width="14" height="17" rx="3" fill={c('torso')} />
             <rect x="3" y="13" width="6" height="16" rx="3" fill={c('armL')} /><rect x="25" y="13" width="6" height="16" rx="3" fill={c('armR')} />
@@ -692,7 +709,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
             ))}
           </div>
         )}
-        {sel && (
+        {sel && uiMode !== 'map' && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, pointerEvents: 'auto', alignItems: 'center' }}>
             {([['stand', 'Стоячи'], ['kneel', 'Навколішки'], ['prone', 'Лежачи']] as const).map(([st, label]) => (
               <button key={st} disabled={!canStance(st)} title="Опуститися — 1 AP, підвестися — безкоштовно. Лежачи: +10% влучності, −20% шанс влучити в тебе, гранати не можна; повзком не більше 2 клітинок (у реальному часі повільно)"
@@ -706,9 +723,9 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         {s.aiming === 'grenade' && s.launch && <div style={{ color: '#ffb36b' }}>{LAUNCH[s.launch].name}: клікни клітинку в помаранчевій зоні (дальність {LAUNCH[s.launch].min}–{LAUNCH[s.launch].range}, радіус {LAUNCH[s.launch].r}; є розкид, б’є й по своїх). ПКМ — скасувати.</div>}
         {s.aiming === 'grenade' && !s.launch && <div style={{ color: '#ffb36b' }}>Кидок гранати: клікни клітинку в помаранчевій зоні (червоне коло — радіус вибуху, б’є й по своїх). ПКМ — скасувати.</div>}
         {tb && !tgt && <div style={{ color: '#ff8a8a' }}>Ціль: вибухонебезпечна бочка · {barrelOk ? 'влучання 100%, вибух радіусом 2' : 'немає лінії вогню'}</div>}
-        {!narrow && sel && !tgt && !s.aiming && !s.turning && s.rt && <div style={{ fontSize: 12, opacity: 0.8 }}>Реальний час: клік по землі — йти, по прибульцю — атакувати (бійці стріляють самі), Пробіл — пауза, ×0.5 / ×1 — швидкість.</div>}
-        {!narrow && sel && !tgt && !s.aiming && !s.turning && !s.rt && <div style={{ fontSize: 12, opacity: 0.75 }}>Укриття захищає з боку, де воно стоїть: <span style={{ color: '#3cff7a' }}>зелена смужка</span> — повне (−40% до влучання), <span style={{ color: '#ffd34d' }}>жовта</span> — половинне (−20%). Зелені клітинки — де можна сховатися.</div>}
-        {tgt && <div style={{ color: '#ff8a8a' }}>Ціль: {tgt.name} · HP {tgt.hp}/{tgt.maxHp} · {chance === null ? 'немає лінії вогню' : `${peek ? 'стрейф із-за укриття' : 'шанс'} ${chance}%`}{direct !== null && sel && (() => { const cs = coverSource(s, sel, tgt); return cs ? ` · укриття −${cs.bonus}% (${cs.trench ? 'окіп' : cs.bonus === 40 ? 'повне' : 'половинне'})` : ' · без укриття'; })()}</div>}
+        {uiMode !== 'map' && !narrow && sel && !tgt && !s.aiming && !s.turning && s.rt && <div style={{ fontSize: 12, opacity: 0.8 }}>Реальний час: клік по землі — йти, по прибульцю — атакувати (бійці стріляють самі), Пробіл — пауза, ×0.5 / ×1 — швидкість.</div>}
+        {uiMode !== 'map' && !narrow && sel && !tgt && !s.aiming && !s.turning && !s.rt && <div style={{ fontSize: 12, opacity: 0.75 }}>Укриття захищає з боку, де воно стоїть: <span style={{ color: '#3cff7a' }}>зелена смужка</span> — повне (−40% до влучання), <span style={{ color: '#ffd34d' }}>жовта</span> — половинне (−20%). Зелені клітинки — де можна сховатися.</div>}
+        {uiMode !== 'map' && tgt && <div style={{ color: '#ff8a8a' }}>Ціль: {tgt.name} · HP {tgt.hp}/{tgt.maxHp} · {chance === null ? 'немає лінії вогню' : `${peek ? 'стрейф із-за укриття' : 'шанс'} ${chance}%`}{direct !== null && sel && (() => { const cs = coverSource(s, sel, tgt); return cs ? ` · укриття −${cs.bonus}% (${cs.trench ? 'окіп' : cs.bonus === 40 ? 'повне' : 'половинне'})` : ' · без укриття'; })()}</div>}
       </div>
       {/* ——— низ: миникарта и меню по углам, диск действий по центру ——— */}
       {showMap && (
@@ -742,6 +759,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
               </div>
             </div>
             <button style={nb(edit, false)} onClick={() => { setEdit(true); setMore(false); setSelKey(null); }}>Налаштувати кнопки</button>
+            <button style={nb(uiMode === 'map', false)} title="Дії навколо бійця й кнопка «Вогонь» над ціллю прямо на карті. Вимкни, щоб повернути панелі по кутах." onClick={() => setUiMode(uiMode === 'map' ? 'classic' : 'map')}>Інтерфейс на карті: {uiMode === 'map' ? 'ввімк' : 'вимк'}</button>
             <button style={nb(autoReact.on, false)} title="Боєць без наказу, по якому стріляють, сам лягає. Вимкни, щоб керувати стійками вручну." onClick={() => { setAutoReact(!autoReact.on); rerender(); }}>Авто-лягання під вогнем: {autoReact.on ? 'ввімк' : 'вимк'}</button>
             <button style={nb(false, false)} onClick={() => { setHelp(true); setMore(false); }}>📖 Довідка: як усе працює</button>
             <button style={nb(false, false)} onClick={() => { resetTutorial(); setTutKey(k => k + 1); setMore(false); }}>Повторити навчання</button>
@@ -751,6 +769,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
           </div>
         )}
         <div style={{ display: 'flex', gap: 8 }}>
+          {uiMode === 'map' && <button style={round(allActs)} title="Усі дії бійця по кутах екрана" onClick={() => setAllActs(!allActs)}>☰</button>}
           <button style={round(showMap)} title="Мінікарта" onClick={() => setShowMap(!showMap)}>🗺</button>
           {(() => { const k = s.undo, uu = k && s.units.find(v => v.id === k.id && v.hp > 0); const ok = !!k && !!uu && canAct && `${uu.x},${uu.y},${uu.ap},${uu.ammo},${uu.stance},${uu.overwatch},${s.log.length}` === k.fp; return ok ? <button style={round(false)} title="Скасувати останній хід" onClick={() => { if (view.current?.undoMove()) { sfx('click'); } rerender(); }}>↶</button> : null; })()}
           <button style={round(s.turning)} title="Повернути бійця" onClick={() => { s.turning = !s.turning; s.aiming = null; rerender(); }}>↻</button>
@@ -768,11 +787,11 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         {fan ? <div style={{ pointerEvents: 'auto' }}>{rtOrEnd}</div> : (
           <div style={{ display: narrow ? 'grid' : 'flex', gridTemplateColumns: narrow ? 'minmax(0,1fr) auto minmax(0,1fr)' : undefined, width: narrow ? '100%' : undefined, alignItems: 'flex-end', justifyContent: 'center', gap: narrow ? 6 : 14, pointerEvents: 'none' }}>
             <div style={{ display: narrow ? 'grid' : 'flex', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, alignItems: 'flex-end', minWidth: 0 }}>
-              {[bigL, ...itemsL].map((b, i) => <div key={i} style={{ minWidth: 0, pointerEvents: 'auto' }}>{txt(b)}</div>)}
+              {cornerActs && [bigL, ...itemsL].map((b, i) => <div key={i} style={{ minWidth: 0, pointerEvents: 'auto' }}>{txt(b)}</div>)}
             </div>
             <div style={{ display: 'grid', gap: 8, justifyItems: 'center', pointerEvents: 'auto' }}>{!(narrow && s.rt) && rtOrEnd}{fireBtn(narrow ? 84 : 104)}</div>
             <div style={{ display: narrow ? 'grid' : 'flex', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, alignItems: 'flex-end', minWidth: 0 }}>
-              {itemsR.map((b, i) => <div key={i} style={{ minWidth: 0, pointerEvents: 'auto' }}>{txt(b)}</div>)}
+              {cornerActs && itemsR.map((b, i) => <div key={i} style={{ minWidth: 0, pointerEvents: 'auto' }}>{txt(b)}</div>)}
             </div>
           </div>
         )}
@@ -780,14 +799,14 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
       {fan && (<>
         <div style={{ position: 'absolute', left: 8, bottom: 8, width: 0, height: 0, pointerEvents: 'none' }}>
           <div style={{ position: 'absolute', left: 0, bottom: 0 }}>
-            <button disabled={bigL.off} title={bigL.title} onClick={bigL.click} style={{ ...nb(bigL.on, bigL.off), position: 'absolute', left: FC - 52, bottom: FC - 52, width: 104, height: 104, borderRadius: '50%', pointerEvents: 'auto' }}><span style={{ fontSize: 30, lineHeight: 1 }}>{bigL.icon}</span><span style={{ fontWeight: 800 }}>{bigL.label}</span></button>
-            {itemsL.map((i, k) => fanBtn(i, k, itemsL.length, 'left', itemsL.length > 5 ? 46 : 52))}
+            {cornerActs && <button disabled={bigL.off} title={bigL.title} onClick={bigL.click} style={{ ...nb(bigL.on, bigL.off), position: 'absolute', left: FC - 52, bottom: FC - 52, width: 104, height: 104, borderRadius: '50%', pointerEvents: 'auto' }}><span style={{ fontSize: 30, lineHeight: 1 }}>{bigL.icon}</span><span style={{ fontWeight: 800 }}>{bigL.label}</span></button>}
+            {cornerActs && itemsL.map((i, k) => fanBtn(i, k, itemsL.length, 'left', itemsL.length > 5 ? 46 : 52))}
           </div>
         </div>
         <div style={{ position: 'absolute', right: 8, bottom: 8, width: 0, height: 0, pointerEvents: 'none' }}>
           <div style={{ position: 'absolute', right: 0, bottom: 0 }}>
             {fireBtn(104, { position: 'absolute', right: FC - 52, bottom: FC - 52 })}
-            {itemsR.map((i, k) => fanBtn(i, k, itemsR.length, 'right', itemsR.length > 5 ? 46 : 52))}
+            {cornerActs && itemsR.map((i, k) => fanBtn(i, k, itemsR.length, 'right', itemsR.length > 5 ? 46 : 52))}
           </div>
         </div>
       </>)}

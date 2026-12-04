@@ -1633,6 +1633,15 @@ void main(){
   private smokeMeshes = new Map<string, THREE.Mesh>();
   private decals: THREE.Mesh[] = [];
   private pathLine: THREE.Line | null = null;
+  /** Екранні координати (px відносно полотна) точки над юнітом або клітинкою: для інтерфейсу прямо на карті. */
+  screenOfUnit(id: number, h = 1.7): { x: number; y: number; ok: boolean } | null {
+    const m = this.unitMeshes.get(id) ?? this.corpses.get(id); if (!m) return null;
+    return this.projectPt(m.position.x, m.position.y + h, m.position.z);
+  }
+  private projectPt(x: number, y: number, z: number) {
+    const v = new THREE.Vector3(x, y, z).project(this.camera), r = this.renderer.domElement.getBoundingClientRect();
+    return { x: (v.x * 0.5 + 0.5) * r.width + r.left, y: (-v.y * 0.5 + 0.5) * r.height + r.top, ok: v.z > -1 && v.z < 1 };
+  }
   hover: { sx: number; sy: number; text: string } | null = null;
   getWeather(): Weather { if (this.state.todOn) return 'clear'; return (this.state.weather as Weather | undefined) ?? weatherOf(this.state.missionNo, this.state.biome); }
   private viewSq = (() => { try { return localStorage.getItem('alien-pressure:viewsq') === 'on'; } catch { return false; } })();
@@ -2533,7 +2542,7 @@ void main(){
     }
     const at = s.units.find(v => v.hp > 0 && v.x === x && v.y === y && isVisible(s, v));
     const sel = s.units.find(v => v.id === s.selectedId && v.hp > 0);
-    if (at?.team === 'human') { s.selectedId = at.id; s.targetId = null; s.targetBarrel = null; s.aiming = null; this.focusOn(at.x, at.y); sfx('select'); }
+    if (at?.team === 'human') { s.radialOff = s.selectedId === at.id ? !s.radialOff : false; s.selectedId = at.id; s.targetId = null; s.targetBarrel = null; s.aiming = null; this.focusOn(at.x, at.y); sfx('select'); }
     else if (at?.team === 'alien') { if (sel) { s.targetId = at.id; s.targetBarrel = null; if (s.rt && !sel.down) { orderAttack(sel, at); sfx('click'); } } }
     else if (barrelAt(s, x, y)) { if (sel) { s.targetBarrel = { x, y }; s.targetId = null; } }
     else if (s.rt) { // реальное время: приказ идти

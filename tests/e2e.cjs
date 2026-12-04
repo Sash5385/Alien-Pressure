@@ -23,15 +23,18 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) failed+
     await p.locator('button', { hasText: /\d+\/\d+/ }).first().click(); await p.waitForTimeout(500);
     const fire = p.locator('button[data-dk="fire"]');
     ok(await fire.count() === 1, `${name}: кнопка ВОГОНЬ є`);
-    const nBtn = await p.locator('button:has-text("Засідка"), button:has-text("Граната"), button:has-text("Огляд")').count();
+    const ACT = '[data-testid=radial] button:not([title^="стійк"]), button:has-text("Засідка"), button:has-text("Граната"), button:has-text("Огляд")';
+    const nBtn = await p.locator(ACT).count();
     // пауза: кнопки дій лишаються
     await p.locator('button[title^="Пауза"]').click(); await p.waitForTimeout(500);
-    const nPaused = await p.locator('button:has-text("Засідка"), button:has-text("Граната"), button:has-text("Огляд")').count();
-    ok(nPaused >= nBtn && nPaused >= 2, `${name}: на паузі кнопки дій не зникли (${nBtn} → ${nPaused})`);
+    const nPaused = await p.locator(ACT).count();
+    ok(nPaused >= nBtn && nPaused >= 1, `${name}: на паузі кнопки дій не зникли (${nBtn} → ${nPaused})`);
     // ВОГОНЬ без вибраної цілі: або активна (авто-ціль), або підпис «нема цілі»
     const lab = (await fire.innerText()).replace(/\s+/g, ' ');
     const dis = await fire.isDisabled();
     ok(!dis || /нема цілі/.test(lab), `${name}: ВОГОНЬ ${dis ? 'вимкнено лише коли нема цілі' : 'активний'} («${lab}»)`);
+    // інтерфейс на карті: коло дій біля вибраного бійця (на паузі кнопки лишаються)
+    ok(await p.locator('[data-testid=radial] button').count() >= 1, `${name}: на карті є коло дій навколо бійця`);
     // повзунки гучності
     await p.locator('button[title="Налаштування"]').click(); await p.waitForTimeout(300);
     ok(await p.locator('input[type=range]').count() === 2, `${name}: два повзунки гучності`);
