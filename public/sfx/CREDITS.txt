@@ -1,0 +1,3 @@
+Записані звуки (CC0):
+gun_pistol / gun_magnum / gun_rifle: "gunshots" (https://opengameart.org/content/gunshots) та "The Free Firearm Sound Library" (https://opengameart.org/content/the-free-firearm-sound-library), CC0.
+laser_*, heavy_shot, boom*, hit*, crumble: "150 Combat Sound Effects" (https://opengameart.org/content/150-combat-sound-effects), збірка CC0: Kenney (Impact Sounds, RPG Audio, Sci-fi Sounds), CoMiGo (Bleeps and Bloops).

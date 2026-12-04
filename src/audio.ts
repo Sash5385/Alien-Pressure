@@ -132,6 +132,23 @@ function gun(c: AudioContext, t: number, variant: string) {
   P = save;
 }
 
+// ——— записані семпли (CC0, public/sfx); поки не завантажились або не декодуються — грає синтез ———
+const SAMPLES = ['gun_pistol', 'gun_magnum', 'gun_rifle', 'heavy_shot', 'laser_rifle', 'laser_pistol', 'boom1', 'boom2', 'boom_low', 'hit1', 'hit2', 'crumble'];
+const bufs = new Map<string, AudioBuffer>();
+let sampleLoad = false;
+function loadSamples(c: AudioContext) {
+  if (sampleLoad) return; sampleLoad = true;
+  for (const n of SAMPLES) {
+    fetch(`${import.meta.env.BASE_URL}sfx/${n}.ogg`).then(r => r.arrayBuffer()).then(b => c.decodeAudioData(b)).then(a => { bufs.set(n, a); }).catch(() => { /* лишається синтез */ });
+  }
+}
+/** Зіграти семпл із випадковою зміною висоти; false — семпла ще нема. */
+function samp(c: AudioContext, t: number, name: string, vol: number, rate = 1): boolean {
+  const b = bufs.get(name); if (!b || !bus) return false;
+  const src = c.createBufferSource(); src.buffer = b; src.playbackRate.value = rate * P * (0.96 + Math.random() * 0.08);
+  const g = c.createGain(); g.gain.value = vol * V; src.connect(g).connect(bus); src.start(t); return true;
+}
+
 export function sfx(kind: Sfx, o: SfxOpts = {}) {
   if (import.meta.env.DEV) (globalThis as { __sfx?: string[] }).__sfx?.push(kind + (o.variant ? ':' + o.variant : '')); // журнал для тестов
   if (muted) return;
@@ -140,10 +157,16 @@ export function sfx(kind: Sfx, o: SfxOpts = {}) {
   V = o.vol ?? 1;
   P = o.pitch ?? 1;
   const t = c.currentTime;
+  loadSamples(c);
+  const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
   switch (kind) {
-    case 'shot': gun(c, t, o.variant ?? 'rifle'); break;
-    case 'alienShot': tone(c, t, 0.2, 1000, 220, 0.14, 'sawtooth'); noise(c, t, 0.06, 0.12, 'highpass', 3000); break;
-    case 'hit': noise(c, t, 0.1, 0.35, 'lowpass', 700); break;
+    case 'shot': { const pr = sndProfile(o.variant ?? 'rifle');
+      const ok = !pr.sup && (pr.cat === 'pistol' ? samp(c, t, pr.p >= 1.7 ? 'gun_magnum' : 'gun_pistol', 0.9, 1.1 - pr.p * 0.08)
+        : pr.cat === 'shotgun' || pr.cat === 'launcher' ? samp(c, t, 'heavy_shot', 1.0, 1)
+        : samp(c, t, 'gun_rifle', 0.95, Math.min(1.25, Math.max(0.75, 1.5 - pr.p * 0.28))));
+      if (!ok) gun(c, t, o.variant ?? 'rifle'); break; }
+    case 'alienShot': if (!samp(c, t, pick(['laser_rifle', 'laser_pistol']), 0.7, 1)) { tone(c, t, 0.2, 1000, 220, 0.14, 'sawtooth'); noise(c, t, 0.06, 0.12, 'highpass', 3000); } break;
+    case 'hit': if (!samp(c, t, pick(['hit1', 'hit2']), 0.7, 1)) noise(c, t, 0.1, 0.35, 'lowpass', 700); break;
     case 'miss': tone(c, t, 0.14, 2600, 1100, 0.08); break;
     case 'psi': tone(c, t, 0.6, 200, 480, 0.18); tone(c, t, 0.6, 300, 360, 0.1, 'triangle'); break;
     case 'death': tone(c, t, 0.55, 320, 60, 0.25, 'triangle'); break;
@@ -179,13 +202,13 @@ export function sfx(kind: Sfx, o: SfxOpts = {}) {
     case 'throw': noise(c, t, 0.25, 0.12, 'bandpass', 900); break;
     case 'charge': [800, 900, 1000, 1200].forEach((f, i) => tone(c, t + i * 0.12, 0.06, f, f, 0.1, 'square')); break;
     case 'overwatch': tone(c, t, 0.08, 600, 600, 0.1, 'triangle'); tone(c, t + 0.1, 0.1, 900, 900, 0.1, 'triangle'); break;
-    case 'grenade': noise(c, t, 0.9, 0.7, 'lowpass', 350); tone(c, t, 0.7, 90, 28, 0.6); noise(c, t, 0.15, 0.5, 'bandpass', 2000); break;
+    case 'grenade': if (samp(c, t, pick(['boom1', 'boom2']), 1.0, 1)) { samp(c, t, 'boom_low', 0.8, 0.9); break; } noise(c, t, 0.9, 0.7, 'lowpass', 350); tone(c, t, 0.7, 90, 28, 0.6); noise(c, t, 0.15, 0.5, 'bandpass', 2000); break;
     case 'launcher': noise(c, t, 0.35, 0.8, 'lowpass', 500); tone(c, t, 0.3, 160, 60, 0.5); noise(c, t + 0.05, 0.5, 0.25, 'bandpass', 1800); break;
     case 'mortar': tone(c, t, 0.5, 110, 38, 0.6); noise(c, t, 0.4, 0.6, 'lowpass', 260); tone(c, t + 0.35, 0.6, 1400, 300, 0.05, 'sawtooth'); break;
     case 'fire': noise(c, t, 0.9, 0.16, 'lowpass', 300); pops(c, t, 14, 0.8, 0.14, 1500, 3500); break;
     case 'collapse': noise(c, t, 1.1, 0.5, 'lowpass', 250); tone(c, t, 0.9, 70, 30, 0.4); pops(c, t + 0.1, 8, 0.9, 0.25, 500, 1500); break;
     case 'splash': noise(c, t, 0.5, 0.3, 'bandpass', 1200); tone(c, t, 0.2, 300, 150, 0.2); break;
-    case 'crumble': noise(c, t, 0.4, 0.35, 'lowpass', 500); pops(c, t, 5, 0.35, 0.2, 700, 1800); break;
+    case 'crumble': if (samp(c, t, 'crumble', 0.8, 1)) break; noise(c, t, 0.4, 0.35, 'lowpass', 500); pops(c, t, 5, 0.35, 0.2, 700, 1800); break;
     case 'wound': tone(c, t, 0.15, 160, 90, 0.1, 'sawtooth'); noise(c, t, 0.1, 0.15, 'lowpass', 600); break;
     case 'turnPlayer': tone(c, t, 0.12, 440, 440, 0.09, 'triangle'); tone(c, t + 0.13, 0.16, 660, 660, 0.09, 'triangle'); break;
     case 'turnEnemy': tone(c, t, 0.32, 220, 165, 0.1, 'sawtooth'); break;

@@ -293,9 +293,9 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
   } else { // прибульці — класичні «сірі»: великий череп, мигдалеподібні чорні очі, сіра шкіра; типи різняться бронею й акцентами
     const k = who.kind ?? 'trooper';
     const eye = { trooper: 0x39ff7a, sniper: 0x35e0ff, psi: 0xc06bff, heavy: 0xffd23a, commander: 0xff3a3a }[k] ?? 0x39ff7a;
-    const skin = new THREE.MeshStandardMaterial({ color: 0x8e9a9a, roughness: 0.5, metalness: 0.02 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0x8e9a9a, roughness: 0.5, metalness: 0.02, emissive: 0x3a4646, emissiveIntensity: 1 }); // власне м'яке світіння: вночі й у тіні «сірий» не зливається з землею
     const blackEye = new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.08, metalness: 0.35 });
-    const dkS = std(0x23262c, 0.9), armor = std(0x2e3340, 0.45, 0.55), acc = glow(eye, 1.4);
+    const dkS = std(0x23262c, 0.9), armor = std(0x2e3340, 0.45, 0.55), acc = glow(eye, 1.4); (armor as THREE.MeshStandardMaterial).emissive.setHex(0x161a24);
     const ball = (r: number, sx: number, sy: number, sz: number, mat: THREE.Material, x: number, y: number, z: number, host: THREE.Object3D, rot?: [number, number, number]) => { const m = put(new THREE.SphereGeometry(r, 28, 20), mat, x, y, z, host, rot); m.scale.set(sx, sy, sz); return m; };
     const big = k === 'psi' ? 1.12 : 1;
     ball(0.36 * big, 1.0, 1.2, 1.08, skin, hc.x, hc.y + 0.16, hc.z - 0.04, head); // великий череп
@@ -491,12 +491,13 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
     if (name === 'Soldier' && (mat.name === 'Pants' || mat.name === 'Character_Main')) camo(mat);
     if (name === 'Enemy' && mat.color) { // «сірі»: сіра шкіра, темний костюм
       const map: Record<string, number> = { Skin: 0x9aa3a6, Enemy_Red: 0x2a2e36, Grey: 0x353a44, DarkGrey: 0x22252b };
-      if (map[mat.name] !== undefined) mat.color.setHex(map[mat.name]);
+      if (map[mat.name] !== undefined) { mat.color.setHex(map[mat.name]); if (mat.name === 'Skin') mat.emissive.setHex(0x3a4646); else mat.emissive.setHex(0x161a24); mat.emissiveIntensity = 1; }
     } else if (name !== 'Soldier' && mat.color) { const hsl = { h: 0, s: 0, l: 0 }; mat.color.getHSL(hsl); mat.color.setHSL(hsl.h, hsl.s * 0.72, hsl.l * 0.78); mat.roughness = 0.65; } // пришельцы: темнее и приглушённее
     if (who && name === 'Soldier' && mat.name === 'Skin') mat.color.multiply(new THREE.Color(TONES[who.id % TONES.length]));
     mesh.material = mat;
   });
-  if (name === 'Enemy') inner.traverse(o => { if (/Enemy_Head/.test(o.name)) o.visible = false; }); // свою голову замінюємо на голову «сірого»
+  if (name === 'Enemy') inner.traverse(o => { if (/Enemy_Head/.test(o.name)) o.visible = false; });
+  // (злиті деталі спорядження прибульця світяться трохи, як і решта костюма — додається після dressCharacter) // свою голову замінюємо на голову «сірого»
   obj.add(inner);
   const mixer = new THREE.AnimationMixer(inner);
   const actions = new Map<string, THREE.AnimationAction>();
@@ -507,6 +508,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
   if (name === 'Soldier') inner.traverse(o => { if ((o as THREE.Bone).isBone && o.name === 'Head') o.scale.setScalar(0.8); }); // пропорции ближе к реальным: голова меньше
   if (name === 'Soldier') addGear(inner, mixer, actions.get('Idle'), armor);
   if (who) dressCharacter(inner, mixer, actions.get('Idle'), name, who);
+  if (name === 'Enemy') inner.traverse(o => { const m = o as THREE.Mesh; if (m.userData?.gearMerged) (m.material as THREE.MeshStandardMaterial).emissive?.setHex(0x161a24); });
   // оружие в руках: детали, хват второй рукой; АГС — отдельная станковая модель
   const rigL = findArm(inner, 'L') ?? undefined, rigR = findArm(inner, 'R') ?? undefined;
   let grip: Spawned['grip'], agsRig: Spawned['ags'];
