@@ -179,7 +179,7 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
   if (hit && t.cut > 0) dmg = Math.max(1, dmg - Math.max(0, t.cut - pen)); // пробитие брони
   if (hit && t.team === 'human' && t.hcut && rand(s) * 100 < t.hcut && dmg > 1) dmg -= 1; // каска гасит часть удара
   if (a.team === 'human') a.rec = Math.min(24, (a.rec ?? 0) + (wd?.recoil ?? 5) * (a.stance === 'prone' ? 0.5 : a.stance === 'kneel' ? 0.75 : 1)); // отдача копится
-  if (t.team === 'human' && t.hp > 0 && t.stance === 'stand' && !t.dest && !t.queue?.length && !t.route) t.stance = 'prone'; // під вогнем нерухомий боєць одразу лягає (природна реакція)
+  if (t.team === 'human' && t.hp > 0 && t.stance === 'stand' && !t.dest && !t.queue?.length && !t.route) { t.stance = 'prone'; t.autoProne = true; } // під вогнем нерухомий боєць одразу лягає (природна реакція)
   const flank = isFlanked(s, a, t);
   const hp0 = t.hp;
   t.hp = Math.max(0, t.hp - dmg);

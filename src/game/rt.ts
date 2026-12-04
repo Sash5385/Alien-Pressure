@@ -33,6 +33,7 @@ let plan = new Map<number, Grp>();
 export function orderMove(u: Unit, x: number, y: number, fl = 0, append = false) {
   if (immobile(u)) return;
   u.atk = undefined;
+  if (u.autoProne && u.stance === 'prone') { u.stance = 'stand'; u.autoProne = false; } // ліг сам — на наказ іти встає й біжить, а не повзе
   if (append && u.dest) { (u.queue ??= []).push({ x, y, fl }); return; }
   u.dest = { x, y, fl }; u.queue = undefined; u.route = undefined;
 }

@@ -112,3 +112,12 @@ test('під вогнем нерухомий боєць лягає, а той, �
   shoot(s, a, h, false, 200);
   assert.equal(h.stance, 'stand');
 });
+
+test('боєць, що ліг сам під вогнем, на наказ іти встає, а не повзе', async () => {
+  const { orderMove } = await import('../src/game/rt');
+  const { s, h, a } = pair(); void s;
+  h.stance = 'stand'; h.dest = undefined; a.ammo = 9; shoot(s, a, h, false, 200);
+  assert.equal(h.stance, 'prone');
+  orderMove(h, h.x + 2, h.y);
+  assert.equal(h.stance, 'stand');
+});

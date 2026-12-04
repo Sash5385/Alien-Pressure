@@ -278,7 +278,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
   const stanceNow = sel?.stance ?? 'stand';
   const canStance = (st: 'stand' | 'kneel' | 'prone') => canAct && !!sel && st !== stanceNow && (rank[st] <= rank[stanceNow] || sel.ap > 0);
   const doStance = (st: 'stand' | 'kneel' | 'prone') => {
-    if (!sel || !setStance(s, sel, st)) return;
+    if (!sel || !setStance(s, sel, st)) return; sel.autoProne = false;
     view.current!.syncUnits();
     rerender();
   };
