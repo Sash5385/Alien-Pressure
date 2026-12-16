@@ -1313,6 +1313,7 @@ void main(){
 
   private play(id: number, name: string, once = false) {
     const r = this.rigs.get(id);
+    if (this.dying.has(id) || this.corpses.has(id)) { if (name !== 'Death') return; } // загиблий: жодна інша анімація не перебиває падіння
     if (name === 'Idle_Shoot' && r?.actions.has('KneelShoot') && this.state.units.find(v => v.id === id)?.stance === 'kneel') name = 'KneelShoot';
     const next = r?.actions.get(name);
     if (!r || !next) return;
@@ -1456,7 +1457,11 @@ void main(){
       if (this.rigs.get(id)?.actions.has('Death')) {
         this.dying.add(id);
         this.play(id, 'Death', true);
-        setTimeout(() => { this.corpses.set(id, m); this.unitMeshes.delete(id); this.goals.delete(id); this.dying.delete(id); }, 1300);
+        setTimeout(() => { // фіксуємо останній кадр падіння: труп лежить, а не стоїть у позі прив’язки
+          const r = this.rigs.get(id), a = r?.actions.get('Death');
+          if (r && a) { r.mixer.stopAllAction(); a.reset().play(); a.time = a.getClip().duration; a.paused = true; r.mixer.update(0); }
+          this.corpses.set(id, m); this.unitMeshes.delete(id); this.goals.delete(id); this.dying.delete(id);
+        }, 1300);
       } else { m.rotation.z = Math.PI / 2; m.position.y += 0.15; this.corpses.set(id, m); this.unitMeshes.delete(id); this.goals.delete(id); }
     }
     for (const m of this.corpses.values()) { const cx = Math.floor(m.position.x), cy = Math.floor(m.position.z); m.visible = !!this.state.seen[cy]?.[cx]; }

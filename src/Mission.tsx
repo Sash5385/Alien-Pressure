@@ -476,7 +476,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
   // телефон з інтерфейсом на карті: пауза/швидкість і 🎒/📣 по боках від ВОГОНЬ в один ряд, меню — колонкою справа
   const nBar = narrow && !fan && !cornerActs;
   const cornerBottom = fan ? 262 : lift ? (narrow ? (nBar ? (s.rt ? 132 : 186) : 215) : 150) : 8;
-  const cardsTop = narrow ? 10 : 8, infoTop = narrow ? cardsTop + half * ((touch ? 40 : 34) + 6) + 4 : 132;
+  const cardsTop = narrow ? 10 : 8, infoTop = narrow ? cardsTop + (touch ? 40 : 34) + 8 : 132;
   const txt = (i: Item) => <button key={i.label} style={nb(i.on, i.off)} disabled={i.off} title={i.title} onClick={i.click}><span style={{ fontSize: 15, lineHeight: 1 }}>{i.icon}</span>{i.label}{i.sub && <small style={{ fontWeight: 700, opacity: 0.75, fontSize: 11 }}>{i.sub}</small>}</button>;
   const FR = 150, FC = 70;
   const fanBtn = (i: Item, k: number, n: number, side: 'left' | 'right', size: number) => {
@@ -666,7 +666,17 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         </div>
       )}
       {/* ——— верх: лише відряд по краях; центр екрана вільний ——— */}
-      {[[humans.slice(0, half), 'left'], [humans.slice(half), 'right']].map(([list, side]) => (
+      {narrow ? ( // телефон: один ряд компактних карток (ім’я + смужка HP)
+        <div style={{ position: 'absolute', top: cardsTop, left: 8, right: 8, display: 'grid', gridTemplateColumns: `repeat(${humans.length}, minmax(0, 1fr))`, gap: 4 }}>
+          {humans.map(u => (
+            <button key={u.id} data-card={u.id} disabled={u.hp <= 0 || !canAct} onClick={() => pick(u.id)} title={`${u.name} · HP ${u.hp}/${u.maxHp}${u.traits.length ? ' · ' + u.traits.map(t => TRAITS[t].name).join(', ') : ''}`}
+              style={{ ...nbBase, borderRadius: 10, boxShadow: OUTS, background: u.id === s.selectedId ? AC : '#fff', color: ONAC, padding: '4px 5px', fontSize: 11, fontWeight: 700, minWidth: 0, minHeight: touch ? 40 : 34, opacity: u.hp <= 0 ? 0.4 : 1, textDecoration: u.hp <= 0 ? 'line-through' : 'none', display: 'grid', gap: 3, alignContent: 'center', cursor: 'pointer' }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.bleeding ? '🩸' : ''}{u.panic ? '⚠' : ''}{u.down ? '⬇' : ''}{u.name}</span>
+              <span style={{ height: 5, borderRadius: 3, background: 'rgba(0,0,0,.25)', position: 'relative' }}><b style={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.max(0, u.hp) / u.maxHp * 100}%`, borderRadius: 3, background: u.hp / u.maxHp < 0.5 ? '#ff7a7a' : '#6fe39a' }} /></span>
+            </button>
+          ))}
+        </div>
+      ) : [[humans.slice(0, half), 'left'], [humans.slice(half), 'right']].map(([list, side]) => (
         <div key={side as string} style={{ position: 'absolute', top: cardsTop, [side as string]: 8, display: 'flex', flexDirection: 'column', gap: 6, alignItems: side === 'left' ? 'flex-start' : 'flex-end', width: narrow ? vw(46) : undefined }}>
           {(list as Unit[]).map(u => (
             <button key={u.id} disabled={u.hp <= 0 || !canAct} onClick={() => pick(u.id)} title={u.traits.map(t => TRAITS[t].name).join(', ')}

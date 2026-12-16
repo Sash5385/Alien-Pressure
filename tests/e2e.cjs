@@ -20,7 +20,7 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) failed+
     const topCenter = await p.evaluate(() => { const els = document.elementsFromPoint(innerWidth / 2, 20).filter(e => { const r = e.getBoundingClientRect(); return e.tagName !== 'CANVAS' && e.tagName !== 'HTML' && e.tagName !== 'BODY' && r.width < innerWidth * 0.8; }); return els.map(e => e.tagName + ':' + (e.textContent || '').slice(0, 30)); });
     ok(topCenter.length === 0, `${name}: верх по центру вільний ${JSON.stringify(topCenter)}`);
     // вибір бійця → кнопки дій видно
-    await p.locator('button', { hasText: /\d+\/\d+/ }).first().click(); await p.waitForTimeout(500);
+    await p.locator('button[data-card]').or(p.locator('button', { hasText: /\d+\/\d+/ })).first().click(); await p.waitForTimeout(500);
     const fire = p.locator('button[data-dk="fire"]');
     ok(await fire.count() === 1, `${name}: кнопка ВОГОНЬ є`);
     const ACT = '[data-testid=radial] button:not([title^="стійк"]), button:has-text("Засідка"), button:has-text("Граната"), button:has-text("Огляд")';
