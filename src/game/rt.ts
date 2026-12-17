@@ -46,7 +46,7 @@ export function orderAttack(u: Unit, t: Unit) { u.atk = t.id; u.dest = undefined
 function settle(u: Unit, d: number) {
   if ((u.cd ?? 0) > 0) {
     u.cd = (u.cd ?? 0) - d; u.ap = 0;
-    if (u.cd <= 0) { u.cd = 0; u.ap = u.maxAp; u.overwatch = false; }
+    if (u.cd <= 0) { u.cd = 0; u.ap = u.maxAp; } // засідка лишається до пострілу чи руху
   } else if (u.ap < u.maxAp && !u.busyRt) {
     const spent = u.maxAp - u.ap;
     u.cd = spent * CD_PER_AP * (u.suppressed ? 1.25 : 1) * slowMul(u);
@@ -81,7 +81,8 @@ function fire(s: GameState, u: Unit, t: Unit, hooks: RtHooks, peek = false) {
 }
 
 function humanThink(s: GameState, u: Unit, hooks: RtHooks) {
-  if (u.down || u.panic || u.busyRt || u.hp <= 0) return;
+  if (u.down || u.panic || u.busyRt || u.hp <= 0) { u.qAct = undefined; return; }
+  if (u.qAct) { const f = u.qAct; u.qAct = undefined; u.qLabel = undefined; f(); return; } // дія з черги — раніше за автовогонь
   if (u.ammo <= 0 && u.mags > 0 && !launcher(u)) { reload(s, u); return; }
   const t = u.atk !== undefined ? s.units.find(v => v.id === u.atk && v.hp > 0) : undefined;
   if (u.atk !== undefined && !t) u.atk = undefined;

@@ -19,22 +19,31 @@ export function Tutorial({ s, narrow, force, top }: { s: GameState; narrow: bool
   const base = useRef<Base>(snap(s));
   const rt = !!s.rt;
   const steps: Step[] = [
-    { text: 'Тапни свого бійця, щоб вибрати його. Вибраний підсвічується, а поруч із ним з’являються його дії.', done: x => x.selectedId != null },
-    { text: 'Тапни клітинку, куди йти. Щит біля клітинки — укриття: за повним укриттям влучити у бійця значно важче.', done: (x, b) => snap(x).pos !== b.pos },
-    { text: 'Бачиш ворога? Тапни його (він отримає червоне кільце) і натисни ВОГОНЬ. Якщо нікого не вибрано, кнопка бере найкращу ціль сама — відсоток на ній показує шанс. Під вогнем боєць сам лягає, на паузі накази теж можна віддавати.', done: (x, b) => snap(x).ammo < b.ammo },
-    { text: 'Засідка 👁: боєць сам вистрілить у ворога, що рухається в полі зору. Ставити її варто наприкінці ходу.' },
-    rt
-      ? { text: 'Реальний час: кнопка II ставить паузу. У паузі можна спокійно віддати накази всім бійцям.', done: (x, b) => !!x.rt?.paused !== b.paused }
-      : { text: 'Коли всі походили, тисни «Кінець ходу» — далі ходять пришельці.', done: (x, b) => x.turnNo > b.turn },
+    { text: rt ? 'Бій на паузі — роздивись карту. Тапни свого бійця (або його картку вгорі), щоб вибрати. Поруч із ним з’являться його дії.' : 'Тапни свого бійця (або його картку вгорі), щоб вибрати. Поруч із ним з’являться його дії.', done: x => x.selectedId != null },
+    { text: 'Тапни клітинку, куди йти: щит біля клітинки — укриття, за ним влучити у бійця значно важче.' + (rt ? ' Наказ на паузі виконається, щойно натиснеш ▶.' : ''), done: (x, b) => snap(x).pos !== b.pos || x.units.some(u => u.team === 'human' && !!u.dest) },
+    ...(rt ? [{ text: 'Натисни ▶, щоб бій пішов. II знову ставить паузу — у паузі можна спокійно віддати накази всім бійцям.', done: (x: GameState, b: Base) => !!x.rt?.paused !== b.paused }] : []),
+    { text: 'Прибульці попереду ще не помітили загін. Підійди ближче, тапни ворога (червоне кільце) і натисни ВОГОНЬ: відсоток на кнопці — шанс влучити. Постріл розбудить решту.', done: x => !!x.tutFired },
+    { text: 'Засідка 👁: боєць сам вистрілить у ворога, що рухається в полі зору. Під вогнем бійці самі лягають.' },
+    ...(rt ? [] : [{ text: 'Коли всі походили, тисни «Кінець ходу» — далі ходять пришельці.', done: (x: GameState, b: Base) => x.turnNo > b.turn }]),
     { text: 'Готово! Решту дій знайдеш у меню 🎒 (інвентар) і 📣 (накази). Навчання можна повторити в ⚙. Удачі!' },
   ];
-  useEffect(() => { // перевірка виконання кроку: стан гри змінюється без перерендеру цього компонента
-    if (!on) return;
-    const t = setInterval(() => { const d = steps[i]?.done; if (d && d(s, base.current)) next(); }, 400);
-    return () => clearInterval(t);
-  });
-  const next = () => { base.current = snap(s); if (i + 1 >= steps.length) { finish(); setOn(false); } else setI(i + 1); };
+  const iRef = useRef(i); iRef.current = i;
+  const stepsRef = useRef(steps); stepsRef.current = steps;
+  const next = () => { base.current = snap(s); if (iRef.current + 1 >= stepsRef.current.length) { finish(); setOn(false); } else setI(iRef.current + 1); };
   const skip = () => { finish(); setOn(false); };
+  useEffect(() => { // перевірка кроку: один таймер на весь час навчання (стан гри змінюється без перерендеру цього компонента)
+    if (!on) return;
+    const t = setInterval(() => {
+      if (s.status !== 'playing') { finish(); setOn(false); return; } // місія скінчилась — навчання зараховано
+      const d = stepsRef.current[iRef.current]?.done; if (d && d(s, base.current)) next();
+    }, 300);
+    return () => clearInterval(t);
+  }, [on]);
+  useEffect(() => { // під час навчання бійці не стріляють самі: перший постріл — за гравцем
+    if (!s.rt) return;
+    s.rt.auto = !on;
+    return () => { if (s.rt) s.rt.auto = true; };
+  }, [on]);
   if (!on) return null;
   const last = i === steps.length - 1;
   return (

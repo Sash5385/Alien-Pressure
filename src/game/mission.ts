@@ -433,10 +433,10 @@ function introSetup(st: GameState) {
   const keep = al.slice(0, 3), mid = st.size / 2, base = Math.atan2(mid - cy, mid - cx);
   st.units = st.units.filter(u => u.team === 'human' || keep.includes(u));
   keep.forEach((a, i) => { // віялом у бік центру карти, на вільній землі
-    for (let r = 9; r <= 13; r++) {
+    for (let r = 15; r <= 19; r++) { // далі за дальність огляду (12): гравець має час роздивитися й зайняти укриття
       const ang = base + (i - 1) * 0.45, x = Math.round(cx + Math.cos(ang) * r), y = Math.round(cy + Math.sin(ang) * r);
       if (x < 1 || y < 1 || x >= st.size - 1 || y >= st.size - 1 || st.terrain[y][x] !== 'ground' || st.cover[y][x] !== 'none' || st.units.some(u => u !== a && u.x === x && u.y === y)) continue;
-      a.x = a.homeX = x; a.y = a.homeY = y; a.dormant = false; a.alert = false; break;
+      a.x = a.homeX = x; a.y = a.homeY = y; a.grp = 900; a.dormant = true; a.alert = false; break; // сплять, поки загін не підійде або не пролунає постріл
     }
   });
   st.log.push('Навчання: троє прибульців патрулюють неподалік. Займи укриття й підстережи їх.');

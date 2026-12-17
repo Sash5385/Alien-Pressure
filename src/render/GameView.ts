@@ -2410,6 +2410,22 @@ void main(){
   private tileAt(e: PointerEvent): { x: number; y: number } | null {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    // тап/клік по фігурі бійця чи прибульця (не лише по клітинці під ногами): найближча видима фігура в радіусі від її середини
+    const s = this.state, px = e.clientX - r.left, py = e.clientY - r.top, v = new THREE.Vector3();
+    const touch = e.pointerType === 'touch';
+    let best: Unit | null = null, bd = 1;
+    for (const u of s.units) {
+      if (u.hp <= 0 || !isVisible(s, u)) continue;
+      const rad = u.team === 'alien' ? (touch ? 34 : 26) : (touch ? 24 : 18); // своїх — менший радіус, щоб не заважати тапам руху поруч
+      const m = this.unitMeshes.get(u.id); if (!m || !m.visible) continue;
+      for (const hy of [0.45, 0.95]) { // пояс і груди
+        v.set(m.position.x, m.position.y + hy, m.position.z).project(this.camera);
+        if (v.z > 1) continue;
+        const d = ((v.x + 1) / 2 * r.width - px) ** 2 + ((1 - v.y) / 2 * r.height - py) ** 2;
+        if (d < rad * rad && d / (rad * rad) < bd) { bd = d / (rad * rad); best = u; }
+      }
+    }
+    if (best) return { x: best.x, y: best.y };
     const hit = this.ray.intersectObject(this.state.huge ? this.groundGroup : this.ground, true)[0];
     return hit ? { x: Math.floor(hit.point.x), y: Math.floor(hit.point.z) } : null;
   }
@@ -2512,11 +2528,9 @@ void main(){
   private async click(e: PointerEvent) {
     const s = this.state;
     if (s.turn !== 'human' || (s.busy && !s.rt) || s.status !== 'playing') return;
-    const r = this.renderer.domElement.getBoundingClientRect();
-    this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
-    const hit = this.ray.intersectObject(this.state.huge ? this.groundGroup : this.ground, true)[0];
+    const hit = this.tileAt(e); // з урахуванням тапу по фігурі
     if (!hit) return;
-    const x = Math.floor(hit.point.x), y = Math.floor(hit.point.z);
+    const { x, y } = hit;
     if (s.turning) {
       const tu = s.units.find(v => v.id === s.selectedId && v.hp > 0);
       if (tu) faceToward(tu, x, y);

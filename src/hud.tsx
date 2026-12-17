@@ -20,7 +20,7 @@ export function HudScreen({ children }: { children: React.ReactNode }) {
       <div style={{ position: 'relative', zIndex: 1, maxWidth: 720, margin: '0 auto', padding: 16, display: 'grid', gap: 14, zoom: UI_SCALES[ui] }}>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', fontSize: 12, fontWeight: 800, color: INK }}>
           <span style={{ background: '#fff', border: `3px solid ${INK}`, borderRadius: 10, padding: '2px 10px' }}>Розмір інтерфейсу</span>
-          {UI_NAMES.map((n, i) => <button key={n} style={{ ...btn(i === ui), padding: '3px 10px', fontSize: 12, borderWidth: 3, boxShadow: `0 3px 0 ${INK}` }} onClick={() => setUi(i)}>{n}</button>)}
+          {UI_NAMES.map((n, i) => <button key={n} style={{ ...btn(i === ui), padding: '3px 8px', minWidth: 38, minHeight: 38, fontSize: 12, borderWidth: 3, boxShadow: `0 3px 0 ${INK}` }} onClick={() => setUi(i)}>{n}</button>)}
         </div>
         {children}
       </div>

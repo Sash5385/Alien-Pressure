@@ -45,6 +45,9 @@ export type Team = 'human' | 'alien';
 export type Cover = 'none' | 'half' | 'full';
 
 export interface Unit {
+  /** Реальний час: дія в черзі (виконається, щойно боєць буде готовий); не зберігається. */
+  qAct?: () => boolean;
+  qLabel?: string;
   id: number;
   team: Team;
   kind: UnitKind;
@@ -126,6 +129,8 @@ export interface Unit {
 }
 
 export interface GameState {
+  /** Навчання: гравець сам натиснув ВОГОНЬ (крок навчання зараховується лише так). */
+  tutFired?: boolean;
   size: number;
   cover: Cover[][]; // cover[y][x]
   height: number[][]; // уровень рельефа 0–3: подъём на 1 проходим, обрыв (2+) — нет

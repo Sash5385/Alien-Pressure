@@ -76,10 +76,10 @@ export function MapUI({ view, s, items, stances, stanceNow, target, zoom, narrow
               );
             })}
             {/* стійки — під бійцем */}
-            <div style={{ position: 'absolute', left: -(stances.length * 34) / 2 - 0, top: R * 0.0 + 22, display: 'flex', gap: 4, pointerEvents: 'auto' }}>
+            <div style={{ position: 'absolute', left: -(stances.length * 44 - 4) / 2, top: 22, display: 'flex', gap: 4, pointerEvents: 'auto' }}>
               {stances.map(st => (
                 <button key={st.key} title={st.label} disabled={st.off} onClick={st.click}
-                  style={{ width: 30, height: 30, borderRadius: '50%', border: `2.5px solid ${ink}`, background: st.on || stanceNow === st.key ? accent : '#fff', color: ink, fontSize: 14, padding: 0, opacity: st.off && stanceNow !== st.key ? 0.4 : 1, cursor: 'pointer' }}>{st.icon}</button>
+                  style={{ width: 40, height: 40, borderRadius: '50%', border: `2.5px solid ${ink}`, background: st.on || stanceNow === st.key ? accent : '#fff', color: ink, fontSize: 18, padding: 0, opacity: st.off && stanceNow !== st.key ? 0.4 : 1, cursor: 'pointer' }}>{st.icon}</button>
               ))}
             </div>
           </div>

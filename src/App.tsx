@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Camp } from './Camp';
 import { clearMission, clearSave, finishMission, load, loadMission, newCampaign, save, saveMission, type Campaign } from './game/campaign';
 import { DIFF } from './game/difficulty';
@@ -16,7 +16,7 @@ export function App() {
   const [c, setC] = useState<Campaign | null>(saved);
   const [screen, setScreen] = useState<Screen_>('menu');
   const [mission, setMission] = useState<{ state: GameState; deployed: number[]; before: Campaign; run: number } | null>(null);
-  const [midSave] = useState(() => loadMission());
+  const midSave = useMemo(() => screen === 'menu' ? loadMission() : null, [screen]); // свіже збереження бою щоразу на титулі
 
   const update = (n: Campaign) => { setC(n); if (n.sandbox) setSavedSb(n); else setSaved(n); save(n); };
   const start = (d: Difficulty, sandbox = false) => { clearSave(sandbox); clearMission(); const n = newCampaign(d, undefined, sandbox); update(n); setScreen('camp'); };
@@ -62,7 +62,7 @@ export function App() {
       onNew={i => start(diffs[i])}
       onSandbox={() => start('normal', true)}
       hasSb={!!savedSb}
-      midCont={midSave && saved && !saved.over ? `місія ${midSave.before.missionNo}, хід ${midSave.state.turnNo}` : null}
+      midCont={midSave && (midSave.before.sandbox ? !!savedSb : !!saved && !saved.over) ? `${midSave.before.sandbox ? 'пісочниця' : `місія ${midSave.before.missionNo}`}, хід ${midSave.state.turnNo}` : null}
       onMid={() => { if (midSave) { setC(midSave.before); if (midSave.state.rt) midSave.state.rt.paused = true; setMission({ state: midSave.state, deployed: midSave.deployed, before: midSave.before, run: Date.now() }); setScreen('mission'); } }}
       cont={saved && !saved.over ? `місія ${saved.missionNo}, бійців ${saved.roster.length}` : null}
       onCont={() => setScreen('camp')}
