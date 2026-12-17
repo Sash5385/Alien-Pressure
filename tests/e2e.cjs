@@ -21,6 +21,9 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) failed+
     ok(topCenter.length === 0, `${name}: верх по центру вільний ${JSON.stringify(topCenter)}`);
     // вибір бійця → кнопки дій видно
     await p.locator('button[data-card]').or(p.locator('button', { hasText: /\d+\/\d+/ })).first().click(); await p.waitForTimeout(500);
+    // коло дій не вискакує одразу — лише повторним тапом
+    ok(await p.locator('[data-testid=radial] button').count() === 0, `${name}: коло дій не відкривається при виборі`);
+    await p.locator('button[data-card]').or(p.locator('button', { hasText: /\d+\/\d+/ })).first().click(); await p.waitForTimeout(500); // повторний тап — коло відкрито
     const fire = p.locator('button[data-dk="fire"]');
     ok(await fire.count() === 1, `${name}: кнопка ВОГОНЬ є`);
     const ACT = '[data-testid=radial] button:not([title^="стійк"]), button:has-text("Засідка"), button:has-text("Граната"), button:has-text("Огляд")';

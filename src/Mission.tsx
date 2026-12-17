@@ -363,7 +363,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
 
   const pick = (id: number) => {
     if (!canAct) return;
-    s.selectedId = id; s.targetId = null; s.targetBarrel = null; s.aiming = null;
+    s.radialOff = s.selectedId === id ? !s.radialOff : true; s.selectedId = id; s.targetId = null; s.targetBarrel = null; s.aiming = null;
     sfx('select');
     const u = s.units.find(v => v.id === id);
     if (u) view.current!.panTo(u.x, u.y); // кнопка бойца сверху: камера сразу к нему, в любом режиме
@@ -712,7 +712,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         const ORDER = ['Відкрити', 'Виламати', 'Обшук', 'Взяти', 'Підняти', 'Підірвати', 'Підрив', 'Засідка', 'Заряд', 'Граната', 'Дим', 'Бинт', 'Придуш.', 'Снайп.', 'Лікувати', 'Міна', 'Вміння', 'Окіп', 'Перекат', 'Мішки', 'Зброя', 'Удар', 'Вгору', 'Вниз', 'Підств.', 'Огляд'];
         const all = [bigL, ...itemsL, ...itemsR].filter(i => !i.off).sort((a, b) => (ORDER.indexOf(a.label) < 0 ? 99 : ORDER.indexOf(a.label)) - (ORDER.indexOf(b.label) < 0 ? 99 : ORDER.indexOf(b.label)));
         const radial: RadialItem[] = all.slice(0, 8).map(i => ({ key: i.label, icon: i.icon, label: i.label, sub: i.sub || undefined, on: i.on, title: i.title, click: i.click }));
-        const showRadial = !!sel && !s.radialOff && !s.turning && !s.aiming && !sel.dest && !help && !invOpen && !ordersOpen && radial.length > 0;
+        const showRadial = !!sel && s.radialOff === false && !s.turning && !s.aiming && !sel.dest && !help && !invOpen && !ordersOpen && radial.length > 0;
         const target = sel && tgt && !wl ? { u: tgt, chance, peek: !!peek && direct === null, can: canFire && chance !== null, auto: false, parts: hitParts(s, sel, tgt), fire } : null;
         return <MapUI view={view.current} s={s} items={radial} stanceNow={stanceNow} zoom={Math.min(1.25, z)} narrow={narrow} showRadial={showRadial} target={target}
           stances={([['stand', '🧍', 'Стоячи'], ['kneel', '🧎', 'Навколішки'], ['prone', '🛌', 'Лежачи']] as const).map(([k, ic, lb]) => ({ key: k, icon: ic, label: lb, on: stanceNow === k, off: !canStance(k) && stanceNow !== k, click: () => doStance(k) }))} />;

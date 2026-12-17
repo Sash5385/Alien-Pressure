@@ -351,8 +351,8 @@ export function createMission(o: MissionOpts): GameState {
   let spots: [number, number][] = [];
   for (let y = 3; y < n - 8; y++) for (let x = 1; x < n - 1; x++) {
     const inZone = zone && x >= zone.x - 1 && x <= zone.x + zone.w && y <= zone.y + zone.h + 1;
-    const dist = Math.hypot(x - cx, y - (n - 2));
-    if (cover[y][x] === 'none' && terrain[y][x] === 'ground' && !inZone && reach.has(`${x},${y}`) && dist >= (hold ? 12 : 18)) spots.push([x, y]);
+    const dist = Math.min(...humans.map(h => Math.hypot(x - h.x, y - h.y))); // від найближчого бійця зони висадки
+    if (cover[y][x] === 'none' && terrain[y][x] === 'ground' && !inZone && reach.has(`${x},${y}`) && dist >= (hold ? 18 : 24)) spots.push([x, y]);
   }
   // диверсия: два маяка далеко друг от друга на стороне пришельцев
   const beacons: GameState['beacons'] = [];
@@ -425,7 +425,7 @@ export function createMission(o: MissionOpts): GameState {
   return st;
 }
 
-/** Навчальна перша місія: ясна погода, троє рядових пришельців за 8–12 клітинок від загону, решту прибрано. */
+/** Навчальна перша місія: ясна погода, троє рядових пришельців за 22–27 клітинок від загону, решту прибрано. */
 function introSetup(st: GameState) {
   st.weather = 'clear'; st.todOn = false;
   const hs = st.units.filter(u => u.team === 'human'), cx = hs.reduce((a, u) => a + u.x, 0) / hs.length, cy = hs.reduce((a, u) => a + u.y, 0) / hs.length;
@@ -433,13 +433,13 @@ function introSetup(st: GameState) {
   const keep = al.slice(0, 3), mid = st.size / 2, base = Math.atan2(mid - cy, mid - cx);
   st.units = st.units.filter(u => u.team === 'human' || keep.includes(u));
   keep.forEach((a, i) => { // віялом у бік центру карти, на вільній землі
-    for (let r = 15; r <= 19; r++) { // далі за дальність огляду (12): гравець має час роздивитися й зайняти укриття
+    for (let r = 22; r <= 27; r++) { // далеко за дальністю огляду (12): гравець має час роздивитися й зайняти укриття
       const ang = base + (i - 1) * 0.45, x = Math.round(cx + Math.cos(ang) * r), y = Math.round(cy + Math.sin(ang) * r);
       if (x < 1 || y < 1 || x >= st.size - 1 || y >= st.size - 1 || st.terrain[y][x] !== 'ground' || st.cover[y][x] !== 'none' || st.units.some(u => u !== a && u.x === x && u.y === y)) continue;
       a.x = a.homeX = x; a.y = a.homeY = y; a.grp = 900; a.dormant = true; a.alert = false; break; // сплять, поки загін не підійде або не пролунає постріл
     }
   });
-  st.log.push('Навчання: троє прибульців патрулюють неподалік. Займи укриття й підстережи їх.');
+  st.log.push('Навчання: троє прибульців попереду, далеко від місця висадки. Займи укриття й підстережи їх.');
 }
 
 /** Подкрепление: в «Удержании» — с юга; в «Обороне» — волна по краям карты (размер растёт с ходом). */
@@ -751,13 +751,15 @@ function createHugeForest(o: MissionOpts): GameState {
           exitOut = { x: r.x, y: r.y };
           const kinds: AlienKind[] = ['trooper', 'trooper', 'heavy', 'trooper', 'commander', 'trooper', 'heavy', 'trooper'];
           kinds.forEach((kd, k2) => {
-            const x = r.x + r.w - 2 - k2 * 2, y = r.y + (k2 % 2);
+            const x = r.x + r.w - 2 - (k2 >> 1) * 2, y = r.y + (k2 % 2); // колона щільно, у хвості дороги
             const a = alien(id++, kd, kd === 'trooper' ? ++tn : 0, x, y, o.difficulty);
             a.grp = 0; a.alert = false; a.dormant = false; a.march = { x: r.x - 1, y: r.y }; if (kd === 'commander') a.name = 'Командир колони'; aliens.push(a);
           });
-          const mid = r.x + r.w / 2;
-          const hb = bldgs.filter(b => b.y! + b.d <= r.y && r.y - (b.y! + b.d) <= 2).sort((a, c) => Math.abs(a.x! + a.w / 2 - mid) - Math.abs(c.x! + c.w / 2 - mid))[0];
+          const mid = r.x + r.w * 0.25; // засідка ближче до кінця маршруту — подалі від голови колони
+          const road = bldgs.filter(b => b.y! + b.d <= r.y && r.y - (b.y! + b.d) <= 2), far = road.filter(b => b.x! + b.w / 2 <= r.x + r.w - 21); // будинок щонайменше за ~14 кл. від хвоста колони
+          const hb = far.length ? far.sort((a, c) => Math.abs(a.x! + a.w / 2 - mid) - Math.abs(c.x! + c.w / 2 - mid))[0] : undefined;
           if (hb) { const taken2 = (x: number, y: number) => humans.some(h => h.x === x && h.y === y); humans.forEach(h => { const sp = innerSpot(hb, 0, taken2); if (sp) { h.x = sp[0]; h.y = sp[1]; h.homeX = sp[0]; h.homeY = sp[1]; } }); }
+          else humans.forEach((h, i) => { h.x = h.homeX = r.x + (i >> 1); h.y = h.homeY = r.y + (i % 2); }); // поряд немає далекого будинку — загін на початку дороги
         }
         objectiveOut = 'clear';
       } else if (scn === 'raid') { // добыча на складе, время ограничено, волны с краёв
