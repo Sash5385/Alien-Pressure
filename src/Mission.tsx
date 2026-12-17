@@ -121,6 +121,8 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
   if (import.meta.env.DEV) Object.assign(window, { __s: s, __view: view.current });
   const [more, setMore] = useState(false);
   const [showLog, setShowLog] = useState(false);
+  const [infoMin, setInfoMinS] = useState(() => { try { return localStorage.getItem('ap_infomin') === '1'; } catch { return false; } }); // телефон: інфопанель згорнута в один рядок
+  const setInfoMin = (v: boolean) => { setInfoMinS(v); try { localStorage.setItem('ap_infomin', v ? '1' : '0'); } catch { /* */ } };
   const [showMap, setShowMap] = useState(true);
   const [uiIdx, setUiIdx] = useState(loadUi);
   const [ordersOpen, setOrdersOpen] = useState(false);
@@ -701,7 +703,14 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
           stances={([['stand', '🧍', 'Стоячи'], ['kneel', '🧎', 'Навколішки'], ['prone', '🛌', 'Лежачи']] as const).map(([k, ic, lb]) => ({ key: k, icon: ic, label: lb, on: stanceNow === k, off: !canStance(k) && stanceNow !== k, click: () => doStance(k) }))} />;
       })()}
       {/* ——— инфо о бойце и цели, по центру ——— */}
-      <div style={{ position: 'absolute', top: infoTop, left: 8, width: narrow ? vw(52) : 250, maxHeight: `calc(100% - ${narrow ? infoTop + cornerBottom + (showMap ? 150 : 12) : 132 + 160}px)`, overflow: 'hidden', boxSizing: 'border-box', minWidth: 0, display: 'grid', gap: 5, justifyItems: 'start', textAlign: 'left', pointerEvents: 'auto', zIndex: 2, ...nbBase, borderRadius: 14, boxShadow: OUTS, padding: '6px 8px', fontSize: narrow ? 11 : 12, textShadow: 'none' }}>
+      <div style={{ position: 'absolute', top: infoTop, left: 8, width: narrow ? vw(52) : 250, maxHeight: `calc(100% - ${narrow ? infoTop + cornerBottom + (showMap ? 150 : 12) : 132 + 160}px)`, overflow: 'hidden', boxSizing: 'border-box', minWidth: 0, display: 'grid', gap: 5, justifyItems: 'start', textAlign: 'left', pointerEvents: 'auto', zIndex: 2, ...nbBase, borderRadius: 14, boxShadow: OUTS, padding: narrow ? '6px 18px 6px 8px' : '6px 8px', fontSize: narrow ? 11 : 12, textShadow: 'none', cursor: narrow ? 'pointer' : undefined }} onClick={e => { if (narrow && !(e.target as HTMLElement).closest('button')) setInfoMin(!infoMin); }} title={narrow ? (infoMin ? 'Розгорнути' : 'Згорнути') : undefined}>
+        {narrow && infoMin ? (
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', maxWidth: '100%', fontWeight: 700 }}>
+            <span style={{ opacity: 0.6, flex: 'none' }}>▸</span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{uiMode !== 'map' && tgt && chance !== null ? `${tgt.name} · ${chance}%` : info}</span>
+          </div>
+        ) : (<>
+        {narrow && <span style={{ position: 'absolute', top: 4, right: 8, opacity: 0.6, fontSize: 11 }}>▾</span>}
         <div style={{ fontSize: narrow ? 10 : 11, color: '#4a5a7a', fontWeight: 700 }}>
           Місія {s.missionNo} · {BIOME_NAME[s.biome]} · {goal} · Хід {s.turnNo} · {s.rt ? `${Math.floor(s.rt.clock / 60)}:${String(Math.floor(s.rt.clock % 60)).padStart(2, '0')}${s.rt.paused ? ' · ПАУЗА' : ` · ×${s.rt.speed}`}` : s.turn === 'human' ? 'твій хід' : 'хід прибульців…'} · видно: {aliens}{waveText}{campHint}{s.todOn ? ` · ${todLabel(s.tod ?? 0.5)}` : ''}{view.current?.perfNote ? ` · ⚙ ${view.current.perfNote}` : ''}{((s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)) !== 'clear' && view.current?.isWeatherOn() !== false ? ` · ${WEATHER_NAME[(s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)]}` : ''}
         </div>
@@ -741,6 +750,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         {uiMode !== 'map' && !narrow && sel && !tgt && !s.aiming && !s.turning && s.rt && <div style={{ fontSize: 12, opacity: 0.8 }}>Реальний час: клік по землі — йти, по прибульцю — атакувати (бійці стріляють самі), Пробіл — пауза, ×0.5 / ×1 — швидкість.</div>}
         {uiMode !== 'map' && !narrow && sel && !tgt && !s.aiming && !s.turning && !s.rt && <div style={{ fontSize: 12, opacity: 0.75 }}>Укриття захищає з боку, де воно стоїть: <span style={{ color: '#3cff7a' }}>зелена смужка</span> — повне (−40% до влучання), <span style={{ color: '#ffd34d' }}>жовта</span> — половинне (−20%). Зелені клітинки — де можна сховатися.</div>}
         {uiMode !== 'map' && tgt && <div style={{ color: '#ff8a8a' }}>Ціль: {tgt.name} · HP {tgt.hp}/{tgt.maxHp} · {chance === null ? 'немає лінії вогню' : `${peek ? 'стрейф із-за укриття' : 'шанс'} ${chance}%`}{direct !== null && sel && (() => { const cs = coverSource(s, sel, tgt); return cs ? ` · укриття −${cs.bonus}% (${cs.trench ? 'окіп' : cs.bonus === 40 ? 'повне' : 'половинне'})` : ' · без укриття'; })()}</div>}
+              </>)}
       </div>
       {/* ——— низ: миникарта и меню по углам, диск действий по центру ——— */}
       {showMap && (
