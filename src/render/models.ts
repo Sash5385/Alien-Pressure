@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStatic } from './merge';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
@@ -53,6 +54,7 @@ async function loadCovers() {
 }
 
 /** Модель укрытия по виду (дерево/ящик/контейнер), вписанная в клетку; null — нет файла (рисуется примитив). */
+const TREE_MATS = new Map<string, THREE.MeshStandardMaterial>(); // ключ: модель + меш + колір (ветер рахується від основи меша)
 export function spawnCover(kind: 'tree' | 'crate' | 'container', variant: number): THREE.Object3D | null {
   const names = kind === 'tree' ? TREES : kind === 'crate' ? COVER_FILES.half : COVER_FILES.full;
   const list = names.filter(n => coverCache.has(n));
@@ -69,7 +71,7 @@ export function spawnCover(kind: 'tree' | 'crate' | 'container', variant: number
     inner.traverse(o => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const swap = (x: THREE.Material) => new THREE.MeshStandardMaterial({ color: x.name.includes('Wood') ? 0x5a3f25 : crown, roughness: 1, flatShading: true });
+      const swap = (x: THREE.Material) => { const col = x.name.includes('Wood') ? 0x5a3f25 : crown; const key = `${list[variant % list.length]}|${mesh.name}|${col}`; let m = TREE_MATS.get(key); if (!m) TREE_MATS.set(key, m = new THREE.MeshStandardMaterial({ color: col, roughness: 1, flatShading: true })); return m; }; // спільні: однакові дерева малюються інстансами
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
     });
   }
@@ -539,6 +541,12 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
       }
       if (act) act.stop();
     }
+  }
+  { // дрібні статичні меші на одній кістці/вузлі зброї — в один (менше викликів відмальовки)
+    inner.updateMatrixWorld(true);
+    const parents = new Set<THREE.Object3D>();
+    inner.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh && !m.children.length && m.parent) parents.add(m.parent); });
+    for (const p of parents) mergeStatic(p, 2, true);
   }
   const arms: THREE.Object3D[] = [];
   inner.traverse(o => { if (/^UpperArm[._]?[LR]$/.test(o.name)) arms.push(o); });

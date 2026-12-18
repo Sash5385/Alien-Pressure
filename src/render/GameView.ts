@@ -14,6 +14,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { sway, tickWind, WIND, windBlast, windVec } from './wind';
 import { Leaves } from './leaves';
 import { bushGeo as mkBush, containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo, oakGeo, pineGeo, rockGeo as mkRock } from './props';
+import { mergeStatic } from './merge';
 import { buildBuilding, lampParts, roadMaterial, setWeatherVisuals, showFloors, STOREY, type BuildingObj } from './buildings';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { reachable, findPath } from '../game/pathfinding';
@@ -482,6 +483,7 @@ export class GameView {
         }
         for (let k = 0; k < 5; k++) add(new THREE.Mesh(new THREE.BoxGeometry(0.3 + Math.random() * 0.3, 0.2 + Math.random() * 0.3, 0.3 + Math.random() * 0.3), dark), (Math.random() - 0.5) * (w - 0.5), 0.15, (Math.random() - 0.5) * (d - 0.5));
       }
+      mergeStatic(g); // десятки стін/уламків → кілька мешів
       this.scene.add(g);
       this.houseMeshes.set(hs.id, { g, hs });
     });
@@ -1165,7 +1167,7 @@ void main(){
       else m = boxOf(t, x, y);
       if (l === 'tree' || l === 'bush') { // качается верх; деревья — источник листвы
         const gy = this.hy(x, y), tall = l === 'tree';
-        m.traverse(o => { const mm = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (mm) for (const q of Array.isArray(mm) ? mm : [mm]) sway(q, { amp: tall ? 0.05 : 0.025, h: tall ? 2.0 : 0.7, ground: gy }); });
+        m.updateMatrixWorld(true); m.traverse(o => { const mm = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (!mm) return; const rel = o.getWorldPosition(new THREE.Vector3()).y - gy; for (const q of Array.isArray(mm) ? mm : [mm]) if (!q.userData.swayed) { q.userData.swayed = true; sway(q, { amp: tall ? 0.05 : 0.025, h: tall ? 2.0 : 0.7, rel }); } }); // матеріал спільний → дерева інстансуються
         if (tall) this.treeSpots.push({ x: x + 0.5, z: y + 0.5, y: gy, k: `${x},${y}` });
       }
       this.scene.add(m);
@@ -1207,11 +1209,12 @@ void main(){
       g.position.set(b.x + 0.5, this.hy(b.x, b.y), b.y + 0.5);
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.75, 14), new THREE.MeshStandardMaterial({ color: 0xb03030, roughness: 0.6 }));
       body.position.y = 0.375; body.castShadow = true;
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.12, 14), new THREE.MeshStandardMaterial({ color: 0xe8c02a }));
-      band.position.y = 0.4;
-      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.03, 14), new THREE.MeshStandardMaterial({ color: 0x3a3a3a }));
-      lid.position.y = 0.76;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.12, 14), new THREE.MeshStandardMaterial({ color: 0xe8c02a, roughness: 0.6 }));
+      band.position.y = 0.4; band.castShadow = true;
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.03, 14), new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.6 }));
+      lid.position.y = 0.76; lid.castShadow = true;
       g.add(body, band, lid);
+      mergeStatic(g); // 3 → 1 виклик відмальовки
       this.scene.add(g);
       this.barrelMeshes.set(`${b.x},${b.y}`, g);
     }
@@ -1229,6 +1232,7 @@ void main(){
         plank.position.z = -0.36 + i * 0.24; plank.receiveShadow = plank.castShadow = true;
         g.add(plank);
       }
+      mergeStatic(g); // 4 дошки → 1
       this.scene.add(g);
       this.bridgeMeshes.set(`${b.x},${b.y}`, g);
     }
