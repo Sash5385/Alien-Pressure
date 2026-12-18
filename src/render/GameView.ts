@@ -688,7 +688,12 @@ export class GameView {
       const nl = Math.hypot(dhx, 1, dhz); nrm.push(-dhx / nl, 1 / nl, -dhz / nl);
       const slope = Math.hypot(gx, gz);
       const dx = Math.max(0.5 - wx, 0, wx - (n - 0.5)), dz = Math.max(0.5 - wz, 0, wz - (n - 0.5)), d = Math.hypot(dx, dz);
-      const tone = (0.88 + (vnoise(wx * 0.6, wz * 0.6) - 0.5) * 0.18 + Math.max(-0.1, Math.min(0.14, h / STEP * 0.05))) * (1 - Math.min(0.55, d / B * 0.55));
+      let occ = 0; // затінення землі біля укриттів і будинків (запечене, дешево)
+      for (let ty = Math.floor(wz) - 1; ty <= Math.floor(wz) + 1; ty++) for (let tx = Math.floor(wx) - 1; tx <= Math.floor(wx) + 1; tx++) {
+        const cv = this.state.cover[ty]?.[tx]; if (!cv || cv === 'none') continue;
+        const dd = Math.hypot(wx - tx - 0.5, wz - ty - 0.5); occ += Math.max(0, 1 - dd / 1.15) * (cv === 'full' ? 0.32 : 0.18);
+      }
+      const tone = (0.88 + (vnoise(wx * 0.6, wz * 0.6) - 0.5) * 0.18 + (vnoise(wx * 2.7 + 31, wz * 2.7 + 17) - 0.5) * 0.08 + Math.max(-0.1, Math.min(0.14, h / STEP * 0.05))) * (1 - Math.min(0.55, d / B * 0.55)) * (1 - Math.min(0.38, occ));
       const f = Math.min(1, slope * 0.9);
       cols.push(tone * (1 + 0.22 * f), tone * (1 - 0.08 * f), tone * (1 - 0.28 * f));
       const dry = sstep(0.58, 0.84, vnoise(wx * 0.16 + 9, wz * 0.16 + 4)) * 0.4 + sstep(0.5, 1.4, slope) * 0.3;
@@ -1141,7 +1146,7 @@ void main(){
     for (const [x, y] of tiles) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
     x0 -= 2; y0 -= 2; x1 += 2; y1 += 2; // вода шире русла: берег там, где рельеф уходит под воду (кромка плавная и неровная)
     this.waterTex.repeat.set((x1 - x0) / 2, (y1 - y0) / 2);
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), (this.waterMat = new THREE.MeshStandardMaterial({ map: this.waterTex, color: 0xaad4ff, transparent: true, opacity: 0.85, roughness: 0.15, metalness: 0.25, emissive: 0x0a2236 })));
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), (this.waterMat = this.ripple(new THREE.MeshStandardMaterial({ map: this.waterTex, color: 0xaad4ff, transparent: true, opacity: 0.85, roughness: 0.15, metalness: 0.25, emissive: 0x0a2236 }))));
     water.rotation.x = -Math.PI / 2; water.position.set((x0 + x1) / 2, -0.3, (y0 + y1) / 2);
     water.receiveShadow = true;
     this.scene.add(water);
@@ -1627,6 +1632,23 @@ void main(){
     if (this.sndReady) sfx('splash', { vol: 0.35 });
   }
 
+  /** Брижі води: другий шар тієї ж текстури, повернутий і зсунутий у часі — візерунок «живе», а не просто їде. */
+  private ripple(mat: THREE.MeshStandardMaterial) {
+    mat.onBeforeCompile = sh => {
+      sh.uniforms.uTime = WIND.uTime;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uTime;')
+        .replace('#include <map_fragment>', `#ifdef USE_MAP
+  vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 1.37 + vec2(-uTime * 0.021, uTime * 0.033);
+  vec4 sampledDiffuseColor = mix(texture2D(map, vMapUv), texture2D(map, uv2), 0.5);
+  float glint = smoothstep(0.78, 0.95, sampledDiffuseColor.r * sampledDiffuseColor.g * 1.6);
+  sampledDiffuseColor.rgb += glint * 0.35; // відблиски на гребенях
+  diffuseColor *= sampledDiffuseColor;
+#endif`);
+    };
+    return mat;
+  }
+
   /** Следы: чередуются левая и правая нога, тёмные пятна, на песке и руинах светлее; медленно исчезают. Ползком — борозда. */
   private footprint(u: Unit) {
     if (u.team === 'alien' && !isVisible(this.state, u)) return;
@@ -1636,9 +1658,8 @@ void main(){
     this.printSide = -this.printSide || 1;
     const off = crawl ? 0 : 0.11 * this.printSide;
     const col = this.state.biome === 'ruins' ? 0x4a4234 : 0x1d2a14;
-    const m = new THREE.Mesh(this.printGeo, new THREE.MeshLambertMaterial({ color: col, transparent: true, opacity: 0.38, depthWrite: false })); // с освещением: ночью след не светится
-    m.rotation.x = -Math.PI / 2; m.rotation.z = f;
-    m.scale.set(crawl ? 2.4 : 0.9, crawl ? 1.2 : 1.6, 1);
+    const m = new THREE.Mesh(crawl ? this.printGeo : this.bootGeo, new THREE.MeshLambertMaterial({ color: col, map: crawl ? null : this.bootTex, transparent: true, opacity: 0.38, depthWrite: false })); // с освещением: ночью след не светится; стоячи — відбиток чобота
+    if (crawl) { m.rotation.x = -Math.PI / 2; m.rotation.z = f; m.scale.set(2.4, 1.2, 1); } else m.rotation.y = f + Math.PI;
     m.position.set(u.x + 0.5 + sx * off - Math.sin(f) * 0.12, this.uy(u) + 0.025, u.y + 0.5 + sz * off - Math.cos(f) * 0.12);
     this.scene.add(m);
     this.prints.push({ m, t0: this.clock.elapsedTime });
