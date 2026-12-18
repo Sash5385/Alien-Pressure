@@ -216,7 +216,12 @@ export class GameView {
     this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
     this.controls.screenSpacePanning = false;
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
+    this.controls.dampingFactor = matchMedia('(pointer: coarse)').matches ? 0.06 : 0.08; // на телефоні карта довше «ковзає» після свайпу
+    this.host.addEventListener('wheel', e => { // плавний зум колесом: ціль відстані, камера доїжджає до неї (OrbitControls зумить ривками)
+      e.preventDefault(); e.stopPropagation();
+      const d = this.camera.position.distanceTo(this.controls.target);
+      this.zoomGoal = Math.max(this.controls.minDistance, Math.min(this.controls.maxDistance, (this.zoomGoal ?? d) * Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.0022)));
+    }, { capture: true, passive: false });
     this.controls.addEventListener('start', () => { this.focus = null; });
 
     this.hemi = new THREE.HemisphereLight(0xc2d0e0, 0x5a5040, 1.3);
@@ -1936,7 +1941,14 @@ void main(){
     try { localStorage.setItem('alien-pressure:cam', on ? 'auto' : 'manual'); } catch { /* ignore */ }
   }
 
+  private zoomGoal: number | null = null;
   private stepCamera(dt: number) {
+    if (this.zoomGoal !== null) {
+      const t = this.controls.target, off = this.camera.position.clone().sub(t), d = off.length();
+      const nd = d + (this.zoomGoal - d) * (1 - Math.exp(-11 * dt));
+      this.camera.position.copy(t).addScaledVector(off, nd / Math.max(d, 1e-4));
+      if (Math.abs(this.zoomGoal - nd) < 0.02) this.zoomGoal = null;
+    }
     if (!this.focus) return;
     const t = this.controls.target, k = 1 - Math.exp(-3 * dt);
     const dx = (this.focus.x - t.x) * k, dz = (this.focus.z - t.z) * k;
