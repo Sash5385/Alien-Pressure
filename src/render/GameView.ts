@@ -96,7 +96,42 @@ export class GameView {
   private prints: { m: THREE.Mesh; t0: number }[] = [];
   private printSide = 0;
   private printGeo = new THREE.CircleGeometry(0.07, 8);
-  private pathMat = new THREE.LineBasicMaterial({ color: 0x4fd7ff, transparent: true, opacity: 0.7 });
+  /** Відбиток підошви для показу шляху: носок, підбор, протектор. */
+  private bootGeo = (() => { const g = new THREE.PlaneGeometry(0.14, 0.29); g.rotateX(-Math.PI / 2); return g; })();
+  private bootTex = (() => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d')!;
+    x.fillStyle = '#fff';
+    x.beginPath(); x.ellipse(32, 40, 26, 38, 0, 0, Math.PI * 2); x.fill(); // носок
+    x.beginPath(); x.ellipse(32, 104, 19, 21, 0, 0, Math.PI * 2); x.fill(); // підбор
+    x.globalCompositeOperation = 'destination-out'; x.lineWidth = 5;
+    for (const y of [16, 30, 44, 58, 98, 110]) { x.beginPath(); x.moveTo(4, y); x.lineTo(60, y); x.stroke(); } // протектор
+    const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return tx;
+  })();
+  private bootMat = new Map<number, THREE.MeshBasicMaterial>();
+  /** Шлях відбитками чобіт (по черзі ліва/права) замість лінії. */
+  private bootPath(pts: THREE.Vector3[], color: number, opacity: number) {
+    let mat = this.bootMat.get(color);
+    if (!mat) { mat = new THREE.MeshBasicMaterial({ map: this.bootTex, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }); this.bootMat.set(color, mat); }
+    const steps: { x: number; y: number; z: number; a: number }[] = [];
+    const STEP = 0.4; let carry = STEP * 0.6;
+    for (let i = 1; i < pts.length; i++) {
+      const p0 = pts[i - 1], p1 = pts[i], dx = p1.x - p0.x, dz = p1.z - p0.z, len = Math.hypot(dx, dz);
+      if (len < 1e-4) continue;
+      const a = Math.atan2(dx, dz);
+      for (let d = carry; d <= len; d += STEP) { const k = d / len; steps.push({ x: p0.x + dx * k, y: p0.y + (p1.y - p0.y) * k, z: p0.z + dz * k, a }); carry = d + STEP - len; }
+      if (carry > len) carry -= len;
+    }
+    const m = new THREE.InstancedMesh(this.bootGeo, mat, Math.max(1, steps.length));
+    m.count = steps.length;
+    const o = new THREE.Object3D();
+    steps.forEach((st, i) => {
+      const side = i % 2 ? 1 : -1, nx = Math.cos(st.a) * 0.08 * side, nz = -Math.sin(st.a) * 0.08 * side; // зсув уліво/вправо від осі руху
+      o.position.set(st.x + nx, st.y, st.z + nz); o.rotation.set(0, st.a + Math.PI, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+    });
+    m.frustumCulled = false; m.renderOrder = 2;
+    return m;
+  }
+  private dropBoots(g: THREE.Object3D) { for (const c of g.children) if ((c as THREE.InstancedMesh).isInstancedMesh) (c as THREE.InstancedMesh).dispose(); }
   /** Цели, по которым уже посчитан урон, но снаряд ещё в полёте: гибель и падение показываем только при попадании. */
   private held = new Map<number, number>();
   private hold(ids: number[]) { for (const i of ids) this.held.set(i, (this.held.get(i) ?? 0) + 1); }
@@ -1454,7 +1489,12 @@ void main(){
     }
     for (const [id, m] of this.unitMeshes) {
       if (alive.has(id) || this.dying.has(id)) continue;
-      if (this.rigs.get(id)?.actions.has('Death')) {
+      const sp0 = this.rigs.get(id);
+      if (sp0?.inner && sp0.inner.rotation.x > 0.6) { // загинув лежачи: лишається лежати як є (кліп падіння поверх пози «лежачи» ставив тіло сторч)
+        for (const a of sp0.actions.values()) a.paused = true; this.anim.set(id, 'Death'); // не stop: зупинка повертає кістки в позу прив’язки (T-поза)
+        this.corpses.set(id, m); this.unitMeshes.delete(id); this.goals.delete(id);
+      } else if (sp0?.actions.has('Death')) {
+        if (sp0.inner) { sp0.inner.rotation.set(0, 0, 0); sp0.inner.position.z = 0; sp0.inner.position.y = 0; } // падіння з пози стоячи, без нахилу бігу й віддачі
         this.dying.add(id);
         this.play(id, 'Death', true);
         setTimeout(() => { // фіксуємо останній кадр падіння: труп лежить, а не стоїть у позі прив’язки
@@ -1637,7 +1677,7 @@ void main(){
   private torch: THREE.SpotLight | null = null;
   private smokeMeshes = new Map<string, THREE.Mesh>();
   private decals: THREE.Mesh[] = [];
-  private pathLine: THREE.Line | null = null;
+  private pathLine: THREE.InstancedMesh | null = null;
   /** Екранні координати (px відносно полотна) точки над юнітом або клітинкою: для інтерфейсу прямо на карті. */
   screenOfUnit(id: number, h = 1.7): { x: number; y: number; ok: boolean } | null {
     const m = this.unitMeshes.get(id) ?? this.corpses.get(id); if (!m) return null;
@@ -1849,7 +1889,7 @@ void main(){
     this.decals.push(m);
     if (this.decals.length > 80) { const o = this.decals.shift()!; this.scene.remove(o); o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
   }
-  private clearPath() { if (this.pathLine) { this.scene.remove(this.pathLine); this.pathLine.geometry.dispose(); this.pathLine = null; } }
+  private clearPath() { if (this.pathLine) { this.scene.remove(this.pathLine); this.pathLine.dispose(); this.pathLine = null; } } // геометрія відбитка спільна — не звільняємо
   private setHover(h: { sx: number; sy: number; text: string } | null) {
     const o = this.hover;
     const same = (!o && !h) || (o && h && o.text === h.text && Math.hypot(o.sx - h.sx, o.sy - h.sy) < 14);
@@ -1994,7 +2034,7 @@ void main(){
   private barTrench = new THREE.MeshBasicMaterial({ color: 0xff9f43, side: THREE.DoubleSide });
 
   private drawHighlight() {
-    this.highlight.clear();
+    this.dropBoots(this.highlight); this.highlight.clear();
     this.blast.visible = false;
     const s = this.state;
     for (const o of s.units) if (o.hp > 0 && o.overwatch && (o.team === 'human' || isVisible(s, o))) this.ring(o.x, o.y, o.team === 'human' ? 0x35e0e0 : 0xff6a3a, 0.46, 0.52);
@@ -2006,8 +2046,7 @@ void main(){
         const path = s.huge ? (o.route ?? []) : findPath(s, o.x, o.y, o.dest.x, o.dest.y, 80);
         if (path.length) {
           const pts = [new THREE.Vector3(o.x + 0.5, this.uy(o) + 0.1, o.y + 0.5), ...path.map(([x, y]) => new THREE.Vector3(x + 0.5, this.hy(x, y) + 0.1, y + 0.5))];
-          const geo = new THREE.BufferGeometry().setFromPoints(pts);
-          this.highlight.add(new THREE.Line(geo, this.pathMat));
+          this.highlight.add(this.bootPath(pts, 0x4fd7ff, 0.75));
         }
       }
     }
@@ -2467,7 +2506,7 @@ void main(){
       const path = findPath(s, u.x, u.y, t.x, t.y, s.rt ? 80 : moveRange(u));
       if (path.length) {
         const pts = [new THREE.Vector3(u.x + 0.5, this.uy(u) + 0.12, u.y + 0.5), ...path.map(([x, y]) => new THREE.Vector3(x + 0.5, this.hy(x, y) + 0.12, y + 0.5))];
-        this.pathLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffd34d }));
+        this.pathLine = this.bootPath(pts, 0xffd34d, 0.9);
         this.scene.add(this.pathLine);
         const cov = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (s.cover[t.y + dy]?.[t.x + dx] ?? 'none') !== 'none');
         this.setHover({ sx, sy, text: s.rt ? `${path.length} кл. · ~${(path.length * CD_PER_AP / Math.max(1, moveRange(u))).toFixed(1)} с${cov ? ' · є укриття' : ''}` : `${path.length} кл. · −1 AP${cov ? ' · є укриття' : ''}` });
