@@ -589,7 +589,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
   return (
     <div style={{ position: 'fixed', inset: 0, color: '#d8dccf', fontFamily: 'system-ui, sans-serif', fontSize: 14 }}>
       <div ref={host} style={{ position: 'absolute', inset: 0 }} />
-      {view.current?.getQuality() === 'low' && <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: 'radial-gradient(ellipse at center, transparent 55%, rgba(10,14,24,.28) 100%)' }} />}
+      {view.current?.getQuality() !== 'high' && <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: 'radial-gradient(ellipse at center, transparent 55%, rgba(10,14,24,.28) 100%)' }} />}
       {help && <Help onClose={() => setHelp(false)} />}
       {brief ? (() => { const a = actOf(s.missionNo); return (
         <div role="dialog" aria-label="Брифінг" style={{ position: 'fixed', inset: 0, zIndex: 40, display: 'grid', placeItems: 'center', background: 'rgba(22,33,58,.55)', padding: 16 }}>
@@ -781,7 +781,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         )}
         {more && (
           <div data-nodrag="1" style={{ ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 10, boxSizing: 'border-box', display: 'grid', gap: 8, fontSize: 12, maxHeight: `calc(100vh / ${z} - ${nBar ? cornerBottom + 20 : cornerBottom + 70}px)`, overflowY: 'auto' }}>
-            <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setQuality(v.getQuality() === 'high' ? 'low' : 'high'); rerender(); }}>Графіка: {view.current?.getQuality() === 'low' ? 'звичайна' : 'висока'}{view.current?.perfNote ? ' (знижено: низький FPS)' : ''}</button>
+            <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) { const q = v.getQuality(); v.setQuality(q === 'high' ? 'mid' : q === 'mid' ? 'low' : 'high'); } rerender(); }}>Графіка: {({ high: 'висока', mid: 'середня', low: 'економна' } as const)[view.current?.getQuality() ?? 'high']}{view.current?.perfNote ? ' (знижено: низький FPS)' : ''}</button>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setAutoCam(!v.getAutoCam()); rerender(); }}>Камера: {view.current?.getAutoCam() === false ? 'ручна' : 'авто'}</button>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setViewSq(!v.isViewSq()); rerender(); }}>Квадрати огляду: {view.current?.isViewSq() ? 'ввімк' : 'вимк'}</button>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setWeatherOn(!v.isWeatherOn()); rerender(); }}>Погода: {view.current?.isWeatherOn() === false ? 'вимк' : 'ввімк'}</button>

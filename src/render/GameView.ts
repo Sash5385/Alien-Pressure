@@ -66,6 +66,12 @@ const LIGHT: Record<string, { exp: number; sun: number; sunI: number; hemi: numb
 };
 const TOD_KEYS: [number, string][] = [[0, 'night'], [0.2, 'night'], [0.27, 'dawn'], [0.37, 'clear'], [0.63, 'clear'], [0.73, 'dusk'], [0.81, 'night'], [1, 'night']];
 
+/** Кольорокорекція без окремого проходу (для телефонів): Neutral + насиченість і м'яка S-крива прямо в шейдері матеріалу. */
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  'vec3 CustomToneMapping( vec3 color ) { vec3 c = NeutralToneMapping( color ); float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); c = mix( vec3( l ), c, 1.12 ); c = clamp( c, 0.0, 1.0 ); return mix( c, c * c * ( 3.0 - 2.0 * c ), 0.22 ); }');
+type Quality = 'high' | 'mid' | 'low';
+
 export class GameView {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -152,7 +158,7 @@ export class GameView {
   private blast!: THREE.Mesh;
   private sun!: THREE.DirectionalLight;
   private composer: EffectComposer | null = null;
-  private quality: 'high' | 'low' = 'high';
+  private quality: Quality = 'high';
   private autoCam = true;
   private focus: THREE.Vector3 | null = null;
   private vel = new Map<number, number>();
@@ -242,7 +248,7 @@ export class GameView {
     );
     fog.rotation.x = -Math.PI / 2;
     fog.position.set(n / 2, 4.2, n / 2);
-    this.setQuality((() => { try { const q = localStorage.getItem('alien-pressure:gfx'); if (q === 'high' || q === 'low') return q; } catch { /* ignore */ } return matchMedia('(pointer: coarse)').matches ? 'low' : 'high'; })(), false);
+    this.setQuality((() => { try { const q = localStorage.getItem('alien-pressure:gfx'); if (q === 'high' || q === 'mid' || q === 'low') return q; } catch { /* ignore */ } return matchMedia('(pointer: coarse)').matches ? 'mid' : 'high'; })(), false);
     try { this.autoCam = localStorage.getItem('alien-pressure:cam') !== 'manual'; } catch { /* ignore */ }
     fog.renderOrder = 5;
     this.scene.add(fog);
@@ -379,7 +385,7 @@ export class GameView {
       }
       const tt = this.clock.elapsedTime;
       for (const g of this.fireMeshes.values()) { // полум'я частинками (без окремих ламп: зміна кількості світла гальмує телефон)
-        fireEmit(this.fxA, this.fxN, g.position.x, g.position.y, g.position.z, this.quality === 'low' ? dt * 0.45 : dt); // на слабкій графіці — менше частинок
+        fireEmit(this.fxA, this.fxN, g.position.x, g.position.y, g.position.z, this.quality === 'low' ? dt * 0.45 : this.quality === 'mid' ? dt * 0.75 : dt); // на слабкій графіці — менше частинок
       }
       if (!this.fxA.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
       { const h = this.renderer.domElement.height, sc = h * 0.5 / Math.tan((this.camera.fov * Math.PI) / 360), w = windVec(tt); this.fxA.update(dt, w, sc); this.fxN.update(dt, w, sc); }
@@ -1931,15 +1937,16 @@ void main(){
     const fps = this.perfN / this.perfT; this.perfT = 0; this.perfN = 0;
     if (fps >= 24 || this.perfStage >= 3) return;
     this.perfStage++;
-    if (this.quality === 'high') { this.setQuality('low', false); this.perfNote = 'Низький FPS: увімкнено економну графіку'; }
+    if (this.quality !== 'low') { this.setQuality(this.quality === 'high' ? 'mid' : 'low', false); this.perfNote = 'Низький FPS: графіку знижено'; }
     else if (this.state.huge && this.hugeR > 2) { this.hugeR--; this.perfNote = 'Низький FPS: зменшено дальність промальовки'; }
     this.perfWarm = 3;
   }
 
-  setQuality(q: 'high' | 'low', save = true) {
+  setQuality(q: Quality, save = true) {
     this.quality = q;
+    this.renderer.toneMapping = q === 'high' ? THREE.NeutralToneMapping : THREE.CustomToneMapping; // на високій кольорокорекцію робить окремий прохід
     this.lampLights.forEach((L, i) => { L.castShadow = q === 'high' && i === 0; }); if (this.torch) this.torch.castShadow = q === 'high'; // дорогие тени от света — только на высоком
-    this.sun.shadow.mapSize.set(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
+    { const ss = q === 'low' ? 1024 : 2048; this.sun.shadow.mapSize.set(ss, ss); } // середня: чіткі тіні, як на високій
     this.sun.shadow.map?.dispose();
     (this.sun.shadow as THREE.DirectionalLightShadow).map = null;
     this.composer?.dispose();
