@@ -118,7 +118,7 @@ export class GameView {
   /** Шлях відбитками чобіт (по черзі ліва/права) замість лінії. */
   private bootPath(pts: THREE.Vector3[], color: number, opacity: number) {
     let mat = this.bootMat.get(color);
-    if (!mat) { mat = new THREE.MeshBasicMaterial({ map: this.bootTex, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }); this.bootMat.set(color, mat); }
+    if (!mat) { mat = new THREE.MeshBasicMaterial({ map: this.bootTex, color, transparent: true, opacity, depthWrite: false, depthTest: false }); /* поверх трави: шлях видно навіть у густій траві */ this.bootMat.set(color, mat); }
     const steps: { x: number; y: number; z: number; a: number }[] = [];
     const STEP = 0.4; let carry = STEP * 0.6;
     for (let i = 1; i < pts.length; i++) {
@@ -138,7 +138,18 @@ export class GameView {
     m.frustumCulled = false; m.renderOrder = 2;
     return m;
   }
-  private dropBoots(g: THREE.Object3D) { for (const c of g.children) if ((c as THREE.InstancedMesh).isInstancedMesh) (c as THREE.InstancedMesh).dispose(); }
+  /** Звільняє ресурси підсвітки перед перебудовою: кільця й матеріали створюються щоразу, спільні геометрії/матеріали лишаємо. */
+  private dropBoots(g: THREE.Object3D) {
+    const sharedGeo = new Set<THREE.BufferGeometry>([this.bootGeo, this.barGeo, ...this.tileGeos.values()]);
+    const sharedMat = new Set<THREE.Material>([this.barFull, this.barHalf, this.barTrench, ...this.bootMat.values()]);
+    for (const c of g.children) {
+      const m = c as THREE.Mesh;
+      if ((m as unknown as THREE.InstancedMesh).isInstancedMesh) (m as unknown as THREE.InstancedMesh).dispose();
+      if (m.geometry && !sharedGeo.has(m.geometry)) m.geometry.dispose();
+      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+      for (const q of mats) if (!sharedMat.has(q)) q.dispose();
+    }
+  }
   /** Цели, по которым уже посчитан урон, но снаряд ещё в полёте: гибель и падение показываем только при попадании. */
   private held = new Map<number, number>();
   private hold(ids: number[]) { for (const i of ids) this.held.set(i, (this.held.get(i) ?? 0) + 1); }
@@ -2613,6 +2624,7 @@ void main(){
     if (s.turn !== 'human' || (s.busy && !s.rt) || s.status !== 'playing') return;
     const hit = this.tileAt(e); // з урахуванням тапу по фігурі
     if (!hit) return;
+    this.clearPath(); this.setHover(null); // жовтий шлях-прев'ю і підказка не лишаються після наказу
     const { x, y } = hit;
     if (s.turning) {
       const tu = s.units.find(v => v.id === s.selectedId && v.hp > 0);
