@@ -62,7 +62,7 @@ export function MapUI({ view, s, items, stances, stanceNow, target, zoom, narrow
 
       {/* коло дій навколо вибраного бійця */}
       {showRadial && sel && !sel.down && (
-        <div data-track={sel.id} data-h={0.9} data-margin={R + B / 2 + 6} style={{ position: 'absolute', left: 0, top: 0, willChange: 'transform' }}>
+        <div data-track={sel.id} data-h={0.9} data-margin={R + B / 2 + 54} style={{ position: 'absolute', left: 0, top: 0, willChange: 'transform' }}>
           <div style={{ transform: `scale(${zoom})`, position: 'absolute', left: 0, top: 0 }} data-testid="radial">
             {items.map((it, i) => {
               const a = (-90 + (360 / items.length) * i) * Math.PI / 180;
@@ -75,8 +75,8 @@ export function MapUI({ view, s, items, stances, stanceNow, target, zoom, narrow
                 </button>
               );
             })}
-            {/* стійки — під бійцем */}
-            <div style={{ position: 'absolute', left: -(stances.length * 44 - 4) / 2, top: 22, display: 'flex', gap: 4, pointerEvents: 'auto' }}>
+            {/* стійки — під колом (не на самому бійці: повторний тап по бійцю має ховати коло, а не міняти стійку) */}
+            <div style={{ position: 'absolute', left: -(stances.length * 44 - 4) / 2, top: R + B / 2 + 8, display: 'flex', gap: 4, pointerEvents: 'auto' }}>
               {stances.map(st => (
                 <button key={st.key} title={st.label} disabled={st.off} onClick={st.click}
                   style={{ width: 40, height: 40, borderRadius: '50%', border: `2.5px solid ${ink}`, background: st.on || stanceNow === st.key ? accent : '#fff', color: ink, fontSize: 18, padding: 0, opacity: st.off && stanceNow !== st.key ? 0.4 : 1, cursor: 'pointer' }}>{st.icon}</button>

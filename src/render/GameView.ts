@@ -152,7 +152,8 @@ export class GameView {
   }
   /** Цели, по которым уже посчитан урон, но снаряд ещё в полёте: гибель и падение показываем только при попадании. */
   private held = new Map<number, number>();
-  private hold(ids: number[]) { for (const i of ids) this.held.set(i, (this.held.get(i) ?? 0) + 1); }
+  private heldT = new Map<number, number>(); // коли ціль «притримали» до влучання
+  private hold(ids: number[]) { for (const i of ids) { this.held.set(i, (this.held.get(i) ?? 0) + 1); this.heldT.set(i, performance.now()); } setTimeout(() => { if (!this.disposed && ids.some(i => this.held.has(i))) this.syncUnits(); }, 3700); }
   private release(ids: number[]) { for (const i of ids) { const n = (this.held.get(i) ?? 1) - 1; if (n <= 0) this.held.delete(i); else this.held.set(i, n); } }
   private hitIds(r: GrenadeResult): number[] { return [...r.hits.map(h => h.id), ...r.chain.flatMap(c => this.hitIds(c))]; }
   private gaze = new Map<number, { tid: number; until: number }>();
@@ -216,8 +217,13 @@ export class GameView {
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.3, 300);
     this.camera.position.set(n / 2, 10, n - 3); // спочатку дивимось на точку висадки (південь карти), ближче — щоб бійців було видно на телефоні
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(n / 2, 0, n - 12);
-    if (state.scn) { const hs = state.units.filter(u => u.team === 'human'), cx = hs.reduce((a, u) => a + u.x, 0) / (hs.length || 1) + 0.5, cz = hs.reduce((a, u) => a + u.y, 0) / (hs.length || 1) + 0.5; this.controls.target.set(cx, 0, cz); this.camera.position.set(cx, 15, cz + 12); } // квартал: смотрим на отряд
+    { // старт: камера на загоні (центр бійців), трохи позаду й зверху — загін видно одразу на будь-якому екрані
+      const hs = state.units.filter(u => u.team === 'human' && u.hp > 0), k = hs.length || 1;
+      const cx = hs.length ? hs.reduce((a, u) => a + u.x, 0) / k + 0.5 : n / 2, cz = hs.length ? hs.reduce((a, u) => a + u.y, 0) / k + 0.5 : n - 6;
+      const tz = cz - 3; // ціль трохи попереду загону: видно і бійців, і куди йти
+      const tall = host.clientHeight > host.clientWidth * 1.2 ? 1.45 : 1; // телефон портретно: камера далі, щоб увесь загін влазив по ширині
+      this.controls.target.set(cx, 0, tz); this.camera.position.set(cx, 11 * tall, tz + 10 * tall);
+    }
     this.controls.maxPolarAngle = Math.PI / 2.2;
     this.controls.minDistance = 6;
     this.controls.maxDistance = 64;
@@ -305,7 +311,7 @@ export class GameView {
     el.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) >= 8) cancelLp(); });
     el.addEventListener('pointercancel', cancelLp);
     const midUp = () => { if (this.middle) { this.middle = false; this.onMiddle?.(false); } };
-    addEventListener('blur', midUp);
+    addEventListener('blur', midUp); this.offs.push(() => removeEventListener('blur', midUp));
     el.addEventListener('pointerup', e => {
       if (e.button === 1) midUp();
       cancelLp();
@@ -316,8 +322,9 @@ export class GameView {
     });
     el.addEventListener('contextmenu', e => e.preventDefault());
     el.addEventListener('pointermove', e => this.onHover(e));
-    new ResizeObserver(() => this.resize()).observe(host);
+    { const ro = new ResizeObserver(() => this.resize()); ro.observe(host); this.offs.push(() => ro.disconnect()); }
     this.resize();
+    this.flashLight(new THREE.Vector3(), 0xffffff, 1); // лампи спалахів одразу в сцені — перший постріл без перекомпіляції
     const loop = () => {
       this.raf = requestAnimationFrame(loop);
       const rawDt = this.clock.getDelta();
@@ -419,7 +426,7 @@ export class GameView {
         f.t += 0.016; f.sprite.position.y += 0.012;
         (f.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - f.t / 1.1);
       }
-      this.floats = this.floats.filter(f => (f.t < 1.1 ? true : (this.scene.remove(f.sprite), false)));
+      this.floats = this.floats.filter(f => { if (f.t < 1.1) return true; this.scene.remove(f.sprite); const sm = f.sprite.material as THREE.SpriteMaterial; sm.map?.dispose(); sm.dispose(); return false; }); // текстура напису щоразу нова — звільняємо
       if (this.waveMarks) this.waveMarks.children.forEach((c, i) => { const t = this.clock.elapsedTime * 3 + i; if (i % 2) c.position.y += Math.sin(t) * 0.004; else c.scale.setScalar(1 + 0.18 * Math.sin(t)); });
       for (const g of this.lootMeshes.values()) g.rotation.y += 0.01;
       if (this.mistTex) { this.mistTex.offset.x += rawDt * 0.004; this.mistTex.offset.y += rawDt * 0.0015; }
@@ -1490,6 +1497,7 @@ void main(){
     if (this.state.targetBarrel && !barrelAt(this.state, this.state.targetBarrel.x, this.state.targetBarrel.y)) this.state.targetBarrel = null;
     const alive = new Set<number>();
     for (const u of this.state.units) {
+      if (u.hp <= 0 && this.held.has(u.id) && performance.now() - (this.heldT.get(u.id) ?? 0) > 3500) { this.held.delete(u.id); this.heldT.delete(u.id); } // запобіжник: якщо анімація пострілу зависла, загиблий однаково падає
       if (u.hp <= 0 && !this.held.has(u.id)) continue;
       alive.add(u.id);
       this.markWounds(u);
@@ -1986,6 +1994,13 @@ void main(){
     this.perfWarm = 3;
   }
 
+  /** Composer.dispose не звільняє render target-и проходів (GTAO, Bloom): без цього кожне ввімкнення «високої» додавало ~17 текстур. */
+  private disposeComposer() {
+    const c = this.composer; if (!c) return;
+    for (const p of c.passes) (p as unknown as { dispose?: () => void }).dispose?.();
+    c.renderTarget1.dispose(); c.renderTarget2.dispose(); c.dispose();
+    this.composer = null;
+  }
   setQuality(q: Quality, save = true) {
     this.quality = q;
     this.renderer.toneMapping = q === 'high' ? THREE.NeutralToneMapping : THREE.CustomToneMapping; // на високій кольорокорекцію робить окремий прохід
@@ -1993,8 +2008,7 @@ void main(){
     { const ss = q === 'low' ? 1024 : 2048; this.sun.shadow.mapSize.set(ss, ss); } // середня: чіткі тіні, як на високій
     this.sun.shadow.map?.dispose();
     (this.sun.shadow as THREE.DirectionalLightShadow).map = null;
-    this.composer?.dispose();
-    this.composer = null;
+    this.disposeComposer();
     if (q === 'high') {
       const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
       const rt = new THREE.WebGLRenderTarget(w * this.dpr, h * this.dpr, { type: THREE.HalfFloatType, samples: 4 });
@@ -2216,14 +2230,22 @@ void main(){
     sfx('splash');
   }
 
+  /** Пул постійних ламп для спалахів (постріли, вибухи): кількість світел у сцені не змінюється → шейдери не перекомпілюються (інакше фриз на кожному вибуху). */
+  private flashPool: THREE.PointLight[] = [];
+  private flashI = 0;
+  private flashLight(pos: THREE.Vector3, color: number, distance: number): THREE.PointLight {
+    if (!this.flashPool.length) for (let i = 0; i < 2; i++) { const L = new THREE.PointLight(0xffffff, 0, 6, 2); L.userData.keep = true; this.flashPool.push(L); this.scene.add(L); }
+    const L = this.flashPool[this.flashI++ % this.flashPool.length];
+    L.color.set(color); L.distance = distance; L.position.copy(pos); L.intensity = 0;
+    return L;
+  }
   private muzzleFlash(pos: THREE.Vector3) {
-    const light = new THREE.PointLight(0xffc060, 10, 6);
-    light.position.copy(pos);
+    const light = this.flashLight(pos, 0xffc060, 6);
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfff0b0 }));
     core.position.copy(pos);
-    this.scene.add(light, core);
+    this.scene.add(core);
     void this.tween(140, k => { core.scale.setScalar(1 + k * 0.6); light.intensity = 10 * (1 - k); }).then(() => {
-      this.scene.remove(light, core);
+      light.intensity = 0; this.scene.remove(core); (core.material as THREE.Material).dispose();
       core.geometry.dispose();
     });
   }
@@ -2270,14 +2292,13 @@ void main(){
     const muzzle = new THREE.Vector3(a.x + 0.5 + Math.sin(f) * 0.5, this.eye(a) + this.uy(a), a.y + 0.5 + Math.cos(f) * 0.5);
     if (r.psi) {
       const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([muzzle, chest]), new THREE.LineBasicMaterial({ color: 0xc58bff }));
-      const flash = new THREE.PointLight(0xb36bff, 6, 5);
-      flash.position.copy(muzzle);
-      this.scene.add(line, flash);
+      const flash = this.flashLight(muzzle, 0xb36bff, 5); flash.intensity = 6;
+      this.scene.add(line);
       sfx('psi');
       this.floatText(t.x + 0.5, t.y + 0.5, r.hit ? 'тиск' : 'встояв', r.hit ? '#ff6b6b' : '#c9ced3');
       await sleep(800);
-      this.scene.remove(line, flash);
-      line.geometry.dispose();
+      flash.intensity = 0; this.scene.remove(line);
+      line.geometry.dispose(); (line.material as THREE.Material).dispose();
       return;
     }
     // стрелок сначала доворачивается к цели (до 0,9 с), потом идёт выстрел: пуля не вылетает раньше, чем ствол наведён
@@ -2363,9 +2384,7 @@ void main(){
     sfx('grenade');
     { const pw = Math.min(2, 0.7 + (res.r ?? 1.5) * 0.4); windBlast(to.x, to.z, pw); this.leaves?.burst(to.x, to.z, this.treeSpots.filter(t => this.coverMeshes.has(t.k)), pw); }
     if (s.terrain[res.y]?.[res.x] === 'water') this.ripples(to.x, to.z, (res.r ?? BLAST) + 1); // взрыв в воде: брызги и круги
-    const light = new THREE.PointLight(0xffc070, 70, 16);
-    light.position.set(to.x, to.y + 0.9, to.z);
-    this.scene.add(light);
+    const light = this.flashLight(new THREE.Vector3(to.x, to.y + 0.9, to.z), 0xffc070, 16); light.intensity = 70;
     if (!this.fxA.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
     explosionFx(this.fxA, this.fxN, to.x, to.y, to.z, Math.max(0.8, (res.r ?? BLAST) / BLAST), this.quality === 'low');
     { const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), new THREE.MeshBasicMaterial({ color: 0xfff1d0, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
@@ -2387,7 +2406,7 @@ void main(){
       light.intensity = 70 * Math.pow(1 - k, 2.2) * (0.85 + Math.random() * 0.3);
       light.color.setRGB(1, 0.75 - 0.35 * k, 0.45 - 0.35 * k);
     });
-    this.scene.remove(light);
+    light.intensity = 0;
     for (const c of res.chain) { await sleep(160); await this.explode(c); }
   }
 
@@ -2693,10 +2712,26 @@ void main(){
     this.camera.updateProjectionMatrix();
   }
 
+  private offs: (() => void)[] = []; // що зняти при dispose (слухачі вікна, ResizeObserver)
+  private disposed = false;
+  /** Повне звільнення: інакше кожна місія лишала в пам'яті сцену й WebGL-контекст (~3,7 МБ, після ~16 місій браузер скидає контексти). */
   dispose() {
+    this.disposed = true;
     setAmbient(null);
     cancelAnimationFrame(this.raf);
+    this.offs.forEach(f => f()); this.offs = [];
+    this.controls.dispose();
+    this.disposeComposer();
+    const geos = new Set<THREE.BufferGeometry>(), mats = new Set<THREE.Material>(), texs = new Set<THREE.Texture>();
+    this.scene.traverse(o => {
+      const m = o as THREE.Mesh; if (m.geometry) geos.add(m.geometry);
+      for (const q of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) { mats.add(q); for (const v of Object.values(q)) if ((v as THREE.Texture)?.isTexture) texs.add(v as THREE.Texture); }
+      if ((m as unknown as THREE.InstancedMesh).isInstancedMesh) (m as unknown as THREE.InstancedMesh).dispose();
+    });
+    geos.forEach(g => g.dispose()); mats.forEach(q => q.dispose()); texs.forEach(x => x.dispose());
+    this.scene.clear();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }
