@@ -38,6 +38,7 @@ export function App() {
       <Mission
         key={c.missionNo + ':' + mission.run}
         initial={mission.state}
+        sandbox={!!mission.before.sandbox}
         onSave={s => { if (!s.huge) saveMission({ state: s, deployed: mission.deployed, before: mission.before }); }}
         onExit={(s, repeat) => {
           clearMission();

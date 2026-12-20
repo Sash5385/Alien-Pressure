@@ -13,13 +13,13 @@ const humans = (s: GameState) => s.units.filter(u => u.team === 'human' && u.hp 
 const snap = (s: GameState): Base => ({ pos: humans(s).map(u => `${u.x},${u.y}`).join(';'), ammo: humans(s).reduce((a, u) => a + u.ammo + u.mags * 100, 0), turn: s.turnNo, paused: !!s.rt?.paused });
 
 /** Навчання в першій місії: покрокові підказки, кожна закривається сама, щойно гравець зробив дію. */
-export function Tutorial({ s, narrow, force, top }: { s: GameState; narrow: boolean; force?: boolean; top?: number }) {
-  const [on, setOn] = useState(() => !tutorialDone() && (s.missionNo <= 1 || !!force));
+export function Tutorial({ s, narrow, force, top, sandbox }: { s: GameState; narrow: boolean; force?: boolean; top?: number; sandbox?: boolean }) {
+  const [on, setOn] = useState(() => !!force || (!tutorialDone() && !sandbox && s.missionNo <= 1)); // у пісочниці — лише на вимогу (⚙)
   const [i, setI] = useState(0);
   const base = useRef<Base>(snap(s));
   const rt = !!s.rt;
   const steps: Step[] = [
-    { text: rt ? 'Бій на паузі — роздивись карту. Тапни свого бійця (або його картку вгорі), щоб вибрати. Тапни вибраного бійця ще раз — поруч з’являться його дії (і сховаються так само).' : 'Тапни свого бійця (або його картку вгорі), щоб вибрати. Тапни вибраного бійця ще раз — поруч з’являться його дії (і сховаються так само).', done: x => x.selectedId != null },
+    { text: rt ? 'Бій на паузі — роздивись карту. Тапни свого бійця (або його картку вгорі), щоб вибрати. Тапни вибраного бійця ще раз — поруч з’являться його дії (і сховаються так само).' : 'Тапни свого бійця (або його картку вгорі), щоб вибрати. Тапни вибраного бійця ще раз — поруч з’являться його дії (і сховаються так само).', done: x => (x.selectedId != null && x.radialOff === false) || x.units.some(u => u.team === 'human' && !!u.dest) }, // підказка тримається, поки гравець не відкриє коло дій або не віддасть наказ
     { text: 'Тапни клітинку, куди йти: щит біля клітинки — укриття, за ним влучити у бійця значно важче.' + (rt ? ' Наказ на паузі виконається, щойно натиснеш ▶.' : ''), done: (x, b) => snap(x).pos !== b.pos || x.units.some(u => u.team === 'human' && !!u.dest) },
     ...(rt ? [{ text: 'Натисни ▶, щоб бій пішов. II знову ставить паузу — у паузі можна спокійно віддати накази всім бійцям.', done: (x: GameState, b: Base) => !!x.rt?.paused !== b.paused }] : []),
     { text: 'Прибульці попереду ще не помітили загін. Підійди ближче, тапни ворога (червоне кільце) і натисни ВОГОНЬ: відсоток на кнопці — шанс влучити. Постріл розбудить решту.', done: x => !!x.tutFired },
@@ -35,6 +35,7 @@ export function Tutorial({ s, narrow, force, top }: { s: GameState; narrow: bool
     if (!on) return;
     const t = setInterval(() => {
       if (s.status !== 'playing') { finish(); setOn(false); return; } // місія скінчилась — навчання зараховано
+      if (s.rt && !s.rt.auto && (s.tutFired || s.units.some(u => u.team === 'alien' && u.hp > 0 && (u.alert || !u.dormant)))) s.rt.auto = true; // вороги прокинулись — бійці знову відстрілюються самі
       const d = stepsRef.current[iRef.current]?.done; if (d && d(s, base.current)) next();
     }, 300);
     return () => clearInterval(t);
@@ -47,14 +48,14 @@ export function Tutorial({ s, narrow, force, top }: { s: GameState; narrow: bool
   if (!on) return null;
   const last = i === steps.length - 1;
   return (
-    <div role="dialog" aria-label="Навчання" style={{ position: 'fixed', left: '50%', top: top ?? 86, transform: 'translateX(-50%)', zIndex: 30, width: narrow ? 'calc(100vw - 24px)' : 440, background: '#fff', color: INK, border: `4px solid ${INK}`, borderRadius: 14, boxShadow: `0 5px 0 ${INK}`, padding: narrow ? '8px 10px' : '10px 12px', display: 'grid', gap: narrow ? 6 : 8, fontFamily: "'Onest',system-ui,sans-serif", pointerEvents: 'auto' }}>
+    <div role="dialog" aria-label="Навчання" style={{ position: 'fixed', left: '50%', top: top ?? 86, transform: 'translateX(-50%)', zIndex: 30, width: narrow ? 'calc(100vw - 24px)' : 440, background: '#fff', color: INK, border: `4px solid ${INK}`, borderRadius: 14, boxShadow: `0 5px 0 ${INK}`, padding: narrow ? '6px 9px' : '10px 12px', display: 'grid', gap: narrow ? 4 : 8, fontFamily: "'Onest',system-ui,sans-serif", pointerEvents: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', color: '#4a5a7a' }}>
         <span>Навчання · {i + 1}/{steps.length}</span>
         {!last && <button onClick={skip} style={{ border: 0, background: 'none', color: '#4a5a7a', font: 'inherit', cursor: 'pointer', padding: 0, textDecoration: 'underline' }}>Пропустити</button>}
       </div>
-      <div style={{ fontSize: narrow ? 13 : 14, fontWeight: 600, lineHeight: 1.35 }}>{steps[i].text}</div>
+      <div style={{ fontSize: narrow ? 12 : 14, fontWeight: 600, lineHeight: 1.3 }}>{steps[i].text}</div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6 }}>
-        <button onClick={next} style={{ border: `3px solid ${INK}`, borderRadius: 10, background: '#ffe14d', color: INK, fontWeight: 800, padding: '7px 10px', font: 'inherit', cursor: 'pointer', boxShadow: `0 3px 0 ${INK}` }}>{last ? 'Зрозуміло' : steps[i].done ? 'Далі (або зроби дію)' : 'Далі'}</button>
+        <button onClick={next} style={{ border: `3px solid ${INK}`, borderRadius: 10, background: '#ffe14d', color: INK, fontWeight: 800, padding: narrow ? '4px 8px' : '7px 10px', font: 'inherit', cursor: 'pointer', boxShadow: `0 3px 0 ${INK}` }}>{last ? 'Зрозуміло' : steps[i].done ? 'Далі (або зроби дію)' : 'Далі'}</button>
       </div>
     </div>
   );

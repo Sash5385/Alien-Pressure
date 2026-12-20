@@ -435,7 +435,7 @@ function introSetup(st: GameState) {
   keep.forEach((a, i) => { // віялом у бік центру карти, на вільній землі
     for (let r = 22; r <= 27; r++) { // далеко за дальністю огляду (12): гравець має час роздивитися й зайняти укриття
       const ang = base + (i - 1) * 0.45, x = Math.round(cx + Math.cos(ang) * r), y = Math.round(cy + Math.sin(ang) * r);
-      if (x < 1 || y < 1 || x >= st.size - 1 || y >= st.size - 1 || st.terrain[y][x] !== 'ground' || st.cover[y][x] !== 'none' || st.units.some(u => u !== a && u.x === x && u.y === y)) continue;
+      if (x < 1 || y < 1 || x >= st.size - 1 || y >= st.size - 1 || st.terrain[y][x] !== 'ground' || st.cover[y][x] !== 'none' || hs.some(h => Math.hypot(h.x - x, h.y - y) < 22) || st.units.some(u => u !== a && u.x === x && u.y === y)) continue;
       a.x = a.homeX = x; a.y = a.homeY = y; a.grp = 900; a.dormant = true; a.alert = false; break; // сплять, поки загін не підійде або не пролунає постріл
     }
   });

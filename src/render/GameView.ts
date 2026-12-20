@@ -2117,7 +2117,7 @@ void main(){
       this.ring(o.dest.x, o.dest.y, 0x4fd7ff, 0.18, 0.28, o.dest.fl ?? 0);
       for (const q of o.queue ?? []) this.ring(q.x, q.y, 0x7ea8ff, 0.14, 0.22, q.fl ?? 0);
       if (s.rt) { // линия пути до цілі приказа
-        const path = s.huge ? (o.route ?? []) : findPath(s, o.x, o.y, o.dest.x, o.dest.y, 80);
+        const path = s.huge ? (o.route?.length ? o.route : Math.hypot(o.dest.x - o.x, o.dest.y - o.y) <= 34 ? findPath(s, o.x, o.y, o.dest.x, o.dest.y, 40) : []) : findPath(s, o.x, o.y, o.dest.x, o.dest.y, 80); // на величезній карті — маршрут або короткий пошук (вікно BFS обмежене)
         if (path.length) {
           const pts = [new THREE.Vector3(o.x + 0.5, this.uy(o) + 0.1, o.y + 0.5), ...path.map(([x, y]) => new THREE.Vector3(x + 0.5, this.hy(x, y) + 0.1, y + 0.5))];
           this.highlight.add(this.bootPath(pts, 0x4fd7ff, 0.75));
@@ -2580,6 +2580,7 @@ void main(){
       this.setHover({ sx, sy, text: ch === null ? `${at.name} · немає лінії вогню` : `${at.name} · шанс ${ch}%${cs ? ` · укриття −${cs.bonus}%` : ch !== null && isFlanked(s, u, at) ? ' · фланг +10%' : ''}` });
       return;
     }
+    if (s.huge && s.rt && !at && Math.hypot(t.x - u.x, t.y - u.y) <= 34) { const path = findPath(s, u.x, u.y, t.x, t.y, 40); if (path.length) { this.pathLine = this.bootPath([new THREE.Vector3(u.x + 0.5, this.uy(u) + 0.12, u.y + 0.5), ...path.map(([x, y]) => new THREE.Vector3(x + 0.5, this.hy(x, y) + 0.12, y + 0.5))], 0xffd34d, 0.9); this.scene.add(this.pathLine); } }
     if (s.huge && s.rt && !at) { this.setHover({ sx, sy, text: s.cover[t.y]?.[t.x] === 'none' ? `до цілі ${Math.round(Math.hypot(t.x - u.x, t.y - u.y))} кл.` : 'зайнято' }); return; }
     if (!at && (s.rt || u.ap > 0) && reachable(s, u.x, u.y, s.rt ? 80 : moveRange(u)).has(`${t.x},${t.y}`)) {
       const path = findPath(s, u.x, u.y, t.x, t.y, s.rt ? 80 : moveRange(u));

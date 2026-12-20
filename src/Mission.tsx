@@ -86,7 +86,7 @@ function Minimap({ s, narrow, onPick }: { s: GameState; narrow: boolean; onPick:
   );
 }
 
-export function Mission({ initial, onExit, onSave }: { initial: GameState; onExit: (s: GameState, repeat?: boolean) => void; onSave: (s: GameState) => void }) {
+export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameState; onExit: (s: GameState, repeat?: boolean) => void; onSave: (s: GameState) => void; sandbox?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const state = useRef(initial);
   const view = useRef<GameView | null>(null);
@@ -96,7 +96,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
   const [uiMode, setUiModeS] = useState<'map' | 'classic'>(() => { try { return localStorage.getItem('ap_uimode') === 'classic' ? 'classic' : 'map'; } catch { return 'map'; } });
   const setUiMode = (m: 'map' | 'classic') => { setUiModeS(m); try { localStorage.setItem('ap_uimode', m); } catch { /* */ } };
   const [allActs, setAllActs] = useState(false); // у режимі «на карті» повна панель дій по кутах — за кнопкою ☰
-  const [brief, setBrief] = useState(() => initial.turnNo === 1 && initial.log.length <= 4 && !(initial.rt && initial.rt.clock > 1));
+  const [brief, setBrief] = useState(() => !sandbox && initial.turnNo === 1 && initial.log.length <= 4 && !(initial.rt && initial.rt.clock > 1));
   useEffect(() => { if (brief && state.current.rt) state.current.rt.paused = true; }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -411,7 +411,8 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
     ? `${sel.name} · HP ${sel.hp}/${sel.maxHp} · ${s.rt ? ((sel.cd ?? 0) > 0 ? `чекає ${(sel.cd ?? 0).toFixed(1)} с` : 'готовий') + (sel.qAct && sel.qLabel ? ` → ${sel.qLabel}` : '') : `AP ${sel.ap}/${sel.maxAp}`} · мораль ${sel.morale} · сили ${Math.round(sel.sta ?? 100)}%${sel.overwatch ? ' · засідка' : ''}${sel.hurt?.length ? ' · поранено: ' + sel.hurt.map(p => PART_NAME[p as BodyPart]).join(', ') : ''}${immobile(sel) ? ' · НЕ РУХАЄТЬСЯ' : ''}${!armsOk(sel) ? ' · НЕ СТРІЛЯЄ' : ''}${sel.bleeding ? ' · кровотеча' : ''}${sel.fracture ? ' · перелом' : ''}${sel.panic ? ' · ПАНІКА' : ''}${sel.down ? ` · ВАЖКО ПОРАНЕНИЙ (${s.rt ? `ще ~${Math.max(1, Math.round(((sel.bleedOut ?? 3) - 1) * TURN_SECS + TURN_SECS - (s.rt.clock - s.rt.pulseAt)))} с` : `${sel.bleedOut ?? 3} ходи`})` : ''}`
     : 'Обери бійця';
   const cmd = s.units.find(u => u.kind === 'commander' && u.hp > 0);
-  const goal = s.scn === 'storm' ? `штурм: ворогів ${living(s, 'alien').filter(a => (a.grp ?? 0) < 500).length}` : {
+  const scnGoal = s.scn === 'storm' ? `штурм: ворогів ${living(s, 'alien').filter(a => (a.grp ?? 0) < 500).length}` : (s.scn === 'bomb' ? (s.fuse ? `ВИБУХ ЧЕРЕЗ ${Math.max(0, Math.ceil(s.fuse.at - (s.rt?.clock ?? 0)))} с — геть!` : 'закласти заряд нагорі (⚡ Підірвати біля маяка)') : s.scn === 'counter' ? `снайперів: ${living(s, 'alien').filter(a => a.kind === 'sniper').length}` : s.scn === 'ambush' ? `колона: ${living(s, 'alien').length}` : s.scn === 'raid' ? `ящиків: ${(s.loot ?? []).filter(l => l.raid).length} · ${Math.max(0, Math.ceil((s.raidUntil ?? 0) - (s.rt?.clock ?? 0)))} с` : s.scn === 'escort' ? (s.captives?.every(c => c.saved) ? 'до зеленої зони евакуації!' : 'знайти й звільнити бранця') : s.scn === 'hostage' ? `заручник ${s.captives?.filter(c => c.saved).length ?? 0}/1` : s.scn === 'holdbld' ? `утримання будівлі ${Math.min(s.turnNo, s.holdTurns)}/${s.holdTurns}` : '');
+  const goal = (s.scn && scnGoal) || ({
     clear: 'зачистка',
     extract: 'евакуація: усі в зелену зону',
     hold: `утримання ${Math.min(s.turnNo, s.holdTurns)}/${s.holdTurns}`,
@@ -420,7 +421,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
     sabotage: `маяки ${s.beacons.filter(b => b.done).length}/${s.beacons.length}`,
     rescue: `полонені ${s.captives?.filter(c => c.saved).length ?? 0}/${s.captives?.length ?? 0}`,
     storm: '', holdbld: '', hostage: '', bomb: '', counter: '', escort: '', ambush: '', raid: '',
-  }[s.objective] || (s.scn === 'bomb' ? (s.fuse ? `ВИБУХ ЧЕРЕЗ ${Math.max(0, Math.ceil(s.fuse.at - (s.rt?.clock ?? 0)))} с — геть!` : 'закласти заряд нагорі (⚡ Підірвати біля маяка)') : s.scn === 'counter' ? `снайперів: ${living(s, 'alien').filter(a => a.kind === 'sniper').length}` : s.scn === 'ambush' ? `колона: ${living(s, 'alien').length}` : s.scn === 'raid' ? `ящиків: ${(s.loot ?? []).filter(l => l.raid).length} · ${Math.max(0, Math.ceil((s.raidUntil ?? 0) - (s.rt?.clock ?? 0)))} с` : s.scn === 'escort' ? (s.captives?.every(c => c.saved) ? 'до зеленої зони евакуації!' : 'знайти й звільнити бранця') : s.scn === 'hostage' ? `заручник ${s.captives?.filter(c => c.saved).length ?? 0}/1` : s.scn === 'holdbld' ? `утримання будівлі ${Math.min(s.turnNo, s.holdTurns)}/${s.holdTurns}` : '');
+  } as Record<string, string>)[s.objective] || scnGoal; // у кварталі сценарій важливіший за технічну ціль (clear/rescue/defend)
   const aliens = living(s, 'alien').filter(u => isVisible(s, u)).length;
   const campHint = (() => {
     if (!s.huge || s.scn) return '';
@@ -600,7 +601,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
             <span style={{ fontSize: 14, lineHeight: 1.4, fontWeight: 700 }}>{s.log[0]}</span>
             <button style={{ border: '3px solid #16213a', borderRadius: 12, background: '#ffe14d', color: '#16213a', fontWeight: 900, padding: '10px', font: 'inherit', fontSize: 16, cursor: 'pointer', boxShadow: '0 4px 0 #16213a' }} onClick={() => { setBrief(false); if (s.rt) { s.rt.paused = true; log(s, 'Бій на паузі: віддай накази й натисни ▶, коли будеш готовий.'); } rerender(); }}>До бою</button>
           </div>
-        </div>); })() : <Tutorial key={tutKey} s={s} narrow={narrow} force={tutKey > 0} top={narrow ? (infoTop + 78) * z : undefined} />}
+        </div>); })() : <Tutorial key={tutKey} s={s} sandbox={sandbox} narrow={narrow} force={tutKey > 0} top={narrow ? (infoTop + 78) * z : undefined} />}
       {edit && (
         <div data-editbar="1" style={{ position: 'fixed', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 50, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', padding: 8, borderRadius: 14, background: '#0b1220ee', border: '1px solid #7ee0ff', color: '#eaf2ff', fontSize: 12, maxWidth: '94vw' }}>
           <span>{selKey ? 'Тягни кнопку · розмір:' : 'Тягни будь-яку кнопку (крок 10). Тап — вибрати.'}</span>
@@ -727,7 +728,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         ) : (<>
         {ph && <span style={{ position: 'absolute', top: 4, right: 8, opacity: 0.6, fontSize: 11 }}>▾</span>}
         <div style={{ fontSize: narrow ? 10 : 11, color: '#4a5a7a', fontWeight: 700 }}>
-          Місія {s.missionNo} · {BIOME_NAME[s.biome]} · {goal} · Хід {s.turnNo} · {s.rt ? `${Math.floor(s.rt.clock / 60)}:${String(Math.floor(s.rt.clock % 60)).padStart(2, '0')}${s.rt.paused ? ' · ПАУЗА' : ` · ×${s.rt.speed}`}` : s.turn === 'human' ? 'твій хід' : 'хід прибульців…'} · видно: {aliens}{waveText}{campHint}{s.todOn ? ` · ${todLabel(s.tod ?? 0.5)}` : ''}{view.current?.perfNote ? ` · ⚙ ${view.current.perfNote}` : ''}{((s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)) !== 'clear' && view.current?.isWeatherOn() !== false ? ` · ${WEATHER_NAME[(s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)]}` : ''}
+          Місія {s.missionNo} · {s.locName ? (s.scn ? `квартал «${s.locName}»` : s.locName) : BIOME_NAME[s.biome]} · {goal} · Хід {s.turnNo} · {s.rt ? `${Math.floor(s.rt.clock / 60)}:${String(Math.floor(s.rt.clock % 60)).padStart(2, '0')}${s.rt.paused ? ' · ПАУЗА' : ` · ×${s.rt.speed}`}` : s.turn === 'human' ? 'твій хід' : 'хід прибульців…'} · видно: {aliens}{waveText}{campHint}{s.todOn ? ` · ${todLabel(s.tod ?? 0.5)}` : ''}{view.current?.perfNote ? ` · ⚙ ${view.current.perfNote}` : ''}{((s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)) !== 'clear' && view.current?.isWeatherOn() !== false ? ` · ${WEATHER_NAME[(s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)]}` : ''}
         </div>
         <div style={{ fontWeight: 700 }}>{info}</div>
         {uiMode !== 'map' && sel && tgt && (() => { const P = hitParts(s, sel, tgt); if (!P) return null; const tot = Math.round(Math.min(95, Math.max(5, P.reduce((x, [, v]) => x + v, 0))));
