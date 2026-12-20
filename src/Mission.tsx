@@ -512,13 +512,13 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
   const fireBtn = (size: number, extra: React.CSSProperties = {}) => (
     <button data-dk="fire" disabled={!canFire} onClick={fire} style={{ width: size, height: size, borderRadius: '50%', border: '4px solid #16213a', background: 'linear-gradient(180deg,#ff7a4a,#e8410c)', color: '#fff', textShadow: '0 2px 0 #16213a', fontWeight: 800, fontSize: size < 100 ? 14 : 16, font: 'inherit', cursor: canFire ? 'pointer' : 'default', opacity: canFire ? 1 : 0.45, boxShadow: OUT, display: 'grid', placeItems: 'center', alignContent: 'center', pointerEvents: 'auto', ...extra }}>
       <span style={{ fontWeight: 800 }}>{peek && tgt ? 'ВИГЛЯНУТИ' : wl && !tgt ? 'ЦІЛЬ' : 'ВОГОНЬ'}</span>
-      <small style={{ fontWeight: 600, opacity: 0.75 }}>{wl ? LAUNCH[wl].name : fireC !== null ? `${fireC}%${tgt ? '' : ' авто'}` : tb ? 'бочка' : sel ? 'нема цілі' : ''}</small>
+      <small style={{ fontWeight: 600, opacity: 0.75 }}>{wl ? LAUNCH[wl].name : fireC !== null ? `${fireC}%${tgt ? '' : ' авто'}` : tb ? 'бочка' : sel ? (s.targetId != null ? 'нема лінії' : 'нема цілі') : ''}</small>
     </button>
   );
   const rtPad = narrow ? '6px 9px' : '6px 12px';
   const rtPause = s.rt && <button style={{ ...nb(s.rt.paused), minWidth: 0, padding: rtPad }} title="Пауза (Пробіл)" onClick={() => { s.rt!.paused = !s.rt!.paused; sfx('click'); rerender(); }}>{s.rt.paused ? '▶' : 'II'}</button>;
-  const rtInv = <button style={{ ...nb(invOpen), minWidth: 0, padding: rtPad }} title="Інвентар бійця: зброя, рюкзак, обшук" onClick={() => { setInvOpen(o => !o); setOrdersOpen(false); sfx('click'); }}>🎒</button>;
-  const rtOrd = <button style={{ ...nb(ordersOpen), minWidth: 0, padding: rtPad }} title="Накази загону: збір, атака, зачистка будівлі, стояти" onClick={() => { setOrdersOpen(o => !o); setInvOpen(false); sfx('click'); }}>📣</button>;
+  const rtInv = <button style={{ ...nb(invOpen), minWidth: 0, padding: rtPad }} title="Інвентар бійця: зброя, рюкзак, обшук" onClick={() => { setInvOpen(o => !o); setOrdersOpen(false); setMore(false); sfx('click'); }}>🎒</button>;
+  const rtOrd = <button style={{ ...nb(ordersOpen), minWidth: 0, padding: rtPad }} title="Накази загону: збір, атака, зачистка будівлі, стояти" onClick={() => { setOrdersOpen(o => !o); setInvOpen(false); setMore(false); sfx('click'); }}>📣</button>;
   const rtSpeed = s.rt && (nBar
     ? <button style={{ ...nb(s.rt.speed !== 1), minWidth: 0, padding: rtPad }} title="Швидкість: ×1 / ×0.5" onClick={() => { s.rt!.speed = s.rt!.speed === 1 ? 0.5 : 1; sfx('click'); rerender(); }}>×{s.rt.speed === 1 ? 1 : '½'}</button>
     : ([0.5, 1] as const).map(v => <button key={v} style={{ ...nb(s.rt!.speed === v), minWidth: 0, padding: narrow ? '6px 7px' : '6px 10px' }} title={`Швидкість ×${v}`} onClick={() => { s.rt!.speed = v; sfx('click'); rerender(); }}>×{v}</button>));
@@ -818,7 +818,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
           {s.huge && <button style={{ ...round(s.aiming === 'drone'), opacity: droneReady(s) > 0 ? 0.5 : 1 }} title={droneReady(s) > 0 ? `Розвідник-дрон: готовий через ${Math.ceil(droneReady(s))} с` : 'Розвідник-дрон: обери точку на карті, 25 секунд видно все в радіусі 24 клітинок'} onClick={() => { if (droneReady(s) > 0) return; s.aiming = s.aiming === 'drone' ? null : 'drone'; rerender(); }}>🛸</button>}
           {s.huge && <button style={{ ...round(false), opacity: radioReady(s) > 0 ? 0.5 : 1 }} title={radioReady(s) > 0 ? `Рація: скид постачання через ${Math.ceil(radioReady(s))} с` : 'Рація: викликати скид постачання (скрині поруч із загоном)'} onClick={() => { if (callSupply(s)) { sfx('select'); view.current?.syncUnits(); } rerender(); }}>📡</button>}
           <button style={round(showLog)} title="Журнал бою" onClick={() => setShowLog(!showLog)}>📜</button>
-          <button style={round(more)} title="Налаштування" onClick={() => setMore(!more)}>⚙</button>
+          <button style={round(more)} title="Налаштування" onClick={() => { setMore(!more); setOrdersOpen(false); setInvOpen(false); }}>⚙</button>
         </div>
       </div>
       <div ref={botRef} style={{ position: 'absolute', left: '50%', bottom: 8, transform: 'translateX(-50%)', display: 'grid', gap: 8, justifyItems: 'center', width: narrow ? `calc(${vw(100)} - 16px)` : nBar ? `min(440px, calc(${vw(100)} - 300px))` : undefined, pointerEvents: 'none' }}>
@@ -861,7 +861,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
       {s.status !== 'playing' && (
         <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: '#0b0f18cc' }}>
           <div style={{ textAlign: 'center', ...glass, zoom: z, borderRadius: 22, padding: '24px 32px', maxWidth: 'calc(100vw - 32px)' }}>
-            <h1 style={{ margin: 0 }}>{s.status === 'won' ? 'Зачистку завершено' : 'Місію провалено'}</h1>
+            <h1 style={{ margin: 0 }}>{s.status === 'won' ? (s.objective === 'clear' && !s.scn ? 'Зачистку завершено' : 'Місію виконано') : 'Місію провалено'}</h1>
             <p>Ходів: {s.turnNo} · вижило: {living(s, 'human').length}/{s.units.filter(u => u.team === 'human').length}</p>
             {s.status === 'lost' && <button style={{ ...cta(), marginRight: 8 }} onClick={() => onExit(s, true)}>Повторити місію</button>}
             <button style={s.status === 'won' ? cta() : btn()} onClick={leave}>{s.status === 'won' ? 'До табору' : 'До табору (без нагороди)'}</button>

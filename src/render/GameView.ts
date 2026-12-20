@@ -62,7 +62,7 @@ const LIGHT: Record<string, { exp: number; sun: number; sunI: number; hemi: numb
   clear: { exp: 3.5, sun: 0xfff0d0, sunI: 2.0, hemi: 1.3, fogTo: null, fogAmt: 0, near: null, far: null, off: [14, 30, 8], night: 0 },
   dawn: { exp: 3.0, sun: 0xffb070, sunI: 1.8, hemi: 1.0, fogTo: 0xd9a07a, fogAmt: 0.45, near: null, far: null, off: [34, 11, 6], night: 0.25 },
   dusk: { exp: 2.7, sun: 0xff9a60, sunI: 1.5, hemi: 0.9, fogTo: 0x4a3a50, fogAmt: 0.5, near: null, far: null, off: [-30, 10, 9], night: 0.3 },
-  night: { exp: 2.2, sun: 0x8aa6ff, sunI: 0.7, hemi: 0.55, fogTo: 0x0c1424, fogAmt: 0.8, near: 10, far: 60, off: [-12, 26, -10], night: 1 },
+  night: { exp: 2.2, sun: 0x8aa6ff, sunI: 0.7, hemi: 0.68, fogTo: 0x0c1424, fogAmt: 0.8, near: 10, far: 60, off: [-12, 26, -10], night: 1 },
 };
 const TOD_KEYS: [number, string][] = [[0, 'night'], [0.2, 'night'], [0.27, 'dawn'], [0.37, 'clear'], [0.63, 'clear'], [0.73, 'dusk'], [0.81, 'night'], [1, 'night']];
 
@@ -2603,6 +2603,7 @@ void main(){
     if (s.aiming || s.turning) { s.aiming = null; s.turning = false; this.syncUnits(); this.onChange(); return; }
     const u = s.units.find(v => v.id === s.selectedId && v.hp > 0);
     const t = this.tileAt(e);
+    if (u && t && s.rt && t.x === u.x && t.y === u.y && (u.dest || u.queue?.length || u.atk)) { u.dest = undefined; u.queue = undefined; u.route = undefined; u.atk = undefined; this.syncUnits(); this.onChange(); return; } // ПКМ по самому бійцю — скасувати наказ
     if (u && t) faceToward(u, t.x, t.y);
   }
 
