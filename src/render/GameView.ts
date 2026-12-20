@@ -66,10 +66,10 @@ const LIGHT: Record<string, { exp: number; sun: number; sunI: number; hemi: numb
 };
 const TOD_KEYS: [number, string][] = [[0, 'night'], [0.2, 'night'], [0.27, 'dawn'], [0.37, 'clear'], [0.63, 'clear'], [0.73, 'dusk'], [0.81, 'night'], [1, 'night']];
 
-/** Кольорокорекція без окремого проходу (для телефонів): Neutral + насиченість і м'яка S-крива прямо в шейдері матеріалу. */
+/** Кольорокорекція без окремого проходу (для телефонів): Neutral + насиченість і м'яка S-крива прямо в шейдері матеріалу; рахуємо в sRGB (як прохід на «високій»), плюс легка повітряна димка — замість світіння (bloom) високої. */
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
   'vec3 CustomToneMapping( vec3 color ) { return color; }',
-  'vec3 CustomToneMapping( vec3 color ) { vec3 c = NeutralToneMapping( color ); float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); c = mix( vec3( l ), c, 1.12 ); c = clamp( c, 0.0, 1.0 ); return mix( c, c * c * ( 3.0 - 2.0 * c ), 0.22 ); }');
+  'vec3 CustomToneMapping( vec3 color ) { vec3 c = pow( clamp( NeutralToneMapping( color ), 0.0, 1.0 ), vec3( 1.0 / 2.2 ) ); float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); c = clamp( mix( vec3( l ), c, 1.12 ), 0.0, 1.0 ); c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.22 ); c += vec3( 0.1, 0.07, 0.17 ) * ( 1.0 - c ); return pow( c, vec3( 2.2 ) ); }');
 type Quality = 'high' | 'mid' | 'low';
 
 export class GameView {
@@ -452,9 +452,14 @@ export class GameView {
   }
 
   /** Высота клетки в мире. */
+  private bridgeSet: Set<number> | null = null; private bridgeRef: unknown = null; // міст упав → масив новий → перебудувати
   private hy(x: number, y: number) {
     const n = this.state.size, sg = this.sg;
     const cx = Math.max(0, Math.min(n - 1, Math.floor(x))), cy = Math.max(0, Math.min(n - 1, Math.floor(y)));
+    if (this.state.bridges.length) { // міст: рівний настил над водою (інакше «сходи» й дошки під водою) — і для бійців на ньому
+      if (!this.bridgeSet || this.bridgeRef !== this.state.bridges) this.bridgeRef = this.state.bridges, this.bridgeSet = new Set(this.state.bridges.map(b => b.y * n + b.x));
+      if (this.bridgeSet.has(cy * n + cx)) { const h0 = sg ? sg[(cy + GameView.RIM) * this.sgN + cx + GameView.RIM] : (this.state.height[cy]?.[cx] ?? 0) * STEP; return Math.min(0.12, Math.max(-0.18, h0)); }
+    }
     if (sg) return sg[(cy + GameView.RIM) * this.sgN + cx + GameView.RIM];
     return (this.state.height[cy]?.[cx] ?? 0) * STEP;
   }
@@ -1132,9 +1137,9 @@ void main(){
     const spots: [number, number][] = [];
     if (this.state.huge) spots.length = 0;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      if (this.state.huge || cover[y][x] !== 'none' || terrain[y][x] === 'water') continue;
+      if (this.state.huge || cover[y][x] !== 'none' || terrain[y][x] === 'water' || this.state.bridges.some(b => b.x === x && b.y === y)) continue; // не крізь дошки мосту
       const k = dense ? 4 : 1;
-      for (let i = 0; i < k; i++) if (Math.random() < (dense ? 0.8 : 0.35)) spots.push([x + Math.random(), y + Math.random()]);
+      for (let i = 0; i < k; i++) if (Math.random() < (dense ? 0.8 : 0.35)) { const gx = x + Math.random(), gz = y + Math.random(); if (this.hs(gx, gz) > -0.26) spots.push([gx, gz]); } // не над водою біля берега
     }
     if (spots.length) {
       const bladeMat = new THREE.MeshStandardMaterial({ roughness: 1 }); sway(bladeMat, { amp: 0.07, h: 1 });

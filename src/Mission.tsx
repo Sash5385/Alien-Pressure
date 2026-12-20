@@ -620,7 +620,7 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         </div>
       )}
       {invOpen && sel && (
-        <div data-nodrag="1" style={{ position: 'absolute', top: narrow ? 92 : 64, left: narrow ? 8 : 'calc(50% - 560px)', width: narrow ? vw(94) : 280, boxSizing: 'border-box', maxWidth: `calc(${vw(100)} - 16px)`, ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 10, display: 'grid', gap: 8, pointerEvents: 'auto', fontSize: 12, zIndex: 7 }}>
+        <div data-nodrag="1" style={{ position: 'absolute', top: narrow ? 92 : 64, left: narrow ? 8 : 'max(8px, calc(50% - 560px))', width: narrow ? vw(94) : 280, boxSizing: 'border-box', maxWidth: `calc(${vw(100)} - 16px)`, maxHeight: `calc(100vh / ${z} - ${narrow ? 104 : 76}px)`, overflowY: 'auto', ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 10, display: 'grid', gap: 8, pointerEvents: 'auto', fontSize: 12, zIndex: 7 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><b style={{ fontSize: 14 }}>🎒 {sel.name}</b><button style={{ ...nb(false), minWidth: 0, width: 36, minHeight: 30, padding: 0 }} onClick={() => setInvOpen(false)}>✕</button></div>
           <div style={{ display: 'grid', gap: 4, padding: 6, borderRadius: 10, background: '#f1f4fa', border: '2px solid #16213a' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{weaponIcon(sel.weapon) ? <img src={weaponIcon(sel.weapon)!} alt="" style={{ width: 76, height: 38, objectFit: 'contain' }} /> : '🔫'}<span><b>{WEAPONS[sel.weapon].name}</b><br />{sel.ammo}/{sel.maxAmmo}</span></span>
@@ -827,13 +827,13 @@ export function Mission({ initial, onExit, onSave }: { initial: GameState; onExi
         {!fan && narrow && s.rt && !nBar && <div style={{ pointerEvents: 'auto' }}>{rtOrEnd}</div>}
         {fan ? <div style={{ pointerEvents: 'auto' }}>{rtOrEnd}</div> : (
           <div style={{ display: phB ? 'grid' : 'flex', gridTemplateColumns: phB ? 'minmax(0,1fr) auto minmax(0,1fr)' : undefined, width: phB ? '100%' : undefined, alignItems: 'flex-end', justifyContent: 'center', gap: phB ? 6 : 14, pointerEvents: 'none' }}>
-            <div style={{ display: phB ? 'grid' : 'flex', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, alignItems: 'flex-end', minWidth: 0 }}>
-              {cornerActs && [bigL, ...itemsL].map((b, i) => <div key={i} style={{ minWidth: 0, pointerEvents: 'auto' }}>{txt(b)}</div>)}
+            <div style={{ display: phB ? 'grid' : 'flex', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, alignItems: 'flex-end', minWidth: 0, ...(!phB && short ? { overflowX: 'auto', width: `calc((${vw(100)} - 160px) / 2)`, flexShrink: 0, pointerEvents: 'auto', paddingBottom: 2 } : {}) /* альбом, класична панель: стрічка з прокруткою, а не за краї екрана */ }}>
+              {cornerActs && [bigL, ...itemsL].map((b, i) => <div key={i} style={{ minWidth: 0, flexShrink: short && !phB ? 0 : undefined, pointerEvents: 'auto' }}>{txt(b)}</div>)}
               {nBar && s.rt && <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', pointerEvents: 'auto', gridColumn: '1 / -1' }}>{rtPause}{rtSpeed}</div>}
             </div>
             <div style={{ display: 'grid', gap: 8, justifyItems: 'center', pointerEvents: 'auto' }}>{!(phB && s.rt) && rtOrEnd}{fireBtn(ph ? 84 : 104)}</div>
-            <div style={{ display: phB ? 'grid' : 'flex', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, alignItems: 'flex-end', minWidth: 0 }}>
-              {cornerActs && itemsR.map((b, i) => <div key={i} style={{ minWidth: 0, pointerEvents: 'auto' }}>{txt(b)}</div>)}
+            <div style={{ display: phB ? 'grid' : 'flex', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, alignItems: 'flex-end', minWidth: 0, ...(!phB && short ? { overflowX: 'auto', width: `calc((${vw(100)} - 160px) / 2)`, flexShrink: 0, pointerEvents: 'auto', paddingBottom: 2 } : {}) }}>
+              {cornerActs && itemsR.map((b, i) => <div key={i} style={{ minWidth: 0, flexShrink: short && !phB ? 0 : undefined, pointerEvents: 'auto' }}>{txt(b)}</div>)}
               {nBar && s.rt && <div style={{ display: 'flex', gap: 6, pointerEvents: 'auto', gridColumn: '1 / -1' }}>{rtInv}{rtOrd}</div>}
             </div>
           </div>
