@@ -1,3 +1,4 @@
+import { catOf } from '../game/catalog';
 import { weatherOf, type Weather } from '../game/weather';
 export { weatherOf, type Weather };
 import * as THREE from 'three';
@@ -1612,7 +1613,7 @@ void main(){
       if (this.lastOw.get(u.id) === false && u.overwatch) q.push('overwatch');
       this.lastAmmo.set(u.id, u.ammo); this.lastHp.set(u.id, u.hp); this.lastBleed.set(u.id, u.bleeding);
       this.lastStance.set(u.id, u.stance); this.lastOw.set(u.id, u.overwatch);
-      if (this.sndReady && q.length && isVisible(this.state, u)) q.forEach((k, i) => setTimeout(() => sfx(k), i * 170));
+      if (this.sndReady && q.length && isVisible(this.state, u)) { const pan = this.panOf(u.x + 0.5, u.y + 0.5); q.forEach((k, i) => setTimeout(() => sfx(k, { pan, variant: k === 'reload' ? catOf(u.weapon) ?? undefined : undefined }), i * 170)); }
       if (!m) { m = this.makeUnit(u); m.rotation.order = 'YXZ'; m.position.copy(goal); m.rotation.y = u.facing; this.unitMeshes.set(u.id, m); this.scene.add(m); if (fromPit) { this.emerges.set(u.id, this.clock.elapsedTime); sfx('emerge'); this.burst(new THREE.Vector3(u.x + 0.5, this.uy(u) + 0.1, u.y + 0.5), 0x7a6a4a, 18, 2.2, 700); } }
       this.goals.set(u.id, goal);
       m.visible = isVisible(this.state, u);
@@ -1732,9 +1733,9 @@ void main(){
     const vol = Math.max(0.2, 1 - d / 28);
     const heavy = u.kind === 'heavy' || u.kind === 'commander';
     const pitch = u.team === 'alien' ? (heavy ? 0.7 : 0.85) : 1;
-    const sv = this.state.bidx && this.state.bidx[u.y * this.state.size + u.x] > 0 ? 'floor' : this.state.roadm?.[u.y * this.state.size + u.x] ? 'road' : 'grass';
-    sfx('step', { vol, pitch, variant: sv });
-    setTimeout(() => sfx('step', { vol: vol * 0.8, pitch: pitch * 0.92, variant: sv }), 1000 / speedOf(u) / 2);
+    const sv = this.state.terrain[u.y]?.[u.x] === 'water' ? 'water' : this.state.bidx && this.state.bidx[u.y * this.state.size + u.x] > 0 ? 'floor' : this.state.roadm?.[u.y * this.state.size + u.x] ? 'road' : 'grass', pan = this.panOf(u.x + 0.5, u.y + 0.5);
+    sfx('step', { vol, pitch, variant: sv, pan });
+    setTimeout(() => sfx('step', { vol: vol * 0.8, pitch: pitch * 0.92, variant: sv, pan }), 1000 / speedOf(u) / 2);
     this.footprint(u);
   }
 
@@ -2510,10 +2511,14 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     });
   }
 
+  private panV = new THREE.Vector3();
+  /** Стерео: де звук на екрані (−0.75 ліворуч … 0.75 праворуч). */
+  private panOf(x: number, z: number) { const v = this.panV.set(x, 0, z).project(this.camera); return Math.max(-0.75, Math.min(0.75, v.x * 0.75)); }
+
   /** Один патрон: вспышка, летящая пуля и попадание/рикошет. */
   private async fireRound(from: THREE.Vector3, to: THREE.Vector3, delayMs: number, hit: boolean, last: boolean, human: boolean, variant?: string) {
     if (delayMs) await sleep(delayMs);
-    if (variant) sfx('shot', { variant }); else sfx(human ? 'shot' : 'alienShot');
+    { const pan = this.panOf(from.x, from.z); if (variant) sfx('shot', { variant, pan }); else sfx(human ? 'shot' : 'alienShot', { pan }); } // постріл чути з його боку
     this.muzzleFlash(from);
     if (human) this.casing(from.clone().add(new THREE.Vector3(0, -0.05, 0)), Math.atan2(to.x - from.x, to.z - from.z));
     const bullet = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.6), new THREE.MeshBasicMaterial({ color: human ? 0xffe9a8 : 0x9dff7a })); // трасер: люди — жовтий, прибульці — зелений

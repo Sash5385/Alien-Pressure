@@ -5,7 +5,7 @@ export type Sfx =
   | 'reload' | 'click' | 'select' | 'step' | 'dig' | 'heal' | 'bandage' | 'stance' | 'stanceProne' | 'roll' | 'emerge' | 'mine' | 'charge'
   | 'kick' | 'radio' | 'launcher' | 'mortar' | 'overwatch' | 'fire' | 'collapse' | 'splash' | 'crumble' | 'wound' | 'turnPlayer' | 'turnEnemy' | 'win' | 'lose' | 'ring';
 
-export interface SfxOpts { vol?: number; pitch?: number; variant?: string }
+export interface SfxOpts { vol?: number; pitch?: number; variant?: string; pan?: number }
 
 const KEY = 'alien-pressure:mute';
 let ctx: AudioContext | null = null;
@@ -149,7 +149,13 @@ function samp(c: AudioContext, t: number, name: string, vol: number, rate = 1): 
   const g = c.createGain(); g.gain.value = vol * V; src.connect(g).connect(bus); src.start(t); return true;
 }
 
+/** Звук зі сторони: pan −1 (ліворуч) … 1 (праворуч), решта — як sfxRaw. */
 export function sfx(kind: Sfx, o: SfxOpts = {}) {
+  if (!o.pan || !bus || !ctx || muted) return sfxRaw(kind, o);
+  const base = bus, p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, o.pan)); p.connect(base); bus = p;
+  try { sfxRaw(kind, o); } finally { bus = base; }
+}
+function sfxRaw(kind: Sfx, o: SfxOpts = {}) {
   if (import.meta.env.DEV) (globalThis as { __sfx?: string[] }).__sfx?.push(kind + (o.variant ? ':' + o.variant : '')); // журнал для тестов
   if (muted) return;
   const c = ac();
@@ -176,11 +182,16 @@ export function sfx(kind: Sfx, o: SfxOpts = {}) {
     case 'ring': tone(c, t + 0.15, 2.4, 3900, 3750, 0.03); break; // дзвін у вухах після близького вибуху
     case 'select': tone(c, t, 0.05, 900, 1100, 0.07); break;
     // перезарядка: магазин вынут — затвор — магазин вставлен
-    case 'reload': noise(c, t, 0.04, 0.3, 'highpass', 2000); tone(c, t, 0.05, 1800, 1400, 0.1, 'square'); noise(c, t + 0.2, 0.14, 0.2, 'bandpass', 1500); tone(c, t + 0.2, 0.1, 400, 300, 0.1, 'sawtooth'); noise(c, t + 0.42, 0.05, 0.35, 'highpass', 1500); tone(c, t + 0.42, 0.06, 1500, 1100, 0.12, 'square'); break;
+    case 'reload': // за типом зброї: пістолет — коротко й дзвінко, гвинтівка — затвор, кулемет — стрічка
+      if (o.variant === 'pistol') { noise(c, t, 0.03, 0.28, 'highpass', 2800); tone(c, t + 0.12, 0.04, 2200, 1700, 0.1, 'square'); noise(c, t + 0.18, 0.04, 0.3, 'highpass', 2200); break; }
+      if (o.variant === 'rifle') { noise(c, t, 0.06, 0.3, 'bandpass', 1100); tone(c, t, 0.07, 700, 500, 0.12, 'square'); noise(c, t + 0.28, 0.07, 0.32, 'bandpass', 1400); tone(c, t + 0.28, 0.06, 900, 650, 0.12, 'square'); break; }
+      if (o.variant === 'mg') { pops(c, t, 7, 0.45, 0.22, 900, 2200); noise(c, t + 0.55, 0.08, 0.35, 'bandpass', 1000); tone(c, t + 0.55, 0.08, 500, 320, 0.14, 'square'); break; }
+      noise(c, t, 0.04, 0.3, 'highpass', 2000); tone(c, t, 0.05, 1800, 1400, 0.1, 'square'); noise(c, t + 0.2, 0.14, 0.2, 'bandpass', 1500); tone(c, t + 0.2, 0.1, 400, 300, 0.1, 'sawtooth'); noise(c, t + 0.42, 0.05, 0.35, 'highpass', 1500); tone(c, t + 0.42, 0.06, 1500, 1100, 0.12, 'square'); break;
     // шаги: мягкий глухой удар
     case 'step':
       if (o.variant === 'road') { noise(c, t, 0.05, 0.28, 'bandpass', 1500 + Math.random() * 600); tone(c, t, 0.04, 220, 120, 0.1); }
       else if (o.variant === 'floor') { noise(c, t, 0.06, 0.2, 'bandpass', 900 + Math.random() * 300); tone(c, t, 0.09, 150, 85, 0.2, 'triangle'); noise(c, t + 0.02, 0.18, 0.06, 'lowpass', 500); }
+      else if (o.variant === 'water') { noise(c, t, 0.12, 0.2, 'bandpass', 900 + Math.random() * 500); noise(c, t + 0.04, 0.16, 0.1, 'highpass', 2500); } // хлюп по воді
       else if (o.variant === 'grass') { noise(c, t, 0.09, 0.14, 'bandpass', 2400 + Math.random() * 800); noise(c, t, 0.05, 0.12, 'lowpass', 350); }
       else { noise(c, t, 0.07, 0.22, 'lowpass', 450 + Math.random() * 300); tone(c, t, 0.07, 120, 62, 0.16); }
       break;
