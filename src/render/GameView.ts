@@ -411,7 +411,8 @@ export class GameView {
           const cur = this.anim.get(id);
           if ((cur === 'Idle' || cur === 'Duck' || cur === 'Kneel') && cur !== wantIdle && sp.actions.has(wantIdle)) this.play(id, wantIdle, wantIdle === 'Duck');
           const mv = this.vel.get(id) ?? 0;
-          const tp = u.stance === 'prone' ? 1.45 : Math.min(0.1, mv * 0.022); // бегущий боец слегка наклоняется вперёд
+          const rl0 = this.reloadAt.get(id), rk = rl0 !== undefined ? (this.clock.elapsedTime - rl0) / 0.9 : 1; if (rk >= 1 && rl0 !== undefined) this.reloadAt.delete(id); // перезаряджання: схиляється до магазину
+          const tp = (u.stance === 'prone' ? 1.45 : Math.min(0.1, mv * 0.022)) + (rk < 1 && u.stance !== 'prone' ? Math.sin(Math.PI * rk) * 0.16 : 0); // бегущий боец слегка наклоняется вперёд
           sp.inner.rotation.x += (tp - sp.inner.rotation.x) * (1 - Math.exp(-9 * dt));
           const k = Math.max(0, sp.inner.rotation.x - 0.1) / 1.35;
           const tt0 = this.clock.elapsedTime, idle = mv < 0.05;
@@ -1610,7 +1611,7 @@ void main(){
       this.lastPos.set(u.id, key);
       const q: Sfx[] = [];
       const pa = this.lastAmmo.get(u.id), ph = this.lastHp.get(u.id), ps = this.lastStance.get(u.id);
-      if (pa !== undefined && u.ammo > pa) q.push('reload');
+      if (pa !== undefined && u.ammo > pa) { q.push('reload'); this.reloadAt.set(u.id, this.clock.elapsedTime); }
       if (this.lastBleed.get(u.id) && !u.bleeding) q.push('bandage');
       if (ph !== undefined && u.hp > ph) q.push('heal');
       if (ps !== undefined && ps !== u.stance) q.push(u.stance === 'prone' ? 'stanceProne' : 'stance');
@@ -1833,6 +1834,7 @@ void main(){
   private grassChunks: THREE.InstancedMesh[] = [];
   private followV = new THREE.Vector3(); private dragging = false;
   private shake = 0; private shakeV = new THREE.Vector3();
+  private reloadAt = new Map<number, number>();
   private cheered = false; private waved = new Set<number>();
   private hoverSq = (() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.46, 4, 1, Math.PI / 4), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.7, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 2; return m; })();
   private embers: { x: number; y: number; z: number; t0: number; life: number }[] = [];
@@ -2588,7 +2590,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     const shots: Promise<void>[] = [];
     for (let i = 0; i < rounds; i++) {
       const last = i === rounds - 1;
-      this.recoil.set(a.id, 1);
+      this.recoil.set(a.id, a.team !== 'human' ? 1 : ({ pistol: 0.6, auto: 0.9, rifle: 1.7, mg: 1.3 } as Record<string, number>)[catOf(a.weapon) ?? ''] ?? 1); // віддача за типом зброї: гвинтівка б'є найсильніше
       const to = chest.clone();
       if (!(last && r.hit)) {
         to.x += (Math.random() - 0.5) * (last ? 1.6 : 1.1);
@@ -2845,6 +2847,8 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       this.blast.position.set(t.x + 0.5, this.hy(t.x, t.y) + 0.05, t.y + 0.5);
       this.blast.scale.setScalar(s.launch ? LAUNCH[s.launch].r / BLAST : 1);
       this.blast.visible = !s.smokeMode;
+      if (!s.smokeMode) { const r = s.launch ? LAUNCH[s.launch].r : BLAST, near = s.units.filter(v => v.hp > 0 && Math.hypot(v.x - t.x, v.y - t.y) <= r && (v.team === 'human' || isVisible(s, v))), al = near.filter(v => v.team === 'alien').length, hu = near.length - al;
+        this.setHover({ sx: e.clientX, sy: e.clientY, text: `зачепить: прибульців ${al}${hu ? ` · ⚠ своїх ${hu}` : ''}` }); } // попередній перегляд вибуху
       return;
     }
     this.blast.visible = false;
