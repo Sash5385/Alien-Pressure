@@ -536,8 +536,8 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
   const rtInv = <button style={{ ...nb(invOpen), minWidth: 0, padding: rtPad }} title="Інвентар бійця: зброя, рюкзак, обшук" onClick={() => { setInvOpen(o => !o); setOrdersOpen(false); setMore(false); sfx('click'); }}>🎒</button>;
   const rtOrd = <button style={{ ...nb(ordersOpen), minWidth: 0, padding: rtPad }} title="Накази загону: збір, атака, зачистка будівлі, стояти" onClick={() => { setOrdersOpen(o => !o); setInvOpen(false); setMore(false); sfx('click'); }}>📣</button>;
   const rtSpeed = s.rt && (nBar
-    ? <button style={{ ...nb(s.rt.speed !== 1), minWidth: 0, padding: rtPad }} title="Швидкість: ×1 / ×0.5" onClick={() => { s.rt!.speed = s.rt!.speed === 1 ? 0.5 : 1; sfx('click'); rerender(); }}>×{s.rt.speed === 1 ? 1 : '½'}</button>
-    : ([0.5, 1] as const).map(v => <button key={v} style={{ ...nb(s.rt!.speed === v), minWidth: 0, padding: narrow ? '6px 7px' : '6px 10px' }} title={`Швидкість ×${v}`} onClick={() => { s.rt!.speed = v; sfx('click'); rerender(); }}>×{v}</button>));
+    ? <button style={{ ...nb(s.rt.speed !== 1), minWidth: 0, padding: rtPad }} title="Швидкість: ×1 / ×2 / ×0.5" onClick={() => { s.rt!.speed = s.rt!.speed === 1 ? 2 : s.rt!.speed === 2 ? 0.5 : 1; sfx('click'); rerender(); }}>×{s.rt.speed === 0.5 ? '½' : s.rt.speed}</button>
+    : ([0.5, 1, 2] as const).map(v => <button key={v} style={{ ...nb(s.rt!.speed === v), minWidth: 0, padding: narrow ? '6px 7px' : '6px 10px' }} title={`Швидкість ×${v}`} onClick={() => { s.rt!.speed = v; sfx('click'); rerender(); }}>×{v}</button>));
   const rtOrEnd = s.rt ? (
     <div style={{ display: 'flex', gap: 6 }}>{rtPause}{rtInv}{rtOrd}{rtSpeed}</div>
   ) : <button data-dk="end" style={{ ...nb(false, !canAct), background: AC, minWidth: narrow ? 84 : 120 }} disabled={!canAct} onClick={endTurn}>Кінець ходу</button>;

@@ -182,7 +182,7 @@ export interface GameState {
   log: string[];
   rng: number; // состояние генератора (сид миссии)
   boss?: boolean; // миссия с боссом (ликвидация)
-  rt?: { speed: 0.5 | 1; paused: boolean; clock: number; pulseAt: number; planAt: number; auto: boolean }; // режим реального времени
+  rt?: { speed: 0.5 | 1 | 2; paused: boolean; clock: number; pulseAt: number; planAt: number; auto: boolean }; // режим реального времени
   smokeKind?: string; // выбранный вид дымовой гранаты
   smokes?: { x: number; y: number; ttl: number; kind?: string }[]; // дым: закрывает обзор
   drone?: { x: number; y: number; until: number }; // разведдрон: видит всё вокруг точки, пока не истечёт время
