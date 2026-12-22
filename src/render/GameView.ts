@@ -427,6 +427,7 @@ export class GameView {
       for (const g of this.fireMeshes.values()) { // полум'я частинками (без окремих ламп: зміна кількості світла гальмує телефон)
         fireEmit(this.fxA, this.fxN, g.position.x, g.position.y, g.position.z, this.quality === 'low' ? dt * 0.45 : this.quality === 'mid' ? dt * 0.75 : dt); // на слабкій графіці — менше частинок
       }
+      if (this.embers.length) { const now = this.clock.elapsedTime; this.embers = this.embers.filter(e => { const k = (now - e.t0) / e.life; if (k >= 1) return false; fireEmit(this.fxA, this.fxN, e.x, e.y, e.z, dt * 0.22 * (1 - k) * (this.quality === 'low' ? 0.5 : 1)); return true; }); } // трава тліє після вибуху
       if (!this.fxA.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
       { const h = this.renderer.domElement.height, sc = h * 0.5 / Math.tan((this.camera.fov * Math.PI) / 360), w = windVec(tt); this.fxA.update(dt, w, sc); this.fxN.update(dt, w, sc); }
       { // ветер: пламя наклоняется по ветру, дым сносит и «дышит»
@@ -1288,6 +1289,10 @@ void main(){
       if (list.length < 3) continue;
       const f = list[0], im = new THREE.InstancedMesh(f.geometry, f.material, list.length);
       list.forEach((m, i) => { im.setMatrixAt(i, m.matrixWorld); m.visible = false; m.userData.batched = true; });
+      if ((groups.get(f.geometry.uuid + '|' + (Array.isArray(f.material) ? f.material.map(q => q.uuid).join(',') : f.material.uuid))?.length ?? 0) >= 40) { // рослинність: кожне дерево трохи свого відтінку
+        const c = new THREE.Color();
+        for (let i = 0; i < list.length; i++) { const e = list[i].matrixWorld.elements, h = Math.sin(e[12] * 12.9898 + e[14] * 78.233) * 43758.5453, r = h - Math.floor(h); im.setColorAt(i, c.setRGB(0.86 + r * 0.2, 0.9 + (1 - r) * 0.14, 0.82 + r * 0.12)); }
+      }
       im.castShadow = f.castShadow; im.receiveShadow = f.receiveShadow;
       im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
       this.scene.add(im); this.coverBatches.push(im);
@@ -1817,6 +1822,7 @@ void main(){
   private grassChunks: THREE.InstancedMesh[] = [];
   private followV = new THREE.Vector3(); private dragging = false;
   private shake = 0; private shakeV = new THREE.Vector3();
+  private embers: { x: number; y: number; z: number; t0: number; life: number }[] = [];
   private flashA = 0; private flashEl = Object.assign(document.createElement('div'), { style: 'position:absolute;inset:0;background:#fff3d6;opacity:0;pointer-events:none' });
   private frus = new THREE.Frustum(); private frusM = new THREE.Matrix4(); private frusS = new THREE.Sphere(new THREE.Vector3(), 1.3);
   /** Ранковий туман: два низькі шари з рухомим шумом, густіші в низинах (за висотою рельєфу). */
@@ -2380,6 +2386,18 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     }
   }
 
+  private birdGeo?: THREE.BufferGeometry; private birdMat?: THREE.MeshBasicMaterial;
+  private birds(x: number, z: number) {
+    if (!this.birdGeo) { this.birdGeo = new THREE.BufferGeometry(); this.birdGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.06, -0.22, 0.05, -0.04, 0, 0, -0.06, 0, 0, 0.06, 0.22, 0.05, -0.04, 0, 0, -0.06], 3)); this.birdMat = new THREE.MeshBasicMaterial({ color: 0x1c1e22, side: THREE.DoubleSide }); }
+    const y0 = this.hs(x, z) + 2.4, dir = Math.random() * 6.28, n = 3 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) {
+      const b = new THREE.Mesh(this.birdGeo, this.birdMat), d = dir + (Math.random() - 0.5) * 0.8, sp = 5 + Math.random() * 2.5, ph = Math.random() * 6;
+      b.position.set(x + (Math.random() - 0.5), y0 + Math.random() * 0.6, z + (Math.random() - 0.5)); b.rotation.y = -d + Math.PI / 2; this.scene.add(b);
+      const p0 = b.position.clone();
+      void this.tween(3200, k => { const s = k * 3.2; b.position.set(p0.x + Math.cos(d) * sp * s, p0.y + s * 1.6 + Math.sin(s * 3) * 0.15, p0.z + Math.sin(d) * sp * s); b.scale.set(1, 0.3 + Math.abs(Math.sin(s * 22 + ph)) * 1.2, 1); }).then(() => this.scene.remove(b));
+    }
+  }
+
   private tween(ms: number, fn: (k: number) => void): Promise<void> {
     return new Promise(res => this.tweens.push({ t: 0, dur: ms / 1000, fn, done: res }));
   }
@@ -2512,6 +2530,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     const t = this.state.units.find(u => u.id === r.targetId)!;
     if (isVisible(this.state, a) || isVisible(this.state, t)) this.focusOn((a.x + t.x) / 2, (a.y + t.y) / 2);
     const home = { x: a.x, y: a.y, face: a.facing };
+    if (this.state.biome !== 'ruins' && Math.random() < 0.3) { const tr = this.treeSpots.find(q => this.coverMeshes.has(q.k) && Math.abs(q.x - a.x - 0.5) + Math.abs(q.z - a.y - 0.5) < 7); if (tr) this.birds(tr.x, tr.z); } // птахи злітають з дерева від пострілу
     if (r.peek) { // стрейф: шаг из-за укрытия, выстрел, возврат
       this.goals.set(a.id, new THREE.Vector3(r.peek.x + 0.5, this.hy(r.peek.x, r.peek.y), r.peek.y + 0.5));
       a.x = r.peek.x; a.y = r.peek.y; a.facing = Math.atan2(t.x - a.x, t.y - a.y);
@@ -2624,7 +2643,11 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       if (k > 0.55) { this.flashA = Math.max(this.flashA, 0.32 * k); if (!this.flashEl.parentElement) this.host.appendChild(this.flashEl); } // спалах на екрані, коли вибух поруч з камерою
       let near = false;
       for (const v of s.units) { if (v.hp <= 0) continue; const dd = Math.hypot(v.x + 0.5 - to.x, v.y + 0.5 - to.z); if (dd < (res.r ?? BLAST) + 3) { this.recoil.set(v.id, 1.4); if (v.team === 'human' && dd < (res.r ?? BLAST) + 1.5) near = true; } } // здригаються від вибуху поруч
-      if (near) sfx('ring'); }
+      if (near) sfx('ring');
+      if (s.terrain[res.y]?.[res.x] !== 'water' && this.state.biome !== 'ruins') for (let i = 0; i < 4; i++) { // кілька вогників у траві на 3–6 с
+        const a = Math.random() * 6.28, rr = Math.random() * (res.r ?? BLAST) * 0.8, x = to.x + Math.cos(a) * rr, z = to.z + Math.sin(a) * rr, tx = Math.floor(x), tz = Math.floor(z);
+        if (s.terrain[tz]?.[tx] === 'ground') this.embers.push({ x, y: this.hs(x, z), z, t0: this.clock.elapsedTime, life: 3 + Math.random() * 3 });
+      } }
     if (!this.fxA.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
     explosionFx(this.fxA, this.fxN, to.x, to.y, to.z, Math.max(0.8, (res.r ?? BLAST) / BLAST), this.quality === 'low');
     { const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), new THREE.MeshBasicMaterial({ color: 0xfff1d0, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
@@ -2959,6 +2982,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   /** Повне звільнення: інакше кожна місія лишала в пам'яті сцену й WebGL-контекст (~3,7 МБ, після ~16 місій браузер скидає контексти). */
   dispose() {
     this.flashEl.remove();
+    this.birdGeo?.dispose(); this.birdMat?.dispose();
     if (this.flies) { this.flies.geometry.dispose(); (this.flies.material as THREE.Material).dispose(); }
     this.disposed = true;
     setAmbient(null);
