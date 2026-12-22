@@ -71,6 +71,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
   'vec3 CustomToneMapping( vec3 color ) { return color; }',
   'vec3 CustomToneMapping( vec3 color ) { vec3 c = pow( clamp( NeutralToneMapping( color ), 0.0, 1.0 ), vec3( 1.0 / 2.2 ) ); float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); c = clamp( mix( vec3( l ), c, 1.12 ), 0.0, 1.0 ); c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.22 ); c += vec3( 0.1, 0.07, 0.17 ) * ( 1.0 - c ); float pk = max( color.r, max( color.g, color.b ) ); if ( pk > 0.9 ) { vec3 hue = pow( color / pk, vec3( 1.0 / 2.2 ) ); c = mix( c, mix( hue, vec3( 1.0 ), 0.25 ), smoothstep( 0.9, 2.4, pk ) * 0.7 ); } return pow( c, vec3( 2.2 ) ); }'); // яскраве (пересвічене) — насиченим кольором, а не білим: світіння без bloom
 type Quality = 'high' | 'mid' | 'low';
+const GROUND_CLOUD = { value: 0 }; // скільки хмар (0–1): по землі пливуть їхні тіні
 const GROUND_WET = { value: 0 }; // 1 — дощ: земля блищить, у калюжах кола від крапель
 
 export class GameView {
@@ -336,6 +337,8 @@ export class GameView {
       if (this.skyU) this.skyU.uTime.value = this.clock.elapsedTime;
       this.todT += rawDt; if (this.todT > 0.4) { this.todT = 0; if (this.state.todOn) this.applyTod(this.state.tod ?? 0.5); if (this.lampLights.length) this.updateLampLights(); this.updateSoundScape(); }
       tickWind(this.clock.elapsedTime); this.updateGrassPush();
+      for (const c of this.highlight.children) if (c.userData.pulse) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 4); c.scale.setScalar(1 + 0.12 * k); ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.14 + 0.24 * (1 - k); }
+      GROUND_CLOUD.value = (this.skyU?.cloud.value ?? 0) * (1 - this.nightAmt) * (this.getWeather() === 'rain' || this.getWeather() === 'fog' ? 0.3 : 1);
       this.dustLight.set(0xffffff).lerp(this.sun.color, 0.35).multiplyScalar(1 - 0.62 * this.nightAmt); this.fxN.light.copy(this.dustLight); // дим і пил: темніші вночі, теплі на заході
       if (this.state.huge) { if (this.skyMesh) this.skyMesh.position.set(this.controls.target.x, 0, this.controls.target.z); this.hugeT += rawDt; if (this.hugeT > 0.15) { this.hugeT = 0; this.updateHuge(); } }
       if (this.prints.length) { const now = this.clock.elapsedTime; this.prints = this.prints.filter(p => { const k = (now - p.t0) / 40; if (k >= 1) { this.scene.remove(p.m); (p.m.material as THREE.Material).dispose(); return false; } (p.m.material as THREE.MeshLambertMaterial).opacity = 0.38 * (1 - k); return true; }); }
@@ -1058,10 +1061,10 @@ export class GameView {
     const sandCol = { ruins: [0.5, 0.45, 0.38], forest: [0.42, 0.32, 0.18], lake: [0.72, 0.64, 0.42] }[biome];
     ground.customProgramCacheKey = () => 'ground-soft';
     ground.onBeforeCompile = sh => { // грунт и песок вместо зелени по маске вершин; у воды бегущая пена по уровню воды
-      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uWet = GROUND_WET; sh.uniforms.tGrass = { value: tGrass }; sh.uniforms.tDirt = { value: tDirt }; sh.uniforms.uSand = { value: new THREE.Vector3(...sandCol) };
+      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uWet = GROUND_WET; sh.uniforms.uCloud = GROUND_CLOUD; sh.uniforms.tGrass = { value: tGrass }; sh.uniforms.tDirt = { value: tDirt }; sh.uniforms.uSand = { value: new THREE.Vector3(...sandCol) };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float sand; varying float vSand; varying vec3 vW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = sand; vW = (modelMatrix * vec4(position, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSand; varying vec3 vW; uniform float uTime; uniform float uWet; uniform vec3 uSand; uniform sampler2D tGrass; uniform sampler2D tDirt;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSand; varying vec3 vW; uniform float uTime; uniform float uWet; uniform float uCloud; uniform vec3 uSand; uniform sampler2D tGrass; uniform sampler2D tDirt;')
         .replace('#include <color_fragment>', `#include <color_fragment>
 vec3 gdet = texture2D(tGrass, vW.xz * 0.4).rgb, ddet = texture2D(tDirt, vW.xz * 0.4).rgb;
 diffuseColor.rgb *= mix(vec3(1.0), gdet * 1.9, 0.85);
@@ -1074,6 +1077,7 @@ float brk = smoothstep(0.35, 0.75, texture2D(tDirt, vW.xz * 1.3 + vec2(uTime * 0
 float foam = (1.0 - smoothstep(0.0, 0.025, abs(dw - 0.01))) * smoothstep(-0.6, -0.3, vW.y) * brk;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 0.96), foam * 0.45);
 float pud = 0.0;
+if (uCloud > 0.0) { vec2 cu = vW.xz * 0.022 + vec2(uTime * 0.0055, uTime * 0.0028); float cs = smoothstep(0.45, 0.7, texture2D(tDirt, cu).r * 0.6 + texture2D(tDirt, cu * 2.3 + 0.37).r * 0.5); diffuseColor.rgb *= 1.0 - 0.22 * cs * uCloud; } // тіні хмар пливуть за вітром
 if (uWet > 0.0) { // дощ: усе темніше й глянцевіше, у западинах калюжі з колами від крапель
   pud = smoothstep(0.52, 0.62, texture2D(tDirt, vW.xz * 0.07).r * 1.15) * uWet;
   diffuseColor.rgb *= 1.0 - 0.18 * uWet - 0.3 * pud;
@@ -2223,7 +2227,12 @@ void main(){
     if (t) this.ring(t.x, t.y, 0xff3b3b);
     const u = s.units.find(v => v.id === s.selectedId && v.hp > 0);
     if (!u) return;
-    if (!u.dest) this.ring(u.x, u.y, 0xffd34d, 0.24, 0.285, u.fl ?? 0); // в движении кружок скрыт
+    if (!u.dest) { // в движении кружок скрыт
+      this.ring(u.x, u.y, 0xffd34d, 0.24, 0.285, u.fl ?? 0);
+      const halo = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.42, 32), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      halo.rotation.x = -Math.PI / 2; halo.position.set(u.x + 0.5, this.hy(u.x, u.y) + 0.068 + (u.fl ?? 0) * STOREY, u.y + 0.5); halo.userData.pulse = true; // м'яке пульсування навколо вибраного
+      this.highlight.add(halo);
+    }
     if (!s.busy && s.aiming !== 'grenade' && (this.viewSq || s.lookMode)) { // обзор выбранного бойца
       const vm = new THREE.MeshBasicMaterial({ color: s.lookMode ? 0x7ee0ff : 0xffffff, transparent: true, opacity: s.lookMode ? 0.2 : 0.045, depthWrite: false }), R = s.lookMode ? Math.min(u.range, 14) : 9;
       for (let y = Math.max(0, u.y - R); y <= Math.min(s.size - 1, u.y + R); y++) for (let x = Math.max(0, u.x - R); x <= Math.min(s.size - 1, u.x + R); x++) {
@@ -2348,14 +2357,21 @@ void main(){
     }
   }
   private fxSphere = new THREE.SphereGeometry(1, 10, 8);
+  /** Зірка спалаху пострілу: яскраве ядро й 6 променів різної довжини. */
+  private starTex = (() => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d')!;
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 14); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(1, 'rgba(255,200,90,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + (i % 2) * 0.2, L = i % 2 ? 20 : 31; g.save(); g.translate(32, 32); g.rotate(a); const lg = g.createLinearGradient(0, 0, L, 0); lg.addColorStop(0, 'rgba(255,240,200,0.95)'); lg.addColorStop(1, 'rgba(255,170,60,0)'); g.fillStyle = lg; g.beginPath(); g.moveTo(0, -3); g.lineTo(L, 0); g.lineTo(0, 3); g.fill(); g.restore(); }
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
   private muzzleFlash(pos: THREE.Vector3) {
     const light = this.flashLight(pos, 0xffc060, 6);
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfff0b0 }));
-    core.position.copy(pos);
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.starTex, color: 0xffe2a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, rotation: Math.random() * Math.PI }));
+    core.position.copy(pos); core.scale.setScalar(0.55);
     this.scene.add(core);
-    void this.tween(140, k => { core.scale.setScalar(1 + k * 0.6); light.intensity = 10 * (1 - k); }).then(() => {
-      light.intensity = 0; this.scene.remove(core); (core.material as THREE.Material).dispose();
-      core.geometry.dispose();
+    void this.tween(120, k => { core.scale.setScalar(0.55 + k * 0.35); core.material.opacity = 1 - k * k; light.intensity = 10 * (1 - k); }).then(() => {
+      light.intensity = 0; this.scene.remove(core); core.material.dispose();
     });
   }
 
@@ -2843,7 +2859,7 @@ void main(){
     });
     geos.forEach(g => g.dispose()); mats.forEach(q => q.dispose()); texs.forEach(x => x.dispose());
     this.scene.clear();
-    this.fxSphere.dispose(); if (this.beam) { this.beam.geometry.dispose(); (this.beam.material as THREE.Material).dispose(); }
+    this.fxSphere.dispose(); this.starTex.dispose(); this.blobGeo.dispose(); (this.blobMat.map as THREE.Texture | null)?.dispose(); this.blobMat.dispose(); if (this.beam) { this.beam.geometry.dispose(); (this.beam.material as THREE.Material).dispose(); }
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
