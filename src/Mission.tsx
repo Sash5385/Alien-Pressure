@@ -179,6 +179,10 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
         if (st.aiming) st.aiming = null; else if (u && (u.dest || u.queue?.length || u.atk)) { u.dest = undefined; u.queue = undefined; u.route = undefined; u.atk = undefined; } else st.radialOff = true;
         view.current?.syncUnits(); rerender();
       }
+      if (/^Digit[1-9]$/.test(e.code)) { // 1–9: вибрати бійця за номером
+        const n = st.units.filter(v => v.team === 'human' && v.hp > 0)[+e.code.slice(5) - 1];
+        if (n) { st.selectedId = n.id; st.radialOff = true; view.current?.panTo(n.x, n.y); view.current?.syncUnits(); rerender(); }
+      }
       if (e.code === 'Tab') { // Tab / Shift+Tab: наступний / попередній живий боєць
         e.preventDefault();
         const hs = st.units.filter(v => v.team === 'human' && v.hp > 0); if (!hs.length) return;

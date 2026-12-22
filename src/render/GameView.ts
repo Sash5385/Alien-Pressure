@@ -341,6 +341,8 @@ export class GameView {
       tickWind(this.clock.elapsedTime); this.updateGrassPush();
       for (const c of this.highlight.children) if (c.userData.pulse) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 4); c.scale.setScalar(1 + 0.12 * k); ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.14 + 0.24 * (1 - k); }
       { const tg = this.controls.target, R = Math.max(24, this.camera.position.distanceTo(tg) * 1.1) + 9; for (const g of this.grassChunks) g.visible = (g.userData.gc.x - tg.x) ** 2 + (g.userData.gc.y - tg.z) ** 2 < R * R; } // далека трава дрібна — не малюємо
+      if (this.state.biome === 'ruins') for (let i = 0; i < this.lampLights.length; i += 2) { const L = this.lampLights[i], b = L.userData.b ?? 0; if (b) L.intensity = b * (Math.random() < 0.025 ? 0.2 : 0.88 + 0.12 * Math.sin(this.clock.elapsedTime * 17 + i * 3)); } // лампи в руїнах мерехтять
+      if (this.flashA > 0.005) { this.flashA *= Math.exp(-rawDt * 7); this.flashEl.style.opacity = String(this.flashA); } else if (this.flashA) { this.flashA = 0; this.flashEl.style.opacity = '0'; }
       RIM.value = 0.22 + 0.6 * this.nightAmt; if (!this.state.huge) this.updateMist();
       GROUND_CLOUD.value = (this.skyU?.cloud.value ?? 0) * (1 - this.nightAmt) * (this.getWeather() === 'rain' || this.getWeather() === 'fog' ? 0.3 : 1);
       this.dustLight.set(0xffffff).lerp(this.sun.color, 0.35).multiplyScalar(1 - 0.62 * this.nightAmt); this.fxN.light.copy(this.dustLight); // дим і пил: темніші вночі, теплі на заході
@@ -1812,6 +1814,7 @@ void main(){
   private mistAmt = 0; private mist: THREE.Mesh[] = [];
   private grassChunks: THREE.InstancedMesh[] = [];
   private shake = 0; private shakeV = new THREE.Vector3();
+  private flashA = 0; private flashEl = Object.assign(document.createElement('div'), { style: 'position:absolute;inset:0;background:#fff3d6;opacity:0;pointer-events:none' });
   private frus = new THREE.Frustum(); private frusM = new THREE.Matrix4(); private frusS = new THREE.Sphere(new THREE.Vector3(), 1.3);
   /** Ранковий туман: два низькі шари з рухомим шумом, густіші в низинах (за висотою рельєфу). */
   private updateMist() {
@@ -1933,7 +1936,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     const all: number[][] = []; for (const l of this.lampPos.values()) for (const p of l) all.push(p);
     const t = this.controls.target, n = this.lampLights.length;
     all.sort((a, b) => ((a[0] - t.x) ** 2 + (a[2] - t.z) ** 2) - ((b[0] - t.x) ** 2 + (b[2] - t.z) ** 2));
-    for (let i = 0; i < n; i++) { const p = all[i], L = this.lampLights[i]; if (p) { L.position.set(p[0] + 0.36, p[1] + 1.78, p[2]); L.intensity = 20 * this.nightAmt; } else L.intensity = 0; }
+    for (let i = 0; i < n; i++) { const p = all[i], L = this.lampLights[i]; if (p) { L.position.set(p[0] + 0.36, p[1] + 1.78, p[2]); L.intensity = L.userData.b = 20 * this.nightAmt; } else L.intensity = L.userData.b = 0; }
   }
 
   private applyWeather() {
@@ -2591,7 +2594,11 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     { const pw = Math.min(2, 0.7 + (res.r ?? 1.5) * 0.4); windBlast(to.x, to.z, pw); this.leaves?.burst(to.x, to.z, this.treeSpots.filter(t => this.coverMeshes.has(t.k)), pw); }
     if (s.terrain[res.y]?.[res.x] === 'water') this.ripples(to.x, to.z, (res.r ?? BLAST) + 1); // взрыв в воде: брызги и круги
     const light = this.flashLight(new THREE.Vector3(to.x, to.y + 0.9, to.z), 0xffc070, 16); light.intensity = 70;
-    { const d = Math.hypot(to.x - this.controls.target.x, to.z - this.controls.target.z); this.shake = Math.max(this.shake, Math.min(1, ((res.r ?? BLAST) / BLAST) * (1 - d / 26))); }
+    { const d = Math.hypot(to.x - this.controls.target.x, to.z - this.controls.target.z), k = Math.min(1, ((res.r ?? BLAST) / BLAST) * (1 - d / 26)); this.shake = Math.max(this.shake, k);
+      if (k > 0.55) { this.flashA = Math.max(this.flashA, 0.32 * k); if (!this.flashEl.parentElement) this.host.appendChild(this.flashEl); } // спалах на екрані, коли вибух поруч з камерою
+      let near = false;
+      for (const v of s.units) { if (v.hp <= 0) continue; const dd = Math.hypot(v.x + 0.5 - to.x, v.y + 0.5 - to.z); if (dd < (res.r ?? BLAST) + 3) { this.recoil.set(v.id, 1.4); if (v.team === 'human' && dd < (res.r ?? BLAST) + 1.5) near = true; } } // здригаються від вибуху поруч
+      if (near) sfx('ring'); }
     if (!this.fxA.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
     explosionFx(this.fxA, this.fxN, to.x, to.y, to.z, Math.max(0.8, (res.r ?? BLAST) / BLAST), this.quality === 'low');
     { const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), new THREE.MeshBasicMaterial({ color: 0xfff1d0, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
@@ -2925,6 +2932,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   private disposed = false;
   /** Повне звільнення: інакше кожна місія лишала в пам'яті сцену й WebGL-контекст (~3,7 МБ, після ~16 місій браузер скидає контексти). */
   dispose() {
+    this.flashEl.remove();
     this.disposed = true;
     setAmbient(null);
     cancelAnimationFrame(this.raf);

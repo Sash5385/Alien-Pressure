@@ -3,7 +3,7 @@ import { sndProfile } from './game/catalog';
 export type Sfx =
   | 'alert' | 'throw' | 'pin' | 'grenade' | 'shot' | 'alienShot' | 'hit' | 'miss' | 'psi' | 'death' | 'panic'
   | 'reload' | 'click' | 'select' | 'step' | 'dig' | 'heal' | 'bandage' | 'stance' | 'stanceProne' | 'roll' | 'emerge' | 'mine' | 'charge'
-  | 'kick' | 'radio' | 'launcher' | 'mortar' | 'overwatch' | 'fire' | 'collapse' | 'splash' | 'crumble' | 'wound' | 'turnPlayer' | 'turnEnemy' | 'win' | 'lose';
+  | 'kick' | 'radio' | 'launcher' | 'mortar' | 'overwatch' | 'fire' | 'collapse' | 'splash' | 'crumble' | 'wound' | 'turnPlayer' | 'turnEnemy' | 'win' | 'lose' | 'ring';
 
 export interface SfxOpts { vol?: number; pitch?: number; variant?: string }
 
@@ -173,6 +173,7 @@ export function sfx(kind: Sfx, o: SfxOpts = {}) {
     case 'panic': tone(c, t, 0.14, 440, 440, 0.1, 'square'); tone(c, t + 0.16, 0.14, 330, 330, 0.1, 'square'); break;
     case 'alert': tone(c, t, 0.12, 700, 700, 0.12, 'square'); tone(c, t + 0.14, 0.18, 1000, 1000, 0.12, 'square'); break;
     case 'click': noise(c, t, 0.03, 0.15, 'highpass', 2500); break;
+    case 'ring': tone(c, t + 0.15, 2.4, 3900, 3750, 0.03); break; // дзвін у вухах після близького вибуху
     case 'select': tone(c, t, 0.05, 900, 1100, 0.07); break;
     // перезарядка: магазин вынут — затвор — магазин вставлен
     case 'reload': noise(c, t, 0.04, 0.3, 'highpass', 2000); tone(c, t, 0.05, 1800, 1400, 0.1, 'square'); noise(c, t + 0.2, 0.14, 0.2, 'bandpass', 1500); tone(c, t + 0.2, 0.1, 400, 300, 0.1, 'sawtooth'); noise(c, t + 0.42, 0.05, 0.35, 'highpass', 1500); tone(c, t + 0.42, 0.06, 1500, 1100, 0.12, 'square'); break;
