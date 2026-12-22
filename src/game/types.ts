@@ -16,7 +16,7 @@ export type Biome = 'ruins' | 'forest' | 'lake';
 export type Terrain = 'ground' | 'water';
 export type Objective = 'clear' | 'extract' | 'hold' | 'assassinate' | 'sabotage' | 'defend' | 'rescue' | 'storm' | 'holdbld' | 'hostage' | 'bomb' | 'counter' | 'escort' | 'ambush' | 'raid';
 export type PerkId = 'aim' | 'hp' | 'nerve';
-export type Difficulty = 'easy' | 'normal' | 'hard';
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'nightmare';
 export interface Tech { armor: boolean; optics: boolean; kits: boolean; grenades: boolean }
 
 /** Боец кампании: хранится между миссиями. */

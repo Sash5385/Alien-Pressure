@@ -1,3 +1,5 @@
+import { weatherOf, type Weather } from '../game/weather';
+export { weatherOf, type Weather };
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -43,10 +45,8 @@ const ROLLING = new Set<number>(); // бойцы в перекате: движу
 const speedOf = (u?: Unit) => (u && ROLLING.has(u.id) ? 7.5 : u?.team === 'alien' ? ALIEN_SPEED : u?.stance === 'prone' ? CRAWL : u?.stance === 'kneel' ? 1.9 : SPEED * (1 - 0.3 * (u ? encumbrance(u) : 0)));
 
 interface Float { sprite: THREE.Sprite; t: number }
-export type Weather = 'clear' | 'rain' | 'fog' | 'dusk' | 'dawn' | 'night';
 export const WEATHER_NAME: Record<Weather, string> = { clear: 'ясно', rain: '☔ дощ', fog: '🌫 туман', dusk: '🌆 сутінки', dawn: '🌅 світанок', night: '🌙 ніч' };
 /** Погода миссии: чисто визуальная, зависит от номера миссии и локации. */
-export const weatherOf = (missionNo: number, biome: string): Weather => (['clear', 'clear', 'rain', 'fog', 'dawn', 'dusk', 'night', 'clear'] as const)[(missionNo * 7 + (biome === 'forest' ? 3 : biome === 'lake' ? 6 : 0)) % 8];
 
 const SKY: Record<string, { top: number; mid: number; hor: number; sun: number; cc: number; cloud: number; stars: number; dir: [number, number, number] }> = {
   clear: { top: 0x2f6fc4, mid: 0x6fa8e0, hor: 0xbcd8ee, sun: 0xfff0c0, cc: 0xffffff, cloud: 0.55, stars: 0, dir: [0.5, 0.55, 0.3] },

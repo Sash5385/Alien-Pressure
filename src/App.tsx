@@ -59,7 +59,7 @@ export function App() {
   const diffs = Object.keys(DIFF) as Difficulty[];
   return (
     <Title
-      labels={['Легка', 'Звичайна', 'Важка']}
+      labels={diffs.map(d => DIFF[d].label)}
       onNew={i => start(diffs[i])}
       onSandbox={() => start('normal', true)}
       hasSb={!!savedSb}

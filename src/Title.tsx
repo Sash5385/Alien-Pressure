@@ -151,12 +151,14 @@ const css = `
 .tt .btn small{display:block;font-size:.55em;font-weight:700;letter-spacing:.06em;opacity:.8;text-transform:none;margin-top:2px}
 .tt .go{background:linear-gradient(180deg,#ffe14d,#ffae1f)}
 .tt .sb{background:linear-gradient(180deg,#9fe9ff,#35b9ff)}
-.tt .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.tt .row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:420px){.tt .row{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tt .row .btn{padding:10px 4px;font-size:clamp(12px,3.4vw,20px)}
 .tt .menu{box-sizing:border-box}
 .tt .d1{background:linear-gradient(180deg,#9df0a8,#43c25a)}
 .tt .d2{background:linear-gradient(180deg,#ffd9a0,#ffa23d)}
 .tt .d3{background:linear-gradient(180deg,#ff9fb0,#ff4a6a)}
+.tt .d4{background:linear-gradient(180deg,#b48cff,#5a2a9a);color:#fff}
 .tt .lab{justify-self:center;background:#fff;border:4px solid ${INK};border-radius:12px;padding:3px 12px;font-weight:900;font-size:13px;letter-spacing:.08em;text-transform:uppercase;transform:rotate(1.5deg);box-shadow:3px 3px 0 ${INK}}
 .tt .ver{position:relative;z-index:2;font-size:11px;font-weight:700;background:#ffffffcc;border:3px solid ${INK};border-radius:8px;padding:2px 8px}
 @media (prefers-reduced-motion:no-preference){.tt .logo{animation:ttbob 4.5s ease-in-out infinite}@keyframes ttbob{0%,100%{transform:translateY(0) rotate(-.6deg)}50%{transform:translateY(-6px) rotate(.6deg)}}}

@@ -1,3 +1,4 @@
+import { weatherNow } from './weather';
 import { bldgAt, coverAt, flOf } from './floors';
 import { nightAmount } from './tod';
 import { openDoorAt } from './doors';
@@ -118,6 +119,7 @@ function calcHit(s: GameState, a: Unit, t: Unit, reaction: boolean, bonus: numbe
   add('Вміння', bonus);
   add('Під придушенням', a.suppressed ? -25 : 0);
   add('Висота', heightBonus(s, a, t));
+  { const w = weatherNow(s); add('Дощ', w === 'rain' ? -5 : 0); add('Туман', w === 'fog' && dist > 5 ? -8 : 0); }
   add('Втома', a.team === 'human' && (a.sta ?? 100) < 30 ? -Math.round((30 - (a.sta ?? 100)) / 2) : 0);
   add('Перевантаження', -Math.round(encumbrance(a) * 8));
   add('Наколінники', a.stance === 'kneel' || a.stance === 'prone' ? a.kneelAim ?? 0 : 0);
@@ -510,10 +512,10 @@ export function psiAttack(s: GameState, a: Unit, t: Unit): ShotResult {
 export const SIGHT = 12;
 /** Дальность зрения бойца: уночі 7 клеток, с ночным прицелом — 12. */
 /** Ночь сейчас: явная погода или тёмное время суток при смене дня и ночи. */
-export const isNight = (s: GameState) => s.todOn ? nightAmount(s.tod ?? 0.5) > 0.6 : s.weather === 'night';
+export const isNight = (s: GameState) => s.todOn ? nightAmount(s.tod ?? 0.5) > 0.6 : weatherNow(s) === 'night'; // та сама ніч, що на екрані (раніше — лише примусова)
 /** Радиус слышимости выстрела: у оружия свой, глушитель режет почти всё. */
 export const noiseOf = (a: Unit) => a.supp ? 5 : (a.team === 'human' ? WEAPONS[a.weapon]?.noise ?? 22 : 22);
-export const sightOf = (s: GameState, u: Unit) => (isNight(s) && !u.nvg ? 7 : SIGHT) + (u.sightBonus ?? 0);
+export const sightOf = (s: GameState, u: Unit) => (isNight(s) && !u.nvg ? 7 : weatherNow(s) === 'fog' ? 9 : SIGHT) + (u.sightBonus ?? 0); // туман — бачать на 9 клітин
 
 /** Пересчёт зоны видимости бойцов (радиус + линия видимости) и карты исследованного. */
 const visMarks = new WeakMap<GameState, number[]>();
