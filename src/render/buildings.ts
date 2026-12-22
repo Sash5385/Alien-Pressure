@@ -196,7 +196,7 @@ export function buildBuilding(spec: BuildingSpec): BuildingObj {
         const cx = cc, cy = (oy0 + oy1) / 2;
         B(P.frame, cx - fr / 2, oy0, cx + fr / 2, oy1); B(P.frame, ox0, cy - fr / 2, ox1, cy + fr / 2);
         const q = (p: number, y: number) => axis === 'x' ? [p, y, mid] : [mid, y, p];
-        const litNow = hh(spec.seed ?? 7, idx + f * 7, side.charCodeAt(0) + 3) > 0.62; // часть окон светится ночью
+        const litNow = hh(spec.seed ?? 7, idx + f * 7, side.charCodeAt(0) + 3) > 0.55; // часть окон светится ночью
         (litNow ? P.lit : P.glass).quad(q(ox0, oy0), q(ox1, oy0), q(ox1, oy1), q(ox0, oy1), axis === 'x' ? [0, 0, 1] : [1, 0, 0]);
       }
     }

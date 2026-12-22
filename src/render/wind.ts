@@ -5,6 +5,8 @@ export const WIND = {
   uTime: { value: 0 },
   uBlast: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, -99, 0)) },
   i: 0,
+  /** Хто приминає траву: x, z, сила (бійці поруч із камерою й свіжий слід за ними). */
+  uPush: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 };
 export const tickWind = (t: number) => { WIND.uTime.value = t; };
 export function windBlast(x: number, z: number, power: number) {
@@ -13,14 +15,14 @@ export function windBlast(x: number, z: number, power: number) {
 
 /** Качание материала. rel — висота початку координат меша над землею (матеріал спільний для багатьох рослин, рахуємо від основи кожної). ground — высота земли у основания (для деревьев и кустов: качается верх, считая по миру);
  * без неё высота берётся по локальной y вершины от -0.15 до 0.15 (трава). */
-export function sway(mat: THREE.Material, o: { amp: number; h: number; ground?: number; base?: number; oh?: number; rel?: number }) {
+export function sway(mat: THREE.Material, o: { amp: number; h: number; ground?: number; base?: number; oh?: number; rel?: number; push?: boolean }) {
   const relMode = o.rel !== undefined, worldMode = o.ground !== undefined || relMode;
-  mat.customProgramCacheKey = () => (relMode ? 'swayR' : worldMode ? 'swayW' : 'swayO');
+  mat.customProgramCacheKey = () => (relMode ? 'swayR' : worldMode ? 'swayW' : 'swayO') + (o.push ? 'P' : '');
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = WIND.uTime; sh.uniforms.uBlast = WIND.uBlast;
+    sh.uniforms.uTime = WIND.uTime; sh.uniforms.uBlast = WIND.uBlast; if (o.push) sh.uniforms.uPush = WIND.uPush;
     sh.uniforms.uAmp = { value: o.amp }; sh.uniforms.uH = { value: worldMode ? o.h : (o.oh ?? 0.3) }; sh.uniforms.uGround = { value: relMode ? o.rel! : worldMode ? o.ground ?? 0 : (o.base ?? 0.15) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec4 uBlast[4]; uniform float uAmp, uH, uGround;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec4 uBlast[4]; uniform float uAmp, uH, uGround;' + (o.push ? ' uniform vec4 uPush[12];' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
   mat4 sm = modelMatrix;
@@ -42,6 +44,7 @@ export function sway(mat: THREE.Material, o: { amp: number; h: number; ground?: 
       d2 += dv / d * b.w * exp(-d * 0.12) * (front * 1.6 + shake * 0.5) * uAmp * 5.0;
     }
   }
+  ${o.push ? `for (int i = 0; i < 12; i++) { vec4 p = uPush[i]; if (p.z > 0.0) { vec2 dv = bw.xz - p.xy; float d = length(dv) + 0.001; d2 += dv / d * p.z * (1.0 - smoothstep(0.15, 0.85, d)) * 0.28; } } // прим'ята трава: стебла відхиляються від ніг` : ''}
   mat3 m3 = mat3(sm); float sc = max(length(m3[0]), 0.0001);
   transformed += (transpose(m3) * vec3(d2.x, 0.0, d2.y)) / (sc * sc) * hh;
 }`);
