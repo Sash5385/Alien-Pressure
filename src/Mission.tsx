@@ -127,6 +127,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
   if (import.meta.env.DEV) Object.assign(window, { __s: s, __view: view.current });
   const [more, setMore] = useState(false);
   const [showLog, setShowLog] = useState(false);
+  const [logF, setLogF] = useState<'all' | 'mine' | 'fight'>('all'); // фільтр журналу бою
   const botRef = useRef<HTMLDivElement>(null), [botH, setBotH] = useState(0); // висота нижнього блоку (кутові меню стають над ним)
   useEffect(() => { const h = botRef.current?.offsetHeight ?? 0; if (Math.abs(h - botH) > 2) setBotH(h); });
   const [infoMin, setInfoMinS] = useState(() => { try { return localStorage.getItem('ap_infomin') === '1'; } catch { return false; } }); // телефон: інфопанель згорнута в один рядок
@@ -803,7 +804,8 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
       <div style={{ position: 'absolute', right: 8, bottom: cornerBottom, display: 'flex', flexDirection: nBar ? 'row' : 'column', gap: 8, alignItems: 'flex-end', zIndex: 6 }}>
         {showLog && (
           <div data-nodrag="1" style={{ ...nbBase, boxSizing: 'border-box', borderRadius: 16, boxShadow: OUT, padding: 10, width: narrow ? `calc(${vw(100)} - ${nBar ? 70 : 16}px)` : 340, maxHeight: `min(260px, calc(100vh / ${z} - ${cornerBottom + 70}px))`, overflowY: 'auto', fontSize: 12, lineHeight: 1.45, pointerEvents: 'auto' }}>
-            {[...s.log].reverse().slice(0, 60).map((l, i) => <div key={i} style={{ opacity: l.startsWith('—') ? 0.55 : 1, borderTop: l.startsWith('—') ? '1px solid #2a3348' : undefined, paddingTop: l.startsWith('—') ? 4 : 0 }}>{l}</div>)}
+            <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>{([['all', 'Усе'], ['mine', 'Мої'], ['fight', 'Влучання']] as const).map(([k, n]) => <button key={k} style={{ ...nb(logF === k, false), minWidth: 0, minHeight: 28, padding: '2px 8px', fontSize: 11, flex: 1 }} onClick={() => setLogF(k)}>{n}</button>)}</div>
+            {[...s.log].reverse().filter(l => logF === 'all' || l.startsWith('—') ? true : logF === 'mine' ? s.units.some(u => u.team === 'human' && l.includes(u.name)) : /→|влуч|поран|загин|вбит|помер|−\d|промах/i.test(l)).slice(0, 60).map((l, i) => <div key={i} style={{ opacity: l.startsWith('—') ? 0.55 : 1, borderTop: l.startsWith('—') ? '1px solid #2a3348' : undefined, paddingTop: l.startsWith('—') ? 4 : 0 }}>{l}</div>)}
           </div>
         )}
         {more && (
@@ -891,6 +893,8 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
           <div style={{ textAlign: 'center', ...glass, zoom: z, borderRadius: 22, padding: '24px 32px', maxWidth: 'calc(100vw - 32px)' }}>
             <h1 style={{ margin: 0 }}>{s.status === 'won' ? (s.objective === 'clear' && !s.scn ? 'Зачистку завершено' : 'Місію виконано') : 'Місію провалено'}</h1>
             <p>Ходів: {s.turnNo} · вижило: {living(s, 'human').length}/{s.units.filter(u => u.team === 'human').length}</p>
+            <table style={{ margin: '0 auto 12px', fontSize: 12, borderCollapse: 'collapse', textAlign: 'right' }}><thead><tr style={{ opacity: 0.7 }}><th style={{ textAlign: 'left', paddingRight: 8 }}>Боєць</th><th style={{ padding: '0 6px' }}>Влуч.</th><th style={{ padding: '0 6px' }}>Шкода</th><th style={{ padding: '0 6px' }}>Вбив</th></tr></thead>
+              <tbody>{s.units.filter(u => u.team === 'human').map(u => { const [sh, ht, dm] = u.st ?? [0, 0, 0]; return <tr key={u.id} style={{ opacity: u.hp > 0 ? 1 : 0.55 }}><td style={{ textAlign: 'left', paddingRight: 8 }}>{u.hp > 0 ? '' : '✝ '}{u.name}</td><td style={{ padding: '0 6px' }}>{sh ? `${Math.round(ht / sh * 100)}% (${ht}/${sh})` : '—'}</td><td style={{ padding: '0 6px' }}>{dm}</td><td style={{ padding: '0 6px' }}>{u.kills}</td></tr>; })}</tbody></table>
             {s.status === 'lost' && <button style={{ ...cta(), marginRight: 8 }} onClick={() => onExit(s, true)}>Повторити місію</button>}
             <button style={s.status === 'won' ? cta() : btn()} onClick={leave}>{s.status === 'won' ? 'До табору' : 'До табору (без нагороди)'}</button>
           </div>

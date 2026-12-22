@@ -89,6 +89,7 @@ export interface Unit {
   perks: PerkId[];
   bio: string;
   kills: number;
+  st?: [number, number, number]; // за бій: пострілів, влучань, шкоди
   grp?: number; // тактическая группа пришельцев
   retreatUntil?: number; // до какого хода держит оборону после отхода
   ugl?: number; // выстрелов подствольника

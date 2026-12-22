@@ -42,7 +42,7 @@ export const living = (s: GameState, team?: Unit['team']) =>
 
 export function log(s: GameState, msg: string) {
   s.log.push(msg);
-  if (s.log.length > 30) s.log.shift();
+  if (s.log.length > 120) s.log.shift(); // довша історія для журналу з фільтром
 }
 
 /** Линия видимости (Bresenham): полное укрытие блокирует, половинное — нет. */
@@ -188,6 +188,7 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
   if (autoReact.on && t.team === 'human' && t.hp > 0 && t.stance === 'stand' && !t.dest && !t.queue?.length && !t.route) { t.stance = 'prone'; t.autoProne = true; log(s, `${t.name} лягає під вогнем.`); } // під вогнем нерухомий боєць одразу лягає (природна реакція)
   const flank = isFlanked(s, a, t);
   const hp0 = t.hp;
+  if (a.team === 'human') { a.st = a.st ?? [0, 0, 0]; a.st[0]++; if (hit) { a.st[1]++; a.st[2] += Math.min(dmg, t.hp); } } // статистика бою: постріли, влучання, шкода
   t.hp = Math.max(0, t.hp - dmg);
   let downed = false, headSave = false;
   if (hit && t.team === 'human' && t.hp <= 0 && !t.revived && rand(s) < 0.6) { // не гибнет сразу: падает, его можно поднять за 3 хода
