@@ -9,7 +9,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { STEP, type GameState, type Unit } from '../game/types';
-import { launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
+import { hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
 import { sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
 import { Particles, explosionFx, fireEmit } from './fx';
 import { applyTwoHands, EYE_MATS, gunForWeapon, spawnCover, spawnModel, type Spawned } from './models';
@@ -348,6 +348,7 @@ export class GameView {
       if (this.state.biome === 'ruins') for (let i = 0; i < this.lampLights.length; i += 2) { const L = this.lampLights[i], b = L.userData.b ?? 0; if (b) L.intensity = b * (Math.random() < 0.025 ? 0.2 : 0.88 + 0.12 * Math.sin(this.clock.elapsedTime * 17 + i * 3)); } // лампи в руїнах мерехтять
       if (this.flashA > 0.005) { this.flashA *= Math.exp(-rawDt * 7); this.flashEl.style.opacity = String(this.flashA); } else if (this.flashA) { this.flashA = 0; this.flashEl.style.opacity = '0'; }
       this.updateFlies();
+      if (this.hoverSq.visible) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 5); this.hoverSq.scale.setScalar(1 + k * 0.12); (this.hoverSq.material as THREE.MeshBasicMaterial).opacity = 0.45 + k * 0.4; }
       WIND.uGust.value += ((this.weatherOn && this.getWeather() === 'rain' ? 1.7 : 1) - WIND.uGust.value) * Math.min(1, rawDt * 0.5);
       if (this.frameNo % 30 === 0) { const k = 2 + 3 * this.nightAmt; for (const em of EYE_MATS) em.emissiveIntensity = k; } // очі прибульців яскравіші вночі
       if (this.state.status === 'won' && !this.cheered) { this.cheered = true; let i = 0; for (const v of this.state.units) if (v.team === 'human' && v.hp > 0 && !v.down) this.play(v.id, i++ % 2 ? 'Yes' : 'Wave'); } // перемога: загін радіє
@@ -416,7 +417,8 @@ export class GameView {
           const tt0 = this.clock.elapsedTime, idle = mv < 0.05;
           const br = idle ? Math.sin(tt0 * 1.9 + id * 1.7) : 0; // дыхание и перенос веса в покое
           sp.inner.scale.setScalar(sp.baseScale * (1 + br * 0.006));
-          sp.inner.rotation.z += ((idle ? Math.sin(tt0 * 0.9 + id) * 0.02 : 0) - sp.inner.rotation.z) * (1 - Math.exp(-4 * dt));
+          const limp = u.stance === 'stand' && hurtN(u, 'leg') > 0 ? (idle ? 0.07 : 0.05 + 0.06 * Math.sin(tt0 * 9 + id)) : 0; // поранена нога: накульгує й хилиться набік
+          sp.inner.rotation.z += ((idle ? Math.sin(tt0 * 0.9 + id) * 0.02 : 0) + limp - sp.inner.rotation.z) * (1 - Math.exp(-(limp ? 8 : 4) * dt));
           sp.inner.position.z = -0.5 * k;
           sp.inner.position.y = 0.16 * k;
           const rc = this.recoil.get(id) ?? 0; // отдача при выстреле
@@ -1832,6 +1834,7 @@ void main(){
   private followV = new THREE.Vector3(); private dragging = false;
   private shake = 0; private shakeV = new THREE.Vector3();
   private cheered = false; private waved = new Set<number>();
+  private hoverSq = (() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.46, 4, 1, Math.PI / 4), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.7, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 2; return m; })();
   private embers: { x: number; y: number; z: number; t0: number; life: number }[] = [];
   private flashA = 0; private flashEl = Object.assign(document.createElement('div'), { style: 'position:absolute;inset:0;background:#fff3d6;opacity:0;pointer-events:none' });
   private frus = new THREE.Frustum(); private frusM = new THREE.Matrix4(); private frusS = new THREE.Sphere(new THREE.Vector3(), 1.3);
@@ -2831,6 +2834,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   /** Наведение: радиус гранаты; иначе путь до клетки и шанс попадания по пришельцу. */
   private onHover(e: PointerEvent) {
     const s = this.state;
+    this.hoverSq.visible = false;
     const u = s.units.find(v => v.id === s.selectedId && v.hp > 0);
     this.clearPath();
     if (e.pointerType === 'touch' || !u || (s.busy && !s.rt) || s.turn !== 'human' || s.status !== 'playing' || s.turning) { this.blast.visible = false; this.setHover(null); return; }
@@ -2863,6 +2867,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
         const pts = [new THREE.Vector3(u.x + 0.5, this.uy(u) + 0.12, u.y + 0.5), ...path.map(([x, y]) => new THREE.Vector3(x + 0.5, this.hy(x, y) + 0.12, y + 0.5))];
         this.pathLine = this.bootPath(pts, 0xffd34d, 0.9);
         this.scene.add(this.pathLine);
+        this.hoverSq.position.set(t.x + 0.5, this.hy(t.x, t.y) + 0.04, t.y + 0.5); this.hoverSq.visible = true; if (!this.hoverSq.parent) this.scene.add(this.hoverSq); // клітинка призначення м'яко пульсує
         const cov = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (s.cover[t.y + dy]?.[t.x + dx] ?? 'none') !== 'none');
         this.setHover({ sx, sy, text: s.rt ? `${path.length} кл. · ~${(path.length * CD_PER_AP / Math.max(1, moveRange(u))).toFixed(1)} с${cov ? ' · є укриття' : ''}` : `${path.length} кл. · −1 AP${cov ? ' · є укриття' : ''}` });
         return;
@@ -2998,7 +3003,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   private disposed = false;
   /** Повне звільнення: інакше кожна місія лишала в пам'яті сцену й WebGL-контекст (~3,7 МБ, після ~16 місій браузер скидає контексти). */
   dispose() {
-    this.flashEl.remove(); EYE_MATS.clear();
+    this.flashEl.remove(); EYE_MATS.clear(); this.hoverSq.geometry.dispose(); (this.hoverSq.material as THREE.Material).dispose();
     this.dropGeo.dispose(); this.birdGeo?.dispose(); this.birdMat?.dispose();
     if (this.flies) { this.flies.geometry.dispose(); (this.flies.material as THREE.Material).dispose(); }
     this.disposed = true;
