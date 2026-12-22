@@ -345,6 +345,9 @@ export class GameView {
       if (this.state.biome === 'ruins') for (let i = 0; i < this.lampLights.length; i += 2) { const L = this.lampLights[i], b = L.userData.b ?? 0; if (b) L.intensity = b * (Math.random() < 0.025 ? 0.2 : 0.88 + 0.12 * Math.sin(this.clock.elapsedTime * 17 + i * 3)); } // лампи в руїнах мерехтять
       if (this.flashA > 0.005) { this.flashA *= Math.exp(-rawDt * 7); this.flashEl.style.opacity = String(this.flashA); } else if (this.flashA) { this.flashA = 0; this.flashEl.style.opacity = '0'; }
       this.updateFlies();
+      if (this.state.status === 'won' && !this.cheered) { this.cheered = true; let i = 0; for (const v of this.state.units) if (v.team === 'human' && v.hp > 0 && !v.down) this.play(v.id, i++ % 2 ? 'Yes' : 'Wave'); } // перемога: загін радіє
+      if (this.frameNo % 30 === 0) for (const v of this.state.units) if (v.team === 'alien' && v.hp > 0 && !v.alert && this.anim.get(v.id) === 'Idle' && Math.random() < 0.06 && this.unitMeshes.get(v.id)?.visible) this.play(v.id, 'No', true); // прибулець у спокої крутить головою — принюхується
+      for (const v of this.state.units) { if (v.team !== 'alien' || v.kind !== 'commander' || v.hp <= 0) continue; if (v.alert && !this.waved.has(v.id) && isVisible(this.state, v)) { this.waved.add(v.id); this.play(v.id, 'Wave', true); } } // командир прибульців махає — підганяє своїх
       RIM.value = 0.22 + 0.6 * this.nightAmt; if (!this.state.huge) this.updateMist();
       GROUND_CLOUD.value = (this.skyU?.cloud.value ?? 0) * (1 - this.nightAmt) * (this.getWeather() === 'rain' || this.getWeather() === 'fog' ? 0.3 : 1);
       this.dustLight.set(0xffffff).lerp(this.sun.color, 0.35).multiplyScalar(1 - 0.62 * this.nightAmt); this.fxN.light.copy(this.dustLight); // дим і пил: темніші вночі, теплі на заході
@@ -373,11 +376,12 @@ export class GameView {
             m.position.z += (dz / dist) * step;
           }
           m.position.y += (g.y - m.position.y) * (1 - Math.exp(-14 * dt)); // плавный подъём/спуск по рельефу
-          const runA = this.rigs.get(id)?.actions.get(this.anim.get(id) === 'Run_Gun' ? 'Run_Gun' : 'Run');
-          if (runA) runA.timeScale = (0.6 + nv * 0.18) / slowMul(u!);
-          const rn = this.rigs.get(id)?.actions.has('Run_Gun') && this.rigs.get(id)?.armed ? 'Run_Gun' : 'Run';
-          if (dist > 0.12 && this.rigs.has(id)) this.play(id, rn);
-          else if (this.anim.get(id) === 'Run' || this.anim.get(id) === 'Run_Gun') this.play(id, 'Idle');
+          const rg = this.rigs.get(id), slow = !!rg?.actions.has('Walk') && u?.stance !== 'prone' && speedOf(u) < 2.5 && dist <= 1.6; // повільно — крок, а не сповільнений біг
+          const cur = this.anim.get(id), runA = rg?.actions.get(cur === 'Run_Gun' || cur === 'Walk' ? cur : 'Run');
+          if (runA) runA.timeScale = cur === 'Walk' ? Math.max(0.5, nv / 1.5) / slowMul(u!) : (0.6 + nv * 0.18) / slowMul(u!);
+          const rn = slow ? 'Walk' : rg?.actions.has('Run_Gun') && rg?.armed ? 'Run_Gun' : 'Run';
+          if (dist > 0.12 && rg) this.play(id, rn);
+          else if (cur === 'Run' || cur === 'Run_Gun' || cur === 'Walk') this.play(id, 'Idle');
         }
         { // вылезание из ямы: поднимается снизу
           const et = this.emerges.get(id);
@@ -1822,6 +1826,7 @@ void main(){
   private grassChunks: THREE.InstancedMesh[] = [];
   private followV = new THREE.Vector3(); private dragging = false;
   private shake = 0; private shakeV = new THREE.Vector3();
+  private cheered = false; private waved = new Set<number>();
   private embers: { x: number; y: number; z: number; t0: number; life: number }[] = [];
   private flashA = 0; private flashEl = Object.assign(document.createElement('div'), { style: 'position:absolute;inset:0;background:#fff3d6;opacity:0;pointer-events:none' });
   private frus = new THREE.Frustum(); private frusM = new THREE.Matrix4(); private frusS = new THREE.Sphere(new THREE.Vector3(), 1.3);
