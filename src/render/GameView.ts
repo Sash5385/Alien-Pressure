@@ -330,6 +330,7 @@ export class GameView {
     { const ro = new ResizeObserver(() => this.resize()); ro.observe(host); this.offs.push(() => ro.disconnect()); }
     this.resize();
     this.flashLight(new THREE.Vector3(), 0xffffff, 1); // лампи спалахів одразу в сцені — перший постріл без перекомпіляції
+    void this.renderer.compileAsync(this.scene, this.camera).catch(() => { /* */ }); // шейдери компілюються у фоні (KHR_parallel_shader_compile) — без ривка на першому кадрі
     const loop = () => {
       this.raf = requestAnimationFrame(loop);
       const rawDt = this.clock.getDelta();
@@ -2104,13 +2105,13 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
 
   /** Брызги крови в сторону от стрелка. */
   private spray(pos: THREE.Vector3, from: THREE.Vector3, color = 0x8a1212) {
-    const dir = pos.clone().sub(from).setY(0).normalize();
+    const dir = pos.clone().sub(from).setY(0).normalize(), mat = new THREE.MeshBasicMaterial({ color }); let left = 7; // одна геометрія й один матеріал на всі краплі
     for (let i = 0; i < 7; i++) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), new THREE.MeshBasicMaterial({ color }));
+      const m = new THREE.Mesh(this.dropGeo, mat);
       m.position.copy(pos); this.scene.add(m);
       const v = new THREE.Vector3(dir.x * (1.5 + Math.random() * 2) + (Math.random() - 0.5), 1 + Math.random() * 1.5, dir.z * (1.5 + Math.random() * 2) + (Math.random() - 0.5));
       let last = 0;
-      void this.tween(420, k => { const d = ((k - last) * 420) / 1000; last = k; v.y -= 11 * d; m.position.addScaledVector(v, d); }).then(() => { this.scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
+      void this.tween(420, k => { const d = ((k - last) * 420) / 1000; last = k; v.y -= 11 * d; m.position.addScaledVector(v, d); }).then(() => { this.scene.remove(m); if (--left === 0) mat.dispose(); });
     }
   }
 
@@ -2487,6 +2488,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     }
   }
   private fxSphere = new THREE.SphereGeometry(1, 10, 8);
+  private dropGeo = new THREE.SphereGeometry(0.03, 6, 6);
   /** Зірка спалаху пострілу: яскраве ядро й 6 променів різної довжини. */
   private starTex = (() => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d')!;
@@ -2987,7 +2989,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   /** Повне звільнення: інакше кожна місія лишала в пам'яті сцену й WebGL-контекст (~3,7 МБ, після ~16 місій браузер скидає контексти). */
   dispose() {
     this.flashEl.remove();
-    this.birdGeo?.dispose(); this.birdMat?.dispose();
+    this.dropGeo.dispose(); this.birdGeo?.dispose(); this.birdMat?.dispose();
     if (this.flies) { this.flies.geometry.dispose(); (this.flies.material as THREE.Material).dispose(); }
     this.disposed = true;
     setAmbient(null);
