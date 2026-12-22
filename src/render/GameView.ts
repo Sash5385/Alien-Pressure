@@ -12,7 +12,7 @@ import { STEP, type GameState, type Unit } from '../game/types';
 import { launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
 import { sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
 import { Particles, explosionFx, fireEmit } from './fx';
-import { applyTwoHands, gunForWeapon, spawnCover, spawnModel, type Spawned } from './models';
+import { applyTwoHands, EYE_MATS, gunForWeapon, spawnCover, spawnModel, type Spawned } from './models';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sway, tickWind, WIND, windBlast, windVec } from './wind';
 import { Leaves } from './leaves';
@@ -348,6 +348,8 @@ export class GameView {
       if (this.state.biome === 'ruins') for (let i = 0; i < this.lampLights.length; i += 2) { const L = this.lampLights[i], b = L.userData.b ?? 0; if (b) L.intensity = b * (Math.random() < 0.025 ? 0.2 : 0.88 + 0.12 * Math.sin(this.clock.elapsedTime * 17 + i * 3)); } // лампи в руїнах мерехтять
       if (this.flashA > 0.005) { this.flashA *= Math.exp(-rawDt * 7); this.flashEl.style.opacity = String(this.flashA); } else if (this.flashA) { this.flashA = 0; this.flashEl.style.opacity = '0'; }
       this.updateFlies();
+      WIND.uGust.value += ((this.weatherOn && this.getWeather() === 'rain' ? 1.7 : 1) - WIND.uGust.value) * Math.min(1, rawDt * 0.5);
+      if (this.frameNo % 30 === 0) { const k = 2 + 3 * this.nightAmt; for (const em of EYE_MATS) em.emissiveIntensity = k; } // очі прибульців яскравіші вночі
       if (this.state.status === 'won' && !this.cheered) { this.cheered = true; let i = 0; for (const v of this.state.units) if (v.team === 'human' && v.hp > 0 && !v.down) this.play(v.id, i++ % 2 ? 'Yes' : 'Wave'); } // перемога: загін радіє
       if (this.frameNo % 30 === 0) for (const v of this.state.units) if (v.team === 'alien' && v.hp > 0 && !v.alert && this.anim.get(v.id) === 'Idle' && Math.random() < 0.06 && this.unitMeshes.get(v.id)?.visible) this.play(v.id, 'No', true); // прибулець у спокої крутить головою — принюхується
       for (const v of this.state.units) { if (v.team !== 'alien' || v.kind !== 'commander' || v.hp <= 0) continue; if (v.alert && !this.waved.has(v.id) && isVisible(this.state, v)) { this.waved.add(v.id); this.play(v.id, 'Wave', true); } } // командир прибульців махає — підганяє своїх
@@ -2996,7 +2998,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   private disposed = false;
   /** Повне звільнення: інакше кожна місія лишала в пам'яті сцену й WebGL-контекст (~3,7 МБ, після ~16 місій браузер скидає контексти). */
   dispose() {
-    this.flashEl.remove();
+    this.flashEl.remove(); EYE_MATS.clear();
     this.dropGeo.dispose(); this.birdGeo?.dispose(); this.birdMat?.dispose();
     if (this.flies) { this.flies.geometry.dispose(); (this.flies.material as THREE.Material).dispose(); }
     this.disposed = true;

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 /** Ветер: лёгкое покачивание растений и мощный толчок от взрывов (волна расходится от центра). */
 export const WIND = {
   uTime: { value: 0 },
+  uGust: { value: 1 }, // сила вітру: у дощ дерева й трава хитаються сильніше
   uBlast: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, -99, 0)) },
   i: 0,
   /** Хто приминає траву: x, z, сила (бійці поруч із камерою й свіжий слід за ними). */
@@ -19,10 +20,10 @@ export function sway(mat: THREE.Material, o: { amp: number; h: number; ground?: 
   const relMode = o.rel !== undefined, worldMode = o.ground !== undefined || relMode;
   mat.customProgramCacheKey = () => (relMode ? 'swayR' : worldMode ? 'swayW' : 'swayO') + (o.push ? 'P' : '');
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = WIND.uTime; sh.uniforms.uBlast = WIND.uBlast; if (o.push) sh.uniforms.uPush = WIND.uPush;
+    sh.uniforms.uTime = WIND.uTime; sh.uniforms.uGust = WIND.uGust; sh.uniforms.uBlast = WIND.uBlast; if (o.push) sh.uniforms.uPush = WIND.uPush;
     sh.uniforms.uAmp = { value: o.amp }; sh.uniforms.uH = { value: worldMode ? o.h : (o.oh ?? 0.3) }; sh.uniforms.uGround = { value: relMode ? o.rel! : worldMode ? o.ground ?? 0 : (o.base ?? 0.15) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec4 uBlast[4]; uniform float uAmp, uH, uGround;' + (o.push ? ' uniform vec4 uPush[12];' : ''))
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uGust; uniform vec4 uBlast[4]; uniform float uAmp, uH, uGround;' + (o.push ? ' uniform vec4 uPush[12];' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
   mat4 sm = modelMatrix;
@@ -34,7 +35,7 @@ export function sway(mat: THREE.Material, o: { amp: number; h: number; ground?: 
   hh *= hh;
   float ph = bw.x * 0.7 + bw.z * 0.5;
   float w = sin(uTime * 1.3 + ph) * 0.5 + sin(uTime * 2.3 + ph * 1.7) * 0.25 + 0.35 * sin(uTime * 0.45 + bw.x * 0.12 + bw.z * 0.1);
-  vec2 d2 = vec2(w, w * 0.6 + 0.25 * sin(uTime * 1.7 + ph * 0.8)) * uAmp;
+  vec2 d2 = vec2(w + (uGust - 1.0) * (0.45 + 0.35 * sin(uTime * 0.8 + ph * 0.3)), w * 0.6 + 0.25 * sin(uTime * 1.7 + ph * 0.8)) * uAmp * uGust; // у вітер — ще й нахил за вітром
   for (int i = 0; i < 4; i++) {
     vec4 b = uBlast[i]; float age = uTime - b.z;
     if (age > 0.0 && age < 4.0) {

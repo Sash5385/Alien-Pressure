@@ -6,6 +6,10 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { findArm, reachArm, type ArmRig } from './ik';
 
+/** Очі прибульців: туман їх не ховає, уночі світяться яскравіше (GameView змінює яскравість). */
+export const EYE_MATS = new Set<THREE.MeshStandardMaterial>();
+const eyeMat = (m: THREE.MeshStandardMaterial) => { m.fog = false; EYE_MATS.add(m); return m; };
+
 export type ModelName = 'Soldier' | 'Enemy' | 'Hazmat';
 const NAMES: ModelName[] = ['Soldier', 'Enemy']; // модель у захисному костюмі більше не потрібна: прибульці — «сірі»
 
@@ -305,7 +309,7 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
     put(cyl(0.07, 0.22, 10), skin, hc.x, hc.y - 0.3, hc.z, head); // тонка шия
     for (const sx of [-1, 1]) { // великі мигдалеподібні очі з тонким відблиском кольору типу
       ball(0.11, 1.55, 0.72, 0.5, blackEye, hc.x + sx * 0.14, hc.y + 0.03, hc.z + 0.3 + (big - 1) * 0.35, head, [0.15, sx * 0.35, -sx * 0.5]);
-      put(sph(0.014), glow(eye, 2.0), hc.x + sx * 0.16, hc.y + 0.07, hc.z + 0.345 + (big - 1) * 0.35, head);
+      put(sph(0.014), eyeMat(glow(eye, 2.0)), hc.x + sx * 0.16, hc.y + 0.07, hc.z + 0.345 + (big - 1) * 0.35, head);
     }
     for (const sx of [-1, 1]) put(sph(0.01), dkS, hc.x + sx * 0.022, hc.y - 0.1, hc.z + 0.24, head); // ніздрі
     put(box(0.06, 0.008, 0.02), dkS, hc.x, hc.y - 0.2, hc.z + 0.22, head); // рот
