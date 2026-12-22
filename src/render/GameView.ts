@@ -237,11 +237,12 @@ export class GameView {
     this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
     this.controls.screenSpacePanning = false;
     this.controls.enableDamping = true;
+    this.setCamSens(this.camSens);
     this.controls.dampingFactor = matchMedia('(pointer: coarse)').matches ? 0.06 : 0.08; // на телефоні карта довше «ковзає» після свайпу
     this.host.addEventListener('wheel', e => { // плавний зум колесом: ціль відстані, камера доїжджає до неї (OrbitControls зумить ривками)
       e.preventDefault(); e.stopPropagation();
       const d = this.camera.position.distanceTo(this.controls.target);
-      this.zoomGoal = Math.max(this.controls.minDistance, Math.min(this.controls.maxDistance, (this.zoomGoal ?? d) * Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.0022)));
+      this.zoomGoal = Math.max(this.controls.minDistance, Math.min(this.controls.maxDistance, (this.zoomGoal ?? d) * Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.0022 * this.camSens)));
     }, { capture: true, passive: false });
     this.controls.addEventListener('start', () => { this.focus = null; this.dragging = true; });
     this.controls.addEventListener('end', () => { this.dragging = false; });
@@ -2152,6 +2153,8 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
 
   getQuality() { return this.quality; }
   getAutoCam() { return this.autoCam; }
+  camSens = (() => { try { return Number(localStorage.getItem('alien-pressure:sens')) || 1; } catch { return 1; } })();
+  setCamSens(v: number) { this.camSens = v; this.controls.rotateSpeed = v; this.controls.panSpeed = v; this.controls.zoomSpeed = v; try { localStorage.setItem('alien-pressure:sens', String(v)); } catch { /* ignore */ } } // чутливість камери
   follow = (() => { try { return localStorage.getItem('alien-pressure:follow') === '1'; } catch { return false; } })();
   setFollow(on: boolean) { this.follow = on; try { localStorage.setItem('alien-pressure:follow', on ? '1' : '0'); } catch { /* ignore */ } }
   setAutoCam(on: boolean) {

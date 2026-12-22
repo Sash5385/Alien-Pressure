@@ -55,7 +55,8 @@ function Minimap({ s, narrow, onPick }: { s: GameState; narrow: boolean; onPick:
       for (const u of s.units) {
         if (u.hp <= 0) continue;
         if (u.team === 'human') { g.fillStyle = u.id === s.selectedId ? '#ffd34d' : '#4fc3ff'; g.fillRect(u.x / k - 2, u.y / k - 2, 5, 5); }
-        else if (isVisible(s, u)) { g.fillStyle = '#ff6b6b'; g.fillRect(u.x / k - 2, u.y / k - 2, 4, 4); }
+        else if (isVisible(s, u)) { lastSeen(s).set(u.id, [u.x, u.y]); g.fillStyle = '#ff6b6b'; g.fillRect(u.x / k - 2, u.y / k - 2, 4, 4); }
+        else { const ls = lastSeen(s).get(u.id); if (ls) { g.strokeStyle = 'rgba(255,107,107,.7)'; g.strokeRect(ls[0] / k - 2, ls[1] / k - 2, 4, 4); } } // де бачили востаннє
       }
       return;
     }
@@ -74,7 +75,8 @@ function Minimap({ s, narrow, onPick }: { s: GameState; narrow: boolean; onPick:
     for (const u of s.units) {
       if (u.hp <= 0) continue;
       if (u.team === 'human') { g.fillStyle = u.id === s.selectedId ? '#ffd34d' : '#4fc3ff'; g.fillRect(u.x * px - 1, u.y * px - 1, px + 2, px + 2); }
-      else if (isVisible(s, u)) { g.fillStyle = u.id === s.markId ? '#ff2222' : '#ff6b6b'; g.fillRect(u.x * px - 1, u.y * px - 1, px + 2, px + 2); }
+      else if (isVisible(s, u)) { lastSeen(s).set(u.id, [u.x, u.y]); g.fillStyle = u.id === s.markId ? '#ff2222' : '#ff6b6b'; g.fillRect(u.x * px - 1, u.y * px - 1, px + 2, px + 2); }
+      else { const ls = lastSeen(s).get(u.id); if (ls) { g.strokeStyle = 'rgba(255,107,107,.7)'; g.lineWidth = 1; g.strokeRect(ls[0] * px - 0.5, ls[1] * px - 0.5, px + 1, px + 1); } } // контур — де бачили востаннє
     }
   });
   return (
@@ -85,6 +87,9 @@ function Minimap({ s, narrow, onPick }: { s: GameState; narrow: boolean; onPick:
     />
   );
 }
+
+const seenMap = new WeakMap<GameState, Map<number, [number, number]>>(); // мінікарта: де прибульця бачили востаннє
+const lastSeen = (s: GameState) => { let m = seenMap.get(s); if (!m) seenMap.set(s, m = new Map()); return m; };
 
 export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameState; onExit: (s: GameState, repeat?: boolean) => void; onSave: (s: GameState) => void; sandbox?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
@@ -805,6 +810,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
           <div data-nodrag="1" style={{ ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 10, boxSizing: 'border-box', display: 'grid', gap: 8, fontSize: 12, maxHeight: `calc(100vh / ${z} - ${nBar ? cornerBottom + 20 : cornerBottom + 70}px)`, overflowY: 'auto' }}>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) { const q = v.getQuality(); v.setQuality(q === 'high' ? 'mid' : q === 'mid' ? 'low' : 'high'); } rerender(); }}>Графіка: {({ high: 'висока', mid: 'середня', low: 'економна' } as const)[view.current?.getQuality() ?? 'high']}{view.current?.perfNote ? ' (знижено: низький FPS)' : ''}</button>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setAutoCam(!v.getAutoCam()); rerender(); }}>Камера: {view.current?.getAutoCam() === false ? 'ручна' : 'авто'}</button>
+            <button style={nb(false, false)} title="Швидкість обертання, пересування й наближення камери" onClick={() => { const v = view.current; if (v) v.setCamSens(v.camSens < 0.8 ? 1 : v.camSens < 1.2 ? 1.5 : 0.6); rerender(); }}>Чутливість камери: {view.current ? (view.current.camSens < 0.8 ? 'низька' : view.current.camSens < 1.2 ? 'звичайна' : 'висока') : ''}</button>
             <button style={nb(!!view.current?.follow, false)} title="Камера їде за вибраним бійцем, поки він рухається (клавіша C)" onClick={() => { const v = view.current; if (v) v.setFollow(!v.follow); rerender(); }}>За бійцем: {view.current?.follow ? 'так' : 'ні'}</button>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setViewSq(!v.isViewSq()); rerender(); }}>Квадрати огляду: {view.current?.isViewSq() ? 'ввімк' : 'вимк'}</button>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setWeatherOn(!v.isWeatherOn()); rerender(); }}>Погода: {view.current?.isWeatherOn() === false ? 'вимк' : 'ввімк'}</button>
