@@ -26,6 +26,8 @@ export class Particles {
   private vel: Float32Array; private age: Float32Array; private life: Float32Array; private grow: Float32Array; private s0: Float32Array;
   private c0: Float32Array; private c1: Float32Array; private a0: Float32Array; private phys: Float32Array; // drag, buoy, grav, wind
   private geo = new THREE.BufferGeometry(); private mat: THREE.ShaderMaterial;
+  /** Освітлення сцени для диму й пилу (вогонь світиться сам — у нього лишається біле). */
+  readonly light = new THREE.Color(1, 1, 1);
   constructor(max: number, additive: boolean) {
     this.n = max;
     this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 3); this.sz = new Float32Array(max); this.al = new Float32Array(max);
@@ -36,11 +38,11 @@ export class Particles {
     this.geo.setAttribute('aSize', new THREE.BufferAttribute(this.sz, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.al, 1).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: softTex() }, uScale: { value: 400 } },
+      uniforms: { map: { value: softTex() }, uScale: { value: 400 }, uLight: { value: this.light } },
       vertexShader: `attribute vec3 aColor; attribute float aSize; attribute float aAlpha; varying vec3 vC; varying float vA; uniform float uScale;
         void main() { vC = aColor; vA = aAlpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = min(220.0, aSize * uScale / max(0.1, -mv.z)); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform sampler2D map; varying vec3 vC; varying float vA;
-        void main() { vec4 t = texture2D(map, gl_PointCoord); float a = t.a * vA; if (a < 0.01) discard; gl_FragColor = vec4(vC * t.rgb, a); }`,
+      fragmentShader: `uniform sampler2D map; uniform vec3 uLight; varying vec3 vC; varying float vA;
+        void main() { vec4 t = texture2D(map, gl_PointCoord); float a = t.a * vA; if (a < 0.01) discard; gl_FragColor = vec4(vC * t.rgb * uLight, a); }`,
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
     this.points = new THREE.Points(this.geo, this.mat); this.points.frustumCulled = false; this.points.renderOrder = additive ? 4 : 3;
