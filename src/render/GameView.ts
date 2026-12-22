@@ -14,7 +14,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { sway, tickWind, WIND, windBlast, windVec } from './wind';
 import { Leaves } from './leaves';
 import { bushGeo as mkBush, containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo, oakGeo, pineGeo, rockGeo as mkRock } from './props';
-import { mergeStatic } from './merge';
+import { compactGroups, mergeStatic } from './merge';
 import { buildBuilding, lampParts, roadMaterial, setWeatherVisuals, showFloors, STOREY, type BuildingObj } from './buildings';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { reachable, findPath } from '../game/pathfinding';
@@ -339,6 +339,7 @@ export class GameView {
       this.todT += rawDt; if (this.todT > 0.4) { this.todT = 0; if (this.state.todOn) this.applyTod(this.state.tod ?? 0.5); if (this.lampLights.length) this.updateLampLights(); this.updateSoundScape(); }
       tickWind(this.clock.elapsedTime); this.updateGrassPush();
       for (const c of this.highlight.children) if (c.userData.pulse) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 4); c.scale.setScalar(1 + 0.12 * k); ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.14 + 0.24 * (1 - k); }
+      { const tg = this.controls.target, R = Math.max(24, this.camera.position.distanceTo(tg) * 1.1) + 9; for (const g of this.grassChunks) g.visible = (g.userData.gc.x - tg.x) ** 2 + (g.userData.gc.y - tg.z) ** 2 < R * R; } // далека трава дрібна — не малюємо
       RIM.value = 0.22 + 0.6 * this.nightAmt; if (!this.state.huge) this.updateMist();
       GROUND_CLOUD.value = (this.skyU?.cloud.value ?? 0) * (1 - this.nightAmt) * (this.getWeather() === 'rain' || this.getWeather() === 'fog' ? 0.3 : 1);
       this.dustLight.set(0xffffff).lerp(this.sun.color, 0.35).multiplyScalar(1 - 0.62 * this.nightAmt); this.fxN.light.copy(this.dustLight); // дим і пил: темніші вночі, теплі на заході
@@ -347,6 +348,7 @@ export class GameView {
       if (this.leaves) { const tr = this.treeSpots.filter(t => this.coverMeshes.has(t.k)); this.leaves.ambient(dt, this.controls.target.x, this.controls.target.z, tr); this.leaves.update(dt); }
       const byId = new Map<number, Unit>(); for (const v of this.state.units) byId.set(v.id, v); // один прохід замість пошуку для кожного юніта
       const camT = this.controls.target, farR2 = this.state.huge ? 40 * 40 : 1e9;
+      this.camera.updateMatrixWorld(); this.frus.setFromProjectionMatrix(this.frusM.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
       this.frameNo = (this.frameNo + 1) % 1024;
       for (const [id, m] of this.unitMeshes) {
         const g = this.goals.get(id);
@@ -410,7 +412,8 @@ export class GameView {
           m.rotation.y += d * (1 - Math.exp(-10 * dt));
         }
         if (sp?.modBase) { sp.mod.forEach((b, i) => b.quaternion.copy(sp.modBase![i])); sp.modBase = undefined; } // микшер пишет кости только при смене позы
-        const far = (m.position.x - camT.x) ** 2 + (m.position.z - camT.z) ** 2 > farR2; // далекі юніти анімуються вчетверо рідше
+        this.frusS.center.set(m.position.x, m.position.y + 0.8, m.position.z);
+        const far = (m.position.x - camT.x) ** 2 + (m.position.z - camT.z) ** 2 > farR2 || !this.frus.intersectsSphere(this.frusS); // далекі й поза кадром — анімуються вчетверо рідше
         if (m.visible && (!far || (this.frameNo + id) % 4 === 0)) this.rigs.get(id)?.mixer.update(dt * TS * (far ? 4 : 1));
         if (sp && u && !this.dying.has(id)) { sp.modBase = sp.mod.map(b => b.quaternion.clone()); const pk = Math.max(0, sp.inner.rotation.x - 0.1) / 1.35; this.proneArms(sp, pk); this.lookAtTarget(sp, m, u, id, dt, pk); applyTwoHands(sp); }
       }
@@ -1163,15 +1166,21 @@ void main(){
     }
     if (spots.length) {
       const bladeMat = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true, side: THREE.DoubleSide }); sway(bladeMat, { amp: 0.09, h: 0.4, base: 0.02, oh: 0.4, push: true });
-      const blades = new THREE.InstancedMesh(grassClumpGeo(), bladeMat, spots.length); // м'які пучки стебел (темні біля землі, світлі на кінчиках) замість конусів
-      const m4 = new THREE.Matrix4(), col = new THREE.Color();
-      spots.forEach(([px, pz], i) => {
-        const s = 0.7 + Math.random() * 0.9;
-        m4.compose(new THREE.Vector3(px, this.hs(px, pz) - 0.01, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler((Math.random() - 0.5) * 0.2, Math.random() * 6, (Math.random() - 0.5) * 0.2)), new THREE.Vector3(s, s * (0.75 + Math.random() * 0.5), s));
-        blades.setMatrixAt(i, m4);
-        blades.setColorAt(i, col.set(dense ? [0xd6f0b8, 0xe6f7c4, 0xc4e2a2, 0xf0ffd0][i % 4] : [0xd8cf9a, 0xe6d8a4][i % 2])); // відтінок поверх градієнта стебел
-      });
-      this.scene.add(blades);
+      const geo = grassClumpGeo(), m4 = new THREE.Matrix4(), col = new THREE.Color(), byChunk = new Map<string, [number, number][]>(); // шматками 12×12: відсікаються поза кадром і далеко від камери
+      for (const sp of spots) { const k = `${Math.floor(sp[0] / 12)},${Math.floor(sp[1] / 12)}`; let a = byChunk.get(k); if (!a) byChunk.set(k, a = []); a.push(sp); }
+      let gi = 0;
+      for (const list of byChunk.values()) {
+        const blades = new THREE.InstancedMesh(geo, bladeMat, list.length); // м'які пучки стебел (темні біля землі, світлі на кінчиках)
+        let cx = 0, cz = 0;
+        list.forEach(([px, pz], i) => {
+          const s = 0.7 + Math.random() * 0.9; cx += px; cz += pz;
+          m4.compose(new THREE.Vector3(px, this.hs(px, pz) - 0.01, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler((Math.random() - 0.5) * 0.2, Math.random() * 6, (Math.random() - 0.5) * 0.2)), new THREE.Vector3(s, s * (0.75 + Math.random() * 0.5), s));
+          blades.setMatrixAt(i, m4);
+          blades.setColorAt(i, col.set(dense ? [0xd6f0b8, 0xe6f7c4, 0xc4e2a2, 0xf0ffd0][gi++ % 4] : [0xd8cf9a, 0xe6d8a4][gi++ % 2])); // відтінок поверх градієнта стебел
+        });
+        blades.computeBoundingSphere(); blades.userData.gc = new THREE.Vector2(cx / list.length, cz / list.length);
+        this.scene.add(blades); this.grassChunks.push(blades);
+      }
     }
 
     // вода
@@ -1252,12 +1261,20 @@ void main(){
         const m = c as THREE.Mesh;
         if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh || (m as THREE.InstancedMesh).isInstancedMesh) return;
         if (m.userData.batched) m.visible = true;
+        if (Array.isArray(m.material)) compactGroups(m.geometry);
         const mk = Array.isArray(m.material) ? m.material.map(q => q.uuid).join(',') : m.material.uuid;
         const k = m.geometry.uuid + '|' + mk;
         let a = groups.get(k); if (!a) groups.set(k, a = []); a.push(m);
       });
     }
-    for (const list of groups.values()) {
+    const parts: THREE.Mesh[][] = [];
+    for (const list of groups.values()) { // великі групи (дерева) — шматками 16×16: камера й тінь відсікають невидимі; малі — однією
+      if (list.length < 40) { parts.push(list); continue; }
+      const by = new Map<string, THREE.Mesh[]>();
+      for (const m of list) { const k = Math.floor(m.matrixWorld.elements[12] / 16) + ',' + Math.floor(m.matrixWorld.elements[14] / 16); let a = by.get(k); if (!a) by.set(k, a = []); a.push(m); }
+      for (const a of by.values()) parts.push(a);
+    }
+    for (const list of parts) {
       if (list.length < 3) continue;
       const f = list[0], im = new THREE.InstancedMesh(f.geometry, f.material, list.length);
       list.forEach((m, i) => { im.setMatrixAt(i, m.matrixWorld); m.visible = false; m.userData.batched = true; });
@@ -1787,6 +1804,8 @@ void main(){
   private torch: THREE.SpotLight | null = null;
   private beam: THREE.Mesh | null = null;
   private mistAmt = 0; private mist: THREE.Mesh[] = [];
+  private grassChunks: THREE.InstancedMesh[] = [];
+  private frus = new THREE.Frustum(); private frusM = new THREE.Matrix4(); private frusS = new THREE.Sphere(new THREE.Vector3(), 1.3);
   /** Ранковий туман: два низькі шари з рухомим шумом, густіші в низинах (за висотою рельєфу). */
   private updateMist() {
     if (!this.mist.length && this.mistAmt > 0.01) {

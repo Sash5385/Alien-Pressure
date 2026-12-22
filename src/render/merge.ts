@@ -54,3 +54,15 @@ export function mergeStatic(root: THREE.Object3D, minCount = 2, direct = false):
   }
   return removed;
 }
+
+/** Групи геометрії одного матеріалу — в одну (індекси переставляються): 81 група на 2 матеріали → 2 виклики відмальовки замість 81. */
+export function compactGroups(g: THREE.BufferGeometry) {
+  if (g.userData.compacted || g.groups.length < 2) return;
+  g.userData.compacted = true;
+  const by = new Map<number, number[]>(), src: ArrayLike<number> = g.index ? g.index.array : { length: g.attributes.position.count } as ArrayLike<number>, idx = (i: number) => (g.index ? src[i] : i); // без індексу — номери вершин
+  for (const gr of g.groups) { const mi = gr.materialIndex ?? 0; let a = by.get(mi); if (!a) by.set(mi, a = []); for (let i = gr.start; i < Math.min(gr.start + gr.count, src.length); i++) a.push(idx(i)); }
+  if (by.size === g.groups.length) return;
+  const out: number[] = []; g.clearGroups();
+  for (const [mi, a] of [...by.entries()].sort((x, y) => x[0] - y[0])) { g.addGroup(out.length, a.length, mi); for (const v of a) out.push(v); }
+  g.setIndex(out);
+}
