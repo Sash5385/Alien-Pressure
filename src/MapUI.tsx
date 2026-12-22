@@ -49,7 +49,7 @@ export function MapUI({ view, s, items, stances, stanceNow, target, zoom, narrow
           <div key={u.id} data-track={u.id} data-team={u.team} data-h={human ? 1.35 : 1.55} style={{ position: 'absolute', left: 0, top: 0, willChange: 'transform' }}>
             <div style={{ transform: `translate(-50%, -100%) scale(${zoom})`, transformOrigin: '50% 100%', display: 'grid', gap: 1, justifyItems: 'center', opacity: isSel || !human ? 1 : 0.9 }}>
               <div style={{ width: human ? 40 : 36, height: 6, borderRadius: 3, background: '#0006', border: `1.5px solid ${ink}`, overflow: 'hidden' }}>
-                <div style={{ width: `${pct * 100}%`, height: '100%', background: pct < 0.35 ? '#e8590c' : human ? '#4cd964' : '#e8403c' }} />
+                <div style={{ width: `${pct * 100}%`, height: '100%', transition: 'width .35s ease-out', background: pct < 0.35 ? '#e8590c' : human ? '#4cd964' : '#e8403c' }} />
               </div>
               {human && <div style={{ fontSize: 10, fontWeight: 800, color: '#fff', textShadow: `0 1px 2px ${ink}, 0 0 3px ${ink}`, whiteSpace: 'nowrap' }}>
                 {u.name.slice(0, 7)}{(u.cd ?? 0) > 0 ? ` ⏳${(u.cd ?? 0).toFixed(0)}` : ''}{u.overwatch ? ' ◉' : ''}{u.bleeding ? ' 🩸' : ''}{u.down ? ' ⬇' : ''}

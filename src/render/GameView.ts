@@ -332,6 +332,7 @@ export class GameView {
     const loop = () => {
       this.raf = requestAnimationFrame(loop);
       const rawDt = this.clock.getDelta();
+      if (document.hidden) return; // вкладка схована — не малюємо (батарея)
       const dt = Math.min(0.05, rawDt);
       this.perfGovernor(rawDt);
       this.stepRain(dt);
@@ -362,7 +363,8 @@ export class GameView {
           const nv = vel + (want - vel) * (1 - Math.exp(-(want > vel ? 14 : 22) * dt));
           this.vel.set(id, nv);
           if (dist > 0.001) {
-            const step = Math.min(dist, nv * dt);
+            const turn = u ? Math.abs(Math.atan2(Math.sin(u.facing - m.rotation.y), Math.cos(u.facing - m.rotation.y))) : 0; // спершу розвертається, потім іде (без ковзання боком)
+            const step = Math.min(dist, nv * dt) * (dist > 1.6 ? 1 : Math.max(0.15, Math.min(1, 1 - (turn - 0.6) / 1.2)));
             m.position.x += (dx / dist) * step;
             m.position.z += (dz / dist) * step;
           }
@@ -456,8 +458,12 @@ export class GameView {
         this.sun.target.updateMatrixWorld();
       }
       this.adaptDpr(rawDt);
+      const so = this.shake > 0.01 ? this.shakeV.set((Math.random() - 0.5), (Math.random() - 0.5) * 0.6, (Math.random() - 0.5)).multiplyScalar(this.shake * 0.22) : null; // трус камери після вибуху
+      if (so) this.camera.position.add(so);
       if (this.composer) this.composer.render();
       else this.renderer.render(this.scene, this.camera);
+      if (so) this.camera.position.sub(so);
+      this.shake = Math.max(0, this.shake - rawDt * 2.6);
     };
     loop();
   }
@@ -1805,6 +1811,7 @@ void main(){
   private beam: THREE.Mesh | null = null;
   private mistAmt = 0; private mist: THREE.Mesh[] = [];
   private grassChunks: THREE.InstancedMesh[] = [];
+  private shake = 0; private shakeV = new THREE.Vector3();
   private frus = new THREE.Frustum(); private frusM = new THREE.Matrix4(); private frusS = new THREE.Sphere(new THREE.Vector3(), 1.3);
   /** Ранковий туман: два низькі шари з рухомим шумом, густіші в низинах (за висотою рельєфу). */
   private updateMist() {
@@ -2059,10 +2066,10 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   }
 
   /** Брызги крови в сторону от стрелка. */
-  private spray(pos: THREE.Vector3, from: THREE.Vector3) {
+  private spray(pos: THREE.Vector3, from: THREE.Vector3, color = 0x8a1212) {
     const dir = pos.clone().sub(from).setY(0).normalize();
     for (let i = 0; i < 7; i++) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), new THREE.MeshBasicMaterial({ color: 0x8a1212 }));
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), new THREE.MeshBasicMaterial({ color }));
       m.position.copy(pos); this.scene.add(m);
       const v = new THREE.Vector3(dir.x * (1.5 + Math.random() * 2) + (Math.random() - 0.5), 1 + Math.random() * 1.5, dir.z * (1.5 + Math.random() * 2) + (Math.random() - 0.5));
       let last = 0;
@@ -2412,8 +2419,11 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       const cv = s.cover[t.y + oy]?.[t.x + ox];
       if (!cv || cv === 'none') continue;
       const p = new THREE.Vector3(t.x + 0.5 + ox * 0.55, this.hy(t.x + ox, t.y + oy) + (cv === 'full' ? 0.6 + Math.random() * 0.5 : 0.35 + Math.random() * 0.2), t.y + 0.5 + oy * 0.55);
-      this.burst(p, 0xffe08a, 9, 3.4, 260);
-      this.burst(p, 0x9a8e78, 12, 1.2, 750);
+      const lk = s.look?.[t.y + oy]?.[t.x + ox] ?? ''; // матеріал укриття: метал — іскри, дерево — тріски, мішки — пісок, камінь — крихта
+      const metal = lk === 'container' || lk === 'car', wood = lk === 'crate' || lk === 'tree' || lk === 'door', sand = lk === 'bags';
+      this.burst(p, metal ? 0xfff2b0 : 0xffe08a, metal ? 16 : wood || sand ? 3 : 9, metal ? 4.2 : 3.4, 260);
+      this.burst(p, wood ? 0x8a6238 : sand ? 0xc8b48a : 0x9a8e78, wood ? 9 : sand ? 18 : 12, wood ? 2.4 : 1.2, wood ? 600 : 750);
+      if (wood) this.debris(p, 0x7a5532, 4, 2.2);
       { // пробоїна з кіптявою на укритті: лишається до кінця бою (або поки укриття ціле)
         const m = new THREE.Mesh(new THREE.CircleGeometry(0.045 + Math.random() * 0.03, 8), new THREE.MeshBasicMaterial({ color: 0x15110d, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
         const rim = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.13, 10), new THREE.MeshBasicMaterial({ color: 0x2a2520, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
@@ -2449,7 +2459,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     if (variant) sfx('shot', { variant }); else sfx(human ? 'shot' : 'alienShot');
     this.muzzleFlash(from);
     if (human) this.casing(from.clone().add(new THREE.Vector3(0, -0.05, 0)), Math.atan2(to.x - from.x, to.z - from.z));
-    const bullet = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.6), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }));
+    const bullet = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.6), new THREE.MeshBasicMaterial({ color: human ? 0xffe9a8 : 0x9dff7a })); // трасер: люди — жовтий, прибульці — зелений
     bullet.position.copy(from);
     bullet.lookAt(to);
     this.scene.add(bullet);
@@ -2457,7 +2467,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     this.scene.remove(bullet);
     bullet.geometry.dispose(); (bullet.material as THREE.Material).dispose();
     this.burst(to, hit ? 0xff5533 : 0xffd27a, hit ? 14 : 8, hit ? 2.6 : 1.8);
-    if (hit) this.decal(to.x + (Math.random() - 0.5) * 0.3, to.z + (Math.random() - 0.5) * 0.3, 0x5a0e0e, 0.14 + Math.random() * 0.1, 0.55);
+    if (hit) this.decal(to.x + (Math.random() - 0.5) * 0.3, to.z + (Math.random() - 0.5) * 0.3, human ? 0x1f4a12 : 0x5a0e0e, 0.14 + Math.random() * 0.1, 0.55); // влучили люди — у прибульця (зелена пляма)
     else this.decal(to.x + (Math.random() - 0.5) * 0.5, to.z + (Math.random() - 0.5) * 0.5, 0x1a1a14, 0.07 + Math.random() * 0.05, 0.7);
     if (last && !hit) sfx('miss');
   }
@@ -2524,8 +2534,9 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     this.release([r.targetId]); this.syncUnits(); this.hold([r.targetId]); // пуля долетела: гибель и падение показываем сейчас
     if (r.hit) {
       sfx('hit');
+      if (t.team === 'human') try { navigator.vibrate?.(r.killed ? [60, 40, 90] : 35); } catch { /* */ } // телефон вібрує, коли влучили по бійцю
       this.floatText(t.x + 0.5, t.y + 0.5, `−${r.dmg}`, '#ff6b6b');
-      if (r.hit) { this.spray(new THREE.Vector3(t.x + 0.5, this.eye(t) + this.uy(t) - 0.2, t.y + 0.5), new THREE.Vector3(a.x + 0.5, 0, a.y + 0.5)); this.knockback(t, a, r.killed ? 0.3 : 0.16); }
+      if (r.hit) { this.spray(new THREE.Vector3(t.x + 0.5, this.eye(t) + this.uy(t) - 0.2, t.y + 0.5), new THREE.Vector3(a.x + 0.5, 0, a.y + 0.5), t.team === 'alien' ? 0x4fbf2a : 0x8a1212); this.knockback(t, a, r.killed ? 0.3 : 0.16); } // у прибульців кров зелена
       if (!r.killed) this.play(t.id, 'HitReact', true);
       this.hitFlash(new THREE.Vector3(t.x + 0.5, this.eye(t) + this.uy(t) - 0.25, t.y + 0.5));
     } else this.coverSparks(t, a);
@@ -2580,6 +2591,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     { const pw = Math.min(2, 0.7 + (res.r ?? 1.5) * 0.4); windBlast(to.x, to.z, pw); this.leaves?.burst(to.x, to.z, this.treeSpots.filter(t => this.coverMeshes.has(t.k)), pw); }
     if (s.terrain[res.y]?.[res.x] === 'water') this.ripples(to.x, to.z, (res.r ?? BLAST) + 1); // взрыв в воде: брызги и круги
     const light = this.flashLight(new THREE.Vector3(to.x, to.y + 0.9, to.z), 0xffc070, 16); light.intensity = 70;
+    { const d = Math.hypot(to.x - this.controls.target.x, to.z - this.controls.target.z); this.shake = Math.max(this.shake, Math.min(1, ((res.r ?? BLAST) / BLAST) * (1 - d / 26))); }
     if (!this.fxA.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
     explosionFx(this.fxA, this.fxN, to.x, to.y, to.z, Math.max(0.8, (res.r ?? BLAST) / BLAST), this.quality === 'low');
     { const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), new THREE.MeshBasicMaterial({ color: 0xfff1d0, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));

@@ -173,6 +173,18 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
     const key = (e: KeyboardEvent) => {
       const st = state.current;
       if (e.code === 'Space' && st.rt && st.status === 'playing') { e.preventDefault(); st.rt.paused = !st.rt.paused; sfx('click'); rerender(); }
+      if (e.target instanceof HTMLInputElement || st.status !== 'playing') return;
+      if (e.code === 'Escape') { // Esc: скасувати прицілювання, потім наказ вибраного бійця
+        const u = st.units.find(v => v.id === st.selectedId && v.hp > 0);
+        if (st.aiming) st.aiming = null; else if (u && (u.dest || u.queue?.length || u.atk)) { u.dest = undefined; u.queue = undefined; u.route = undefined; u.atk = undefined; } else st.radialOff = true;
+        view.current?.syncUnits(); rerender();
+      }
+      if (e.code === 'Tab') { // Tab / Shift+Tab: наступний / попередній живий боєць
+        e.preventDefault();
+        const hs = st.units.filter(v => v.team === 'human' && v.hp > 0); if (!hs.length) return;
+        const i = hs.findIndex(v => v.id === st.selectedId), n = hs[(i + (e.shiftKey ? -1 : 1) + hs.length) % hs.length];
+        st.selectedId = n.id; st.radialOff = true; view.current?.panTo(n.x, n.y); view.current?.syncUnits(); rerender();
+      }
     };
     window.addEventListener('keydown', key);
     return () => { cancelAnimationFrame(raf); window.removeEventListener('keydown', key); setTimeScale(1); };
@@ -690,7 +702,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
             <button key={u.id} data-card={u.id} disabled={u.hp <= 0 || !canAct} onClick={() => pick(u.id)} title={`${u.name} · HP ${u.hp}/${u.maxHp}${u.traits.length ? ' · ' + u.traits.map(t => TRAITS[t].name).join(', ') : ''}`}
               style={{ ...nbBase, borderRadius: 10, boxShadow: OUTS, background: u.id === s.selectedId ? AC : '#fff', color: ONAC, padding: '4px 5px', fontSize: 11, fontWeight: 700, minWidth: 0, minHeight: touch ? 40 : 34, opacity: u.hp <= 0 ? 0.4 : 1, textDecoration: u.hp <= 0 ? 'line-through' : 'none', display: 'grid', gap: 3, alignContent: 'center', cursor: 'pointer' }}>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.bleeding ? '🩸' : ''}{u.panic ? '⚠' : ''}{u.down ? '⬇' : ''}{u.name}</span>
-              <span style={{ height: 5, borderRadius: 3, background: 'rgba(0,0,0,.25)', position: 'relative' }}><b style={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.max(0, u.hp) / u.maxHp * 100}%`, borderRadius: 3, background: u.hp / u.maxHp < 0.5 ? '#ff7a7a' : '#6fe39a' }} /></span>
+              <span style={{ height: 5, borderRadius: 3, background: 'rgba(0,0,0,.25)', position: 'relative' }}><b style={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.max(0, u.hp) / u.maxHp * 100}%`, transition: 'width .35s ease-out', borderRadius: 3, background: u.hp / u.maxHp < 0.5 ? '#ff7a7a' : '#6fe39a' }} /></span>
             </button>
           ))}
         </div>
@@ -701,7 +713,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
               style={{ ...nbBase, borderRadius: 14, boxShadow: OUTS, background: u.id === s.selectedId ? AC : '#fff', color: ONAC, padding: '6px 10px', fontSize: narrow ? 11 : 12, fontWeight: 700, minWidth: narrow ? 0 : 160, width: narrow ? '100%' : undefined, opacity: u.hp <= 0 ? 0.4 : 1, textDecoration: u.hp <= 0 ? 'line-through' : 'none', display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between', cursor: 'pointer', minHeight: touch ? 40 : undefined }}>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}{u.bleeding ? ' 🩸' : ''}{u.panic ? ' ⚠' : ''}{u.down ? ' ⬇' : ''}</span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}>
-                <span style={{ width: 36, height: 6, borderRadius: 3, background: 'rgba(0,0,0,.35)', position: 'relative' }}><b style={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.max(0, u.hp) / u.maxHp * 100}%`, borderRadius: 3, background: u.hp / u.maxHp < 0.5 ? '#ff7a7a' : '#6fe39a' }} /></span>
+                <span style={{ width: 36, height: 6, borderRadius: 3, background: 'rgba(0,0,0,.35)', position: 'relative' }}><b style={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.max(0, u.hp) / u.maxHp * 100}%`, transition: 'width .35s ease-out', borderRadius: 3, background: u.hp / u.maxHp < 0.5 ? '#ff7a7a' : '#6fe39a' }} /></span>
                 <i style={{ fontStyle: 'normal', opacity: 0.7, fontWeight: 500 }}>{u.hp}/{u.maxHp}</i>
               </span>
             </button>
