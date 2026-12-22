@@ -90,6 +90,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
   const host = useRef<HTMLDivElement>(null);
   const state = useRef(initial);
   const view = useRef<GameView | null>(null);
+  const hot = useRef<{ fire?: () => void; gren?: () => void }>({}); // гарячі клавіші F/G бачать свіжі дії
   const [, rerender] = useReducer(n => n + 1, 0);
   const [tutKey, setTutKey] = useState(0);
   const [help, setHelp] = useState(false);
@@ -179,6 +180,9 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
         if (st.aiming) st.aiming = null; else if (u && (u.dest || u.queue?.length || u.atk)) { u.dest = undefined; u.queue = undefined; u.route = undefined; u.atk = undefined; } else st.radialOff = true;
         view.current?.syncUnits(); rerender();
       }
+      if (e.code === 'KeyC') { view.current?.setFollow(!view.current.follow); rerender(); } // C — камера за бійцем
+      if (e.code === 'KeyF') hot.current.fire?.(); // F — вогонь
+      if (e.code === 'KeyG') hot.current.gren?.(); // G — граната
       if (/^Digit[1-9]$/.test(e.code)) { // 1–9: вибрати бійця за номером
         const n = st.units.filter(v => v.team === 'human' && v.hp > 0)[+e.code.slice(5) - 1];
         if (n) { st.selectedId = n.id; st.radialOff = true; view.current?.panTo(n.x, n.y); view.current?.syncUnits(); rerender(); }
@@ -525,6 +529,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
       </button>
     );
   };
+  hot.current = { fire: canFire ? () => void fire() : undefined, gren: canGrenade ? toggleGrenade : undefined };
   const fireBtn = (size: number, extra: React.CSSProperties = {}) => (
     <button data-dk="fire" disabled={!canFire} onClick={fire} style={{ width: size, height: size, borderRadius: '50%', border: '4px solid #16213a', background: 'linear-gradient(180deg,#ff7a4a,#e8410c)', color: '#fff', textShadow: '0 2px 0 #16213a', fontWeight: 800, fontSize: size < 100 ? 14 : 16, font: 'inherit', cursor: canFire ? 'pointer' : 'default', opacity: canFire ? 1 : 0.45, boxShadow: OUT, display: 'grid', placeItems: 'center', alignContent: 'center', pointerEvents: 'auto', ...extra }}>
       <span style={{ fontWeight: 800 }}>{peek && tgt ? 'ВИГЛЯНУТИ' : wl && !tgt ? 'ЦІЛЬ' : 'ВОГОНЬ'}</span>
@@ -800,6 +805,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
           <div data-nodrag="1" style={{ ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 10, boxSizing: 'border-box', display: 'grid', gap: 8, fontSize: 12, maxHeight: `calc(100vh / ${z} - ${nBar ? cornerBottom + 20 : cornerBottom + 70}px)`, overflowY: 'auto' }}>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) { const q = v.getQuality(); v.setQuality(q === 'high' ? 'mid' : q === 'mid' ? 'low' : 'high'); } rerender(); }}>Графіка: {({ high: 'висока', mid: 'середня', low: 'економна' } as const)[view.current?.getQuality() ?? 'high']}{view.current?.perfNote ? ' (знижено: низький FPS)' : ''}</button>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setAutoCam(!v.getAutoCam()); rerender(); }}>Камера: {view.current?.getAutoCam() === false ? 'ручна' : 'авто'}</button>
+            <button style={nb(!!view.current?.follow, false)} title="Камера їде за вибраним бійцем, поки він рухається (клавіша C)" onClick={() => { const v = view.current; if (v) v.setFollow(!v.follow); rerender(); }}>За бійцем: {view.current?.follow ? 'так' : 'ні'}</button>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setViewSq(!v.isViewSq()); rerender(); }}>Квадрати огляду: {view.current?.isViewSq() ? 'ввімк' : 'вимк'}</button>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setWeatherOn(!v.isWeatherOn()); rerender(); }}>Погода: {view.current?.isWeatherOn() === false ? 'вимк' : 'ввімк'}</button>
             <button style={nb(false, false)} onClick={() => { setMusicOn(!isMusicOn()); rerender(); }}>Музика: {isMusicOn() ? 'ввімк' : 'вимк'}</button>

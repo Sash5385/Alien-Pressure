@@ -243,7 +243,8 @@ export class GameView {
       const d = this.camera.position.distanceTo(this.controls.target);
       this.zoomGoal = Math.max(this.controls.minDistance, Math.min(this.controls.maxDistance, (this.zoomGoal ?? d) * Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.0022)));
     }, { capture: true, passive: false });
-    this.controls.addEventListener('start', () => { this.focus = null; });
+    this.controls.addEventListener('start', () => { this.focus = null; this.dragging = true; });
+    this.controls.addEventListener('end', () => { this.dragging = false; });
 
     this.hemi = new THREE.HemisphereLight(0xc2d0e0, 0x5a5040, 1.3);
     this.scene.add(this.hemi);
@@ -343,6 +344,7 @@ export class GameView {
       { const tg = this.controls.target, R = Math.max(24, this.camera.position.distanceTo(tg) * 1.1) + 9; for (const g of this.grassChunks) g.visible = (g.userData.gc.x - tg.x) ** 2 + (g.userData.gc.y - tg.z) ** 2 < R * R; } // далека трава дрібна — не малюємо
       if (this.state.biome === 'ruins') for (let i = 0; i < this.lampLights.length; i += 2) { const L = this.lampLights[i], b = L.userData.b ?? 0; if (b) L.intensity = b * (Math.random() < 0.025 ? 0.2 : 0.88 + 0.12 * Math.sin(this.clock.elapsedTime * 17 + i * 3)); } // лампи в руїнах мерехтять
       if (this.flashA > 0.005) { this.flashA *= Math.exp(-rawDt * 7); this.flashEl.style.opacity = String(this.flashA); } else if (this.flashA) { this.flashA = 0; this.flashEl.style.opacity = '0'; }
+      this.updateFlies();
       RIM.value = 0.22 + 0.6 * this.nightAmt; if (!this.state.huge) this.updateMist();
       GROUND_CLOUD.value = (this.skyU?.cloud.value ?? 0) * (1 - this.nightAmt) * (this.getWeather() === 'rain' || this.getWeather() === 'fog' ? 0.3 : 1);
       this.dustLight.set(0xffffff).lerp(this.sun.color, 0.35).multiplyScalar(1 - 0.62 * this.nightAmt); this.fxN.light.copy(this.dustLight); // дим і пил: темніші вночі, теплі на заході
@@ -1813,6 +1815,7 @@ void main(){
   private beam: THREE.Mesh | null = null;
   private mistAmt = 0; private mist: THREE.Mesh[] = [];
   private grassChunks: THREE.InstancedMesh[] = [];
+  private followV = new THREE.Vector3(); private dragging = false;
   private shake = 0; private shakeV = new THREE.Vector3();
   private flashA = 0; private flashEl = Object.assign(document.createElement('div'), { style: 'position:absolute;inset:0;background:#fff3d6;opacity:0;pointer-events:none' });
   private frus = new THREE.Frustum(); private frusM = new THREE.Matrix4(); private frusS = new THREE.Sphere(new THREE.Vector3(), 1.3);
@@ -1854,6 +1857,26 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     for (let i = 0; i < 6; i++) { const p = this.trail[this.trail.length - 1 - i]; if (p) P[6 + i].set(p.x, p.z, 0.8 * (1 - (now - p.t) / 3), 0); else P[6 + i].z = 0; }
   }
   /** Видимий промінь ліхтаря (несправжнє об'ємне світло): адитивний конус, яскравіший біля бійця й м'який по краях. */
+  private flies?: THREE.Points;
+  /** Світлячки вночі в лісі й біля озера: 48 цяток кружляють біля камери, блимають. */
+  private updateFlies() {
+    const on = this.nightAmt > 0.5 && (this.state.biome === 'forest' || this.state.biome === 'lake') && this.quality !== 'low';
+    if (!on) { if (this.flies) this.flies.visible = false; return; }
+    if (!this.flies) {
+      const n = 48, g = new THREE.BufferGeometry(), p = new Float32Array(n * 3), r = new Float32Array(n);
+      for (let i = 0; i < n; i++) { p[i * 3] = (Math.random() - 0.5) * 30; p[i * 3 + 1] = 0.4 + Math.random() * 1.6; p[i * 3 + 2] = (Math.random() - 0.5) * 30; r[i] = Math.random() * 100; }
+      g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aR', new THREE.BufferAttribute(r, 1));
+      const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uT: { value: 0 }, uC: { value: new THREE.Vector3() } },
+        vertexShader: `uniform float uT; uniform vec3 uC; attribute float aR; varying float vA;
+          void main(){ vec3 p = position; p.xz = uC.xz + mod(p.xz - uC.xz + 15.0, 30.0) - 15.0; p.x += sin(uT*0.7+aR)*0.6; p.z += cos(uT*0.5+aR*1.3)*0.6; p.y += sin(uT*1.1+aR*2.0)*0.25 + uC.y;
+            vA = 0.15 + 0.85 * pow(max(0.0, sin(uT*1.7+aR*5.0)), 2.0); vec4 mv = modelViewMatrix*vec4(p,1.0); gl_PointSize = 150.0/(-mv.z); gl_Position = projectionMatrix*mv; }`,
+        fragmentShader: `varying float vA; void main(){ float d = length(gl_PointCoord-0.5); gl_FragColor = vec4(vec3(0.85,1.0,0.4)*vA*1.6, 1.0)*pow(smoothstep(0.5,0.0,d), 1.5); }` });
+      this.flies = new THREE.Points(g, mat); this.flies.frustumCulled = false; this.scene.add(this.flies);
+    }
+    this.flies.visible = true;
+    const u = (this.flies.material as THREE.ShaderMaterial).uniforms; u.uT.value = this.clock.elapsedTime; const t = this.controls.target; u.uC.value.set(t.x, this.hs(t.x, t.z), t.z);
+  }
+
   private makeBeam() {
     const H = 7, g = new THREE.ConeGeometry(1.7, H, 24, 1, true); g.translate(0, -H / 2, 0); g.rotateX(-Math.PI / 2);
     const mat = new THREE.ShaderMaterial({
@@ -2117,6 +2140,8 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
 
   getQuality() { return this.quality; }
   getAutoCam() { return this.autoCam; }
+  follow = (() => { try { return localStorage.getItem('alien-pressure:follow') === '1'; } catch { return false; } })();
+  setFollow(on: boolean) { this.follow = on; try { localStorage.setItem('alien-pressure:follow', on ? '1' : '0'); } catch { /* ignore */ } }
   setAutoCam(on: boolean) {
     this.autoCam = on;
     if (!on) this.focus = null;
@@ -2131,6 +2156,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       this.camera.position.copy(t).addScaledVector(off, nd / Math.max(d, 1e-4));
       if (Math.abs(this.zoomGoal - nd) < 0.02) this.zoomGoal = null;
     }
+    if (this.follow && !this.dragging) { const id = this.state.selectedId, m = id != null ? this.unitMeshes.get(id) : undefined; if (m && (this.vel.get(id!) ?? 0) > 0.3) this.focus = this.followV.set(m.position.x, 0, m.position.z); } // камера за бійцем, поки той іде
     if (!this.focus) return;
     const t = this.controls.target, k = 1 - Math.exp(-3 * dt);
     const dx = (this.focus.x - t.x) * k, dz = (this.focus.z - t.z) * k;
@@ -2933,6 +2959,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   /** Повне звільнення: інакше кожна місія лишала в пам'яті сцену й WebGL-контекст (~3,7 МБ, після ~16 місій браузер скидає контексти). */
   dispose() {
     this.flashEl.remove();
+    if (this.flies) { this.flies.geometry.dispose(); (this.flies.material as THREE.Material).dispose(); }
     this.disposed = true;
     setAmbient(null);
     cancelAnimationFrame(this.raf);
