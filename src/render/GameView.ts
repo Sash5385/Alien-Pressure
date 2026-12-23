@@ -1,6 +1,6 @@
 import { uniformOf } from '../game/uniform';
 import { catOf } from '../game/catalog';
-import { weatherOf, type Weather } from '../game/weather';
+import { weatherNow, weatherOf, type Weather } from '../game/weather';
 export { weatherOf, type Weather };
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -11,7 +11,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { STEP, type GameState, type Unit } from '../game/types';
 import { hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
-import { sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
+import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
 import { Particles, explosionFx, fireEmit } from './fx';
 import { applyTwoHands, EYE_MATS, gunForWeapon, spawnCover, spawnModel, type Spawned } from './models';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -359,6 +359,11 @@ export class GameView {
       DEW.value += ((this.quality === 'low' ? 0 : this.mistAmt) - DEW.value) * Math.min(1, rawDt);
       if (this.hoverSq.visible) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 5); this.hoverSq.scale.setScalar(1 + k * 0.12); (this.hoverSq.material as THREE.MeshBasicMaterial).opacity = 0.45 + k * 0.4; }
       WIND.uGust.value += ((this.weatherOn && this.getWeather() === 'rain' ? 1.7 : 1) - WIND.uGust.value) * Math.min(1, rawDt * 0.5);
+      if (this.frameNo % 30 === 15 && this.weatherOn && weatherNow(this.state) === 'rain') { // дощ по дахах: гучніше біля будинків
+        const s = this.state, tx = Math.floor(this.controls.target.x), tz = Math.floor(this.controls.target.z); let best = 99;
+        for (let y = Math.max(0, tz - 8); y <= Math.min(s.size - 1, tz + 8); y += 2) for (let x = Math.max(0, tx - 8); x <= Math.min(s.size - 1, tx + 8); x += 2) { const lk = s.look[y][x]; if (lk === 'house' || lk === 'wall' || lk === 'window') best = Math.min(best, Math.hypot(x - tx, y - tz)); }
+        roofRain(Math.max(0, 1 - best / 9));
+      }
       if (this.frameNo % 30 === 0) { const k = 2 + 3 * this.nightAmt; for (const em of EYE_MATS) em.emissiveIntensity = k; } // очі прибульців яскравіші вночі
       if (this.state.status === 'won' && !this.cheered) { this.cheered = true; let i = 0; for (const v of this.state.units) if (v.team === 'human' && v.hp > 0 && !v.down) this.play(v.id, i++ % 2 ? 'Yes' : 'Wave'); } // перемога: загін радіє
       if (this.frameNo % 30 === 0) for (const v of this.state.units) if (v.team === 'alien' && v.hp > 0 && !v.alert && this.anim.get(v.id) === 'Idle' && Math.random() < 0.06 && this.unitMeshes.get(v.id)?.visible) this.play(v.id, 'No', true); // прибулець у спокої крутить головою — принюхується
@@ -1639,7 +1644,7 @@ void main(){
       this.lastPos.set(u.id, key);
       const q: Sfx[] = [];
       const pa = this.lastAmmo.get(u.id), ph = this.lastHp.get(u.id), ps = this.lastStance.get(u.id);
-      if (pa !== undefined && u.ammo > pa) { q.push('reload'); this.reloadAt.set(u.id, this.clock.elapsedTime); }
+      if (pa !== undefined && u.ammo > pa) { q.push('reload'); this.reloadAt.set(u.id, this.clock.elapsedTime); this.say(u, ['Перезаряджаю!', 'Прикрийте, міняю магазин!', 'Магазин!'], 0.5); }
       if (this.lastBleed.get(u.id) && !u.bleeding) q.push('bandage');
       if (ph !== undefined && u.hp > ph) { q.push('heal'); const md = this.state.units.find(v => v.team === 'human' && v.cls === 'medic' && v.hp > 0 && v.id !== u.id && Math.max(Math.abs(v.x - u.x), Math.abs(v.y - u.y)) <= 1); if (md) { this.reloadAt.set(md.id, this.clock.elapsedTime); } } // той, хто лікує, схиляється до пораненого
       if (ps !== undefined && ps !== u.stance) q.push(u.stance === 'prone' ? 'stanceProne' : 'stance');
@@ -1757,7 +1762,9 @@ void main(){
       const u = this.state.units.find(v => v.id === id);
       if (u && isVisible(this.state, u)) { this.floatText(u.x + 0.5, u.y + 0.5, '!', '#ffd34d', 0.4); any = true; }
     }
-    if (any) { sfx('alert'); setTimeout(() => sfx('radio'), 380); }
+    if (any) { sfx('alert'); setTimeout(() => sfx('radio'), 380);
+      const al = this.state.units.find(v => v.id === ids[0]), hs = this.state.units.filter(v => v.team === 'human' && v.hp > 0);
+      if (al && hs.length) { const h = hs.reduce((b, v) => Math.hypot(v.x - al.x, v.y - al.y) < Math.hypot(b.x - al.x, b.y - al.y) ? v : b); setTimeout(() => this.say(h, ['Контакт!', 'Нас помітили!', 'Ворог попереду!'], 0.8), 700); } }
   }
 
   /** Шаги: два за клетку, тише вдали от камеры; пришельцы тяжелее (ниже тоном). */
@@ -2195,6 +2202,18 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   camSens = (() => { try { return Number(localStorage.getItem('alien-pressure:sens')) || 1; } catch { return 1; } })();
   setCamSens(v: number) { this.camSens = v; this.controls.rotateSpeed = v; this.controls.panSpeed = v; this.controls.zoomSpeed = v; try { localStorage.setItem('alien-pressure:sens', String(v)); } catch { /* ignore */ } } // чутливість камери
   follow = (() => { try { return localStorage.getItem('alien-pressure:follow') === '1'; } catch { return false; } })();
+  voice = (() => { try { return localStorage.getItem('alien-pressure:voice') !== '0'; } catch { return true; } })(); // репліки бійців
+  setVoice(on: boolean) { this.voice = on; try { localStorage.setItem('alien-pressure:voice', on ? '1' : '0'); } catch { /* ignore */ } }
+  private sayT = new Map<number, number>(); private sayAll = -9;
+  /** Коротка репліка бійця над головою + клацання рації; не частіше ніж раз на 7 с у бійця й 2,5 с загалом. */
+  private say(u: Unit, lines: string[], p = 0.6) {
+    if (!this.voice || u.team !== 'human' || u.hp <= 0 || !this.sndReady) return;
+    const now = this.clock.elapsedTime;
+    if (now - this.sayAll < 2.5 || now - (this.sayT.get(u.id) ?? -99) < 7 || Math.random() > p) return;
+    this.sayAll = now; this.sayT.set(u.id, now);
+    this.floatText(u.x + 0.5, u.y + 0.5, lines[Math.floor(Math.random() * lines.length)], '#e8f4ff', 0.55, true);
+    sfx('radio', { pan: this.panOf(u.x + 0.5, u.y + 0.5) });
+  }
   setFollow(on: boolean) { this.follow = on; try { localStorage.setItem('alien-pressure:follow', on ? '1' : '0'); } catch { /* ignore */ } }
   setAutoCam(on: boolean) {
     this.autoCam = on;
@@ -2638,7 +2657,8 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       if (t.team === 'human') try { navigator.vibrate?.(r.killed ? [60, 40, 90] : 35); } catch { /* */ } // телефон вібрує, коли влучили по бійцю
       this.floatText(t.x + 0.5, t.y + 0.5, `−${r.dmg}`, '#ff6b6b');
       if (r.hit) { this.spray(new THREE.Vector3(t.x + 0.5, this.eye(t) + this.uy(t) - 0.2, t.y + 0.5), new THREE.Vector3(a.x + 0.5, 0, a.y + 0.5), t.team === 'alien' ? 0x4fbf2a : 0x8a1212); this.knockback(t, a, r.killed ? 0.3 : 0.16); } // у прибульців кров зелена
-      if (!r.killed) this.play(t.id, 'HitReact', true);
+      if (!r.killed) { this.play(t.id, 'HitReact', true); this.say(t, ['Мене зачепило!', 'Ай! Зачепило!', 'Я поранений!'], 0.7); }
+      if (r.killed && a.team === 'human') this.say(a, ['Готовий!', 'Мінус один.', 'Ліквідовано!', 'Є!'], 0.55);
       this.hitFlash(new THREE.Vector3(t.x + 0.5, this.eye(t) + this.uy(t) - 0.25, t.y + 0.5));
     } else this.coverSparks(t, a);
     if (!r.hit) this.floatText(t.x + 0.5, t.y + 0.5, r.suppress ? 'придушений' : 'повз', r.suppress ? '#ffd34d' : '#c9ced3');
@@ -2933,15 +2953,15 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     if (u && t) faceToward(u, t.x, t.y);
   }
 
-  private floatText(x: number, z: number, text: string, color: string, dy = 0) {
+  private floatText(x: number, z: number, text: string, color: string, dy = 0, wide = false) {
     const cv = document.createElement('canvas');
-    cv.width = 128; cv.height = 64;
+    cv.width = wide ? 512 : 128; cv.height = 64;
     const g = cv.getContext('2d')!;
-    g.font = 'bold 40px system-ui'; g.textAlign = 'center'; g.fillStyle = color;
+    g.font = wide ? 'italic 600 30px system-ui' : 'bold 40px system-ui'; g.textAlign = 'center'; g.fillStyle = color;
     g.strokeStyle = '#000'; g.lineWidth = 5;
-    g.strokeText(text, 64, 44); g.fillText(text, 64, 44);
+    g.strokeText(text, cv.width / 2, 44); g.fillText(text, cv.width / 2, 44);
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthTest: false }));
-    sprite.scale.set(1.6, 0.8, 1);
+    sprite.scale.set(wide ? 4.4 : 1.6, wide ? 0.55 : 0.8, 1);
     sprite.position.set(x, 1.6 + dy + this.hy(Math.floor(x), Math.floor(z)), z);
     this.scene.add(sprite);
     this.floats.push({ sprite, t: 0 });

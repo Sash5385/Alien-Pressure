@@ -35,6 +35,7 @@ let amb: { src: AudioBufferSourceNode; gain: GainNode; base: number } | null = n
 export function setAmbient(kind: 'rain' | 'wind' | 'water' | 'drone' | null) {
   if (kind === 'drone') kind = null; // постійний гул у руїнах прибрано
   if (amb) { try { amb.src.stop(); } catch { /* уже остановлен */ } amb.src.disconnect(); amb = null; }
+  if (roof) { try { roof.src.stop(); } catch { /* */ } roof.src.disconnect(); roof = null; }
   if (!kind) return;
   const c = ac();
   if (!c || !bus) return;
@@ -49,7 +50,16 @@ export function setAmbient(kind: 'rain' | 'wind' | 'water' | 'drone' | null) {
   src.connect(f).connect(g).connect(bus);
   src.start();
   amb = { src, gain: g, base: cfg[2] };
+  if (kind === 'rain') { // стукіт по дахах: нижчий шар, гучність задає roofRain()
+    const s2 = c.createBufferSource(); s2.buffer = buf; s2.loop = true; s2.playbackRate.value = 0.7;
+    const f2 = c.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 950; f2.Q.value = 1.4;
+    const g2 = c.createGain(); g2.gain.value = 0;
+    s2.connect(f2).connect(g2).connect(bus); s2.start(); roof = { src: s2, gain: g2 };
+  }
 }
+let roof: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+/** Дощ по дахах: k 0..1 — наскільки близько камера до будинків. */
+export function roofRain(k: number) { const c = ac(); if (roof && c) roof.gain.gain.setTargetAtTime(muted ? 0 : 0.05 * k, c.currentTime, 0.6); }
 
 let musicWanted = false;
 export function setMuted(m: boolean) {
