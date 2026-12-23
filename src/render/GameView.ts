@@ -1,3 +1,4 @@
+import { uniformOf } from '../game/uniform';
 import { catOf } from '../game/catalog';
 import { weatherOf, type Weather } from '../game/weather';
 export { weatherOf, type Weather };
@@ -1511,10 +1512,12 @@ void main(){
     this.rigs.set(u.id, sp);
     this.play(u.id, 'Idle');
     this.addRim(sp.obj, u.team === 'human' ? 0xcfe6ff : 0xa8ffb0);
+    const UNI = uniformOf();
     if (u.team === 'human') { // силует крізь стіни: малюється лише там, де бійця щось закриває
       const sil: THREE.SkinnedMesh[] = [];
       sp.obj.traverse(c => { const sm = c as THREE.SkinnedMesh; if (!(sm as THREE.Mesh).isMesh) return; if (sm.isSkinnedMesh) sil.push(sm);
-        for (const mm of ([] as THREE.Material[]).concat(sm.material)) { mm.stencilWrite = true; mm.stencilRef = 1; mm.stencilZPass = THREE.ReplaceStencilOp; } }); // видимий боєць позначає свої пікселі
+        for (const mm of ([] as THREE.Material[]).concat(sm.material)) { mm.stencilWrite = true; mm.stencilRef = 1; mm.stencilZPass = THREE.ReplaceStencilOp;
+          const sc = mm as THREE.MeshStandardMaterial; if (sc.color && (mm.name === 'Character_Main' || mm.name === 'Pants')) sc.color.setHex(mm.name === 'Pants' ? UNI.pants : UNI.shirt); } }); // видимий боєць позначає свої пікселі; колір форми
       for (const sm of sil) { const s2 = new THREE.SkinnedMesh(sm.geometry, this.silMat); s2.bind(sm.skeleton, sm.bindMatrix); s2.renderOrder = 5; s2.frustumCulled = false; s2.castShadow = false; s2.userData.sil = true; s2.visible = false; sm.parent!.add(s2); s2.position.copy(sm.position); s2.quaternion.copy(sm.quaternion); s2.scale.copy(sm.scale); }
     }
     this.addBlob(sp.obj);

@@ -1,3 +1,4 @@
+import { loadUniform, saveUniform, UNIFORMS } from './game/uniform';
 import { useState } from 'react';
 import { CLASS_IDS, CLASSES } from './game/classes';
 import { LOCATIONS } from './game/locations';
@@ -42,6 +43,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
   const narrow = typeof window !== 'undefined' && window.innerWidth < 600;
   const ids = deploy.filter(id => c.roster.some(s => s.id === id));
 
+  const [uni, setUni] = useState(loadUniform);
   const act = (fn: (x: Campaign) => string | null) => {
     const c2 = structuredClone(c);
     const err = fn(c2);
@@ -181,6 +183,9 @@ export function Camp({ c, onChange, onStart, onMenu }: {
         <button style={{ ...btn(achOpen), padding: '8px 10px', fontSize: 13 }} onClick={() => { setAchOpen(true); if (c.achNew?.length) act(x => { x.achNew = []; return null; }); }}>🏆 Досягнення ({(c.ach ?? []).length}/{ACH.length}){c.achNew?.length ? ` · нових ${c.achNew.length}` : ''}</button>
         {c.mapSize >= 640 && <button style={{ ...btn(worldMap), padding: '8px 10px', fontSize: 13 }} onClick={() => setWorldMap(true)}>🗺 Карта світу ({(c.cleared ?? []).length}/{LOCATIONS.length})</button>}
         </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12 }}><span style={{ opacity: 0.7 }}>Форма загону</span>
+          {UNIFORMS.map(f => <button key={f.id} title={f.name} onClick={() => { saveUniform(f.id); setUni(f.id); }} style={{ width: 28, height: 28, borderRadius: '50%', cursor: 'pointer', padding: 0, border: uni === f.id ? '3px solid #ffe14a' : '2px solid #16213a', background: `linear-gradient(180deg, #${f.shirt.toString(16).padStart(6, '0')} 55%, #${f.pants.toString(16).padStart(6, '0')} 55%)` }} />)}
+          <span style={{ opacity: 0.7 }}>{UNIFORMS.find(f => f.id === uni)?.name}</span></div>
       </div>
       </>)}
       {equipTab && (() => { const sd = c.roster.find(x => x.id === selId) ?? c.roster[0]; if (!sd) return null; return <Equip c={c} soldier={sd} tab={equipTab} onClose={() => setEquipTab(null)}
