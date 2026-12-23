@@ -74,6 +74,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
 type Quality = 'high' | 'mid' | 'low';
 const RIM = { value: 0.3 }; // сила обвідки бійців
 const GROUND_CLOUD = { value: 0 }; // скільки хмар (0–1): по землі пливуть їхні тіні
+const GROUND_SKY = { value: new THREE.Color(0x9fb6c8) }; // колір неба для відбиття в калюжах
 const GROUND_WET = { value: 0 }; // 1 — дощ: земля блищить, у калюжах кола від крапель
 
 export class GameView {
@@ -341,7 +342,7 @@ export class GameView {
       this.perfGovernor(rawDt);
       this.stepRain(dt);
       if (this.skyU) this.skyU.uTime.value = this.clock.elapsedTime;
-      this.todT += rawDt; if (this.todT > 0.4) { this.todT = 0; if (this.state.todOn) this.applyTod(this.state.tod ?? 0.5); if (this.lampLights.length) this.updateLampLights(); this.updateSoundScape(); }
+      this.todT += rawDt; if (this.todT > 0.4) { this.todT = 0; GROUND_SKY.value.copy((this.scene.fog as THREE.Fog).color).lerp(this.hemi.color, 0.4); if (this.state.todOn) this.applyTod(this.state.tod ?? 0.5); if (this.lampLights.length) this.updateLampLights(); this.updateSoundScape(); }
       tickWind(this.clock.elapsedTime); this.updateGrassPush();
       for (const c of this.highlight.children) if (c.userData.pulse) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 4); c.scale.setScalar(1 + 0.12 * k); ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.14 + 0.24 * (1 - k); }
       { const tg = this.controls.target, R = Math.max(24, this.camera.position.distanceTo(tg) * 1.1) + 9; for (const g of this.grassChunks) g.visible = (g.userData.gc.x - tg.x) ** 2 + (g.userData.gc.y - tg.z) ** 2 < R * R; } // далека трава дрібна — не малюємо
@@ -1089,10 +1090,10 @@ export class GameView {
     const sandCol = { ruins: [0.5, 0.45, 0.38], forest: [0.42, 0.32, 0.18], lake: [0.72, 0.64, 0.42] }[biome];
     ground.customProgramCacheKey = () => 'ground-soft';
     ground.onBeforeCompile = sh => { // грунт и песок вместо зелени по маске вершин; у воды бегущая пена по уровню воды
-      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uWet = GROUND_WET; sh.uniforms.uCloud = GROUND_CLOUD; sh.uniforms.tGrass = { value: tGrass }; sh.uniforms.tDirt = { value: tDirt }; sh.uniforms.uSand = { value: new THREE.Vector3(...sandCol) };
+      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uWet = GROUND_WET; sh.uniforms.uSkyRef = GROUND_SKY; sh.uniforms.uCloud = GROUND_CLOUD; sh.uniforms.tGrass = { value: tGrass }; sh.uniforms.tDirt = { value: tDirt }; sh.uniforms.uSand = { value: new THREE.Vector3(...sandCol) };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float sand; varying float vSand; varying vec3 vW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = sand; vW = (modelMatrix * vec4(position, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSand; varying vec3 vW; uniform float uTime; uniform float uWet; uniform float uCloud; uniform vec3 uSand; uniform sampler2D tGrass; uniform sampler2D tDirt;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSand; varying vec3 vW; uniform float uTime; uniform float uWet; uniform vec3 uSkyRef; uniform float uCloud; uniform vec3 uSand; uniform sampler2D tGrass; uniform sampler2D tDirt;')
         .replace('#include <color_fragment>', `#include <color_fragment>
 vec3 gdet = texture2D(tGrass, vW.xz * 0.4).rgb, ddet = texture2D(tDirt, vW.xz * 0.4).rgb;
 diffuseColor.rgb *= mix(vec3(1.0), gdet * 1.9, 0.85);
@@ -1112,7 +1113,7 @@ if (uWet > 0.0) { // дощ: усе темніше й глянцевіше, у �
   vec2 cell = floor(vW.xz * 2.2), f = fract(vW.xz * 2.2) - 0.5; float ph = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
   float r = fract(uTime * 0.9 + ph), ring = (1.0 - smoothstep(0.0, 0.05, abs(length(f) - r * 0.45))) * (1.0 - r);
   diffuseColor.rgb += vec3(0.5, 0.55, 0.6) * ring * pud * 0.35;
-}`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.55, uWet * 0.6); roughnessFactor = mix(roughnessFactor, 0.08, pud);');
+}`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.55, uWet * 0.6); roughnessFactor = mix(roughnessFactor, 0.08, pud);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (pud > 0.0) { float fr = 0.25 + 0.75 * pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.0); totalEmissiveRadiance += uSkyRef * pud * fr * 0.3; } // калюжі відбивають небо');
     };
     ground.needsUpdate = true;
     this.buildGround();
@@ -1740,6 +1741,7 @@ void main(){
     const pitch = u.team === 'alien' ? (heavy ? 0.7 : 0.85) : 1;
     const sv = this.state.terrain[u.y]?.[u.x] === 'water' ? 'water' : this.state.bidx && this.state.bidx[u.y * this.state.size + u.x] > 0 ? 'floor' : this.state.roadm?.[u.y * this.state.size + u.x] ? 'road' : 'grass', pan = this.panOf(u.x + 0.5, u.y + 0.5);
     sfx('step', { vol, pitch, variant: sv, pan });
+    if (u.team === 'alien' && heavy && sv !== 'water' && sv !== 'floor' && isVisible(this.state, u)) this.decal(u.x + 0.5 + (Math.random() - 0.5) * 0.3, u.y + 0.5 + (Math.random() - 0.5) * 0.3, 0x2a241c, 0.16 + Math.random() * 0.08, 0.32); // важкий прибулець лишає вм'ятини
     setTimeout(() => sfx('step', { vol: vol * 0.8, pitch: pitch * 0.92, variant: sv, pan }), 1000 / speedOf(u) / 2);
     this.footprint(u);
   }
@@ -2666,6 +2668,17 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       let near = false;
       for (const v of s.units) { if (v.hp <= 0) continue; const dd = Math.hypot(v.x + 0.5 - to.x, v.y + 0.5 - to.z); if (dd < (res.r ?? BLAST) + 3) { this.recoil.set(v.id, 1.4); if (v.team === 'human' && dd < (res.r ?? BLAST) + 1.5) near = true; } } // здригаються від вибуху поруч
       if (near) sfx('ring');
+      { const R = Math.ceil((res.r ?? BLAST) + 1); let dust = 0; // кіптява на стінах поруч із вибухом
+        for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+          const x = res.x + dx, y = res.y + dy, lk = s.look[y]?.[x];
+          if (!lk || !['house', 'wall', 'container', 'window', 'door'].includes(lk) || s.cover[y]?.[x] === 'none' || Math.hypot(dx, dy) > R) continue;
+          const d = new THREE.Vector3(to.x - (x + 0.5), 0, to.z - (y + 0.5)); if (d.lengthSq() < 0.01) continue; d.normalize();
+          const m = new THREE.Mesh(new THREE.CircleGeometry(0.32 + Math.random() * 0.15, 12), new THREE.MeshBasicMaterial({ color: 0x14110e, transparent: true, opacity: 0.5 * (1 - Math.hypot(dx, dy) / (R + 1)), depthWrite: false }));
+          m.position.set(x + 0.5 + d.x * 0.52, this.hy(x, y) + 0.45 + Math.random() * 0.3, y + 0.5 + d.z * 0.52); m.lookAt(to.x, m.position.y, to.z); m.userData.tile = `${x},${y}`;
+          this.scene.add(m); this.decals.push(m);
+          if (lk === 'house' && dust++ < 3) this.burst(new THREE.Vector3(x + 0.5, this.hy(x, y) + 2.2, y + 0.5), 0xa89c86, 14, 0.9, 1100); // з даху сиплеться пил
+        }
+        while (this.decals.length > 80) { const o = this.decals.shift()!; this.scene.remove(o); o.traverse(c => { const cm = c as THREE.Mesh; cm.geometry?.dispose(); (cm.material as THREE.Material | undefined)?.dispose?.(); }); } }
       if (s.terrain[res.y]?.[res.x] !== 'water' && this.state.biome !== 'ruins') for (let i = 0; i < 4; i++) { // кілька вогників у траві на 3–6 с
         const a = Math.random() * 6.28, rr = Math.random() * (res.r ?? BLAST) * 0.8, x = to.x + Math.cos(a) * rr, z = to.z + Math.sin(a) * rr, tx = Math.floor(x), tz = Math.floor(z);
         if (s.terrain[tz]?.[tx] === 'ground') this.embers.push({ x, y: this.hs(x, z), z, t0: this.clock.elapsedTime, life: 3 + Math.random() * 3 });
