@@ -153,3 +153,15 @@ test('місія дня однакова для того самого дня', (
   assert.deepEqual([a.objective, a.biome, a.rng, a.roster.map(s => s.name)], [b.objective, b.biome, b.rng, b.roster.map(s => s.name)]);
   assert.notEqual(a.rng, c.rng);
 });
+
+test('руїни: розбитий корабель стоїть на карті й не на зоні висадки', () => {
+  let withShip = 0;
+  for (const rng of [11, 222, 3333, 44444, 555]) {
+    const s = mission({ rng });
+    const cells: [number, number][] = [];
+    for (let y = 0; y < s.size; y++) for (let x = 0; x < s.size; x++) if (s.look[y][x] === 'ship') { cells.push([x, y]); assert.equal(s.cover[y][x], 'full'); }
+    if (cells.length) withShip++;
+    for (const u of living(s, 'human')) assert.notEqual(s.look[u.y][u.x], 'ship');
+  }
+  assert.ok(withShip >= 4, `корабель лише на ${withShip}/5 картах`);
+});

@@ -176,6 +176,16 @@ function genMap(rng: { rng: number }, biome: Biome, n: number, missionNo: number
       }
       for (let i = 0; i < 5; i++) house(3, rand(rng) < 0.5 ? 3 : 2);
       rocks(Math.round(6 * f));
+      // розбитий корабель прибульців: еліпс 6×3 клітинки повного укриття (не руйнується), не на зоні висадки
+      for (let tr = 0; tr < 12; tr++) {
+        const cx = 5 + Math.floor(rand(rng) * (n - 10)), cy = 6 + Math.floor(rand(rng) * Math.max(1, maxY - 11)), rx = 2.6, ry = 1.25;
+        const cells: [number, number][] = [];
+        for (let y = cy - 2; y <= cy + 2; y++) for (let x = cx - 3; x <= cx + 3; x++) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1) cells.push([x, y]);
+        if (zone && cells.some(([x, y]) => x >= zone.x - 2 && x < zone.x + zone.w + 2 && y >= zone.y - 2 && y < zone.y + zone.h + 2)) continue;
+        if (cells.some(([x, y]) => look[y]?.[x] === 'house' || terrain[y]?.[x] === 'water')) continue;
+        for (const [x, y] of cells) { cover[y][x] = 'full'; look[y][x] = 'ship'; }
+        break;
+      }
     } else {
       if (biome === 'lake') {
         // река с извилистыми берегами и бродами

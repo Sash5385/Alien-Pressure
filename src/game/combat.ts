@@ -225,7 +225,7 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
   let broken: ShotResult['broken'];
   if (a.kind === 'heavy') {
     const cs = coverSource(s, a, t);
-    if (cs && !cs.trench && s.look[cs.y][cs.x] !== 'rock' && s.look[cs.y][cs.x] !== 'house') { s.cover[cs.y][cs.x] = 'none'; broken = { x: cs.x, y: cs.y }; }
+    if (cs && !cs.trench && s.look[cs.y][cs.x] !== 'rock' && s.look[cs.y][cs.x] !== 'house' && s.look[cs.y][cs.x] !== 'ship') { s.cover[cs.y][cs.x] = 'none'; broken = { x: cs.x, y: cs.y }; }
   }
   const ptxt = part ? ` [${PART_NAME[part]}${part === 'head' && headSave ? ' — важке поранення' : part === 'head' && killed ? ' — смерть' : part !== 'head' && part !== 'torso' ? (part.startsWith('arm') ? ' — рука виведена' : ' — нога виведена') : part === 'torso' ? ' — уповільнення' : ''}]` : '';
   const wtxt = ptxt + (wound === 'bleed' ? ', кровотеча' : wound === 'fracture' ? ', перелом' : '');

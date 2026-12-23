@@ -6,7 +6,7 @@ export type WeaponId = string; // 'rifle'|'smg'|'shotgun'|'sniper'|'launcher'|'m
 export type LaunchKind = 'ugl' | 'launcher' | 'mortar' | 'ags';
 export type ArmorId = string; // 'none'|'vest'|'plate'|'exo' и новые виды из game/weapons.ts
 export const STEP = 0.55; // высота одного уровня рельефа, в клетках
-export type Look = '' | 'tree' | 'bush' | 'rock' | 'house' | 'crate' | 'container' | 'bags' | 'wall' | 'window' | 'car' | 'door';
+export type Look = '' | 'tree' | 'bush' | 'rock' | 'house' | 'crate' | 'container' | 'bags' | 'wall' | 'window' | 'car' | 'door' | 'ship';
 export type LootKind = 'mag' | 'gren' | 'mat' | 'kit' | 'wpn' | 'smoke' | 'gear';
 export interface Loot { x: number; y: number; kind: LootKind; n: number; sm?: string; raid?: boolean; w?: WeaponId; ammo?: number; warn?: boolean }
 export interface Stash { x: number; y: number; opened: boolean; items: { kind: LootKind; n: number; w?: WeaponId; ammo?: number; sm?: string }[]; big?: boolean }

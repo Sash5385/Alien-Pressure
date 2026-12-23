@@ -15,6 +15,7 @@ import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audi
 import { Particles, explosionFx, fireEmit } from './fx';
 import { applyTwoHands, EYE_MATS, gunForWeapon, spawnCover, spawnModel, type Spawned } from './models';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { buildShip } from './ship';
 import { sway, tickWind, WIND, windBlast, windVec } from './wind';
 import { Leaves } from './leaves';
 import { bushGeo as mkBush, containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo, oakGeo, pineGeo, rockGeo as mkRock } from './props';
@@ -360,6 +361,19 @@ export class GameView {
       DEW.value += ((this.quality === 'low' ? 0 : this.mistAmt) - DEW.value) * Math.min(1, rawDt);
       if (this.hoverSq.visible) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 5); this.hoverSq.scale.setScalar(1 + k * 0.12); (this.hoverSq.material as THREE.MeshBasicMaterial).opacity = 0.45 + k * 0.4; }
       WIND.uGust.value += ((this.weatherOn && this.getWeather() === 'rain' ? 1.7 : 1) - WIND.uGust.value) * Math.min(1, rawDt * 0.5);
+      if (this.quality !== 'low' && this.weatherOn) { // світлячки вночі над травою; на світанку й заході — пилинки в променях
+        const w = this.getWeather(), night = this.nightAmt > 0.55 && w !== 'rain', gold = (w === 'dusk' || w === 'dawn') && this.nightAmt < 0.5;
+        if (night || gold) { this.motesT -= dt; if (this.motesT <= 0) { this.motesT = night ? 0.05 : 0.07;
+          const tg = this.controls.target, a = Math.random() * 6.283, r = 2 + Math.random() * 11, x = tg.x + Math.cos(a) * r, z = tg.z + Math.sin(a) * r, n = this.state.size;
+          if (x > 0 && z > 0 && x < n && z < n) this.fxA.spawn(night
+            ? { x, y: this.hs(x, z) + 0.3 + Math.random() * 0.9, z, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.3) * 0.12, vz: (Math.random() - 0.5) * 0.3, size: 0.14, grow: 0, life: 2.6 + Math.random() * 2, c0: 0xd8ff6a, c1: 0x9adf3a, a: 0.9, drag: 0, buoy: 0.02 }
+            : { x, y: this.hs(x, z) + 0.4 + Math.random() * 2.2, z, vx: 0.05, vy: 0.02, vz: 0.03, size: 0.05, grow: 0, life: 4, c0: 0xffe0a0, c1: 0xffc070, a: 0.35, drag: 0, buoy: 0, wind: 0.6 }); } }
+      }
+      if (this.ship) { // корабель: шви мерехтять, з пролому й носа йде дим
+        const sh = this.ship, tt = this.clock.elapsedTime; sh.t -= dt;
+        for (const m of sh.glows) m.emissiveIntensity = 1.6 + Math.sin(tt * 2.1) * 0.5 + (Math.sin(tt * 17.3) > 0.93 ? 1.2 : 0);
+        if (sh.t <= 0) { sh.t = this.quality === 'low' ? 0.5 : 0.18; for (const p of sh.smoke) this.fxN.spawn({ x: p.x + (Math.random() - 0.5) * 0.2, y: p.y, z: p.z + (Math.random() - 0.5) * 0.2, vx: 0, vy: 0.5, vz: 0, size: 0.35, grow: 0.9, life: 4.5, c0: 0x3a3a3a, c1: 0x6a6a6a, a: 0.45, drag: 0.3, buoy: 0.25, wind: 1 }); }
+      }
       // гроза під час дощу: подвійний спалах неба й світла, грім із затримкою (наче блискавка за кілька км)
       if (this.weatherOn && this.getWeather() === 'rain') {
         this.boltT -= rawDt;
@@ -1338,9 +1352,11 @@ void main(){
       box.castShadow = box.receiveShadow = true;
       return box as THREE.Object3D;
     };
+    const shipCells: [number, number][] = [];
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const t = cover[y][x];
       const l = look[y][x];
+      if (l === 'ship') { shipCells.push([x, y]); continue; } // корабель — одна модель на всі клітинки
       if (t === 'none' || l === 'house' || this.state.beacons.some(b => b.x === x && b.y === y && !b.done) || this.state.barrels.some(b => b.x === x && b.y === y)) continue;
       const hash = Math.abs((x * 7 + y * 13 + x * y) | 0);
       const placed = (o: THREE.Object3D | null) => { if (o) { o.position.set(x + 0.5, this.hy(x, y), y + 0.5); o.rotation.y = (hash % 4) * (Math.PI / 2); } return o; };
@@ -1359,8 +1375,17 @@ void main(){
       this.scene.add(m);
       this.coverMeshes.set(`${x},${y}`, m);
     }
+    if (shipCells.length) {
+      const xs = shipCells.map(c => c[0]), ys = shipCells.map(c => c[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs) + 1, y0 = Math.min(...ys), y1 = Math.max(...ys) + 1, cx = (x0 + x1) / 2, cz = (y0 + y1) / 2;
+      const sh = buildShip(x1 - x0, y1 - y0, this.quality);
+      sh.g.position.set(cx, Math.min(...shipCells.map(([x, y]) => this.hy(x, y))), cz);
+      this.scene.add(sh.g); this.ship = { smoke: sh.smoke.map(v => v.add(sh.g.position)), glows: sh.glows, t: 0 };
+    }
     this.batchCover();
   }
+  private motesT = 0;
+  private ship: { smoke: THREE.Vector3[]; glows: THREE.MeshStandardMaterial[]; t: number } | null = null;
 
   /** Пакетування: однакові меші укриттів (геометрія + матеріал) — один InstancedMesh замість сотень викликів. */
   private batchCover() {
@@ -2604,7 +2629,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       if (!cv || cv === 'none') continue;
       const p = new THREE.Vector3(t.x + 0.5 + ox * 0.55, this.hy(t.x + ox, t.y + oy) + (cv === 'full' ? 0.6 + Math.random() * 0.5 : 0.35 + Math.random() * 0.2), t.y + 0.5 + oy * 0.55);
       const lk = s.look?.[t.y + oy]?.[t.x + ox] ?? ''; // матеріал укриття: метал — іскри, дерево — тріски, мішки — пісок, камінь — крихта
-      const metal = lk === 'container' || lk === 'car', wood = lk === 'crate' || lk === 'tree' || lk === 'door', sand = lk === 'bags';
+      const metal = lk === 'container' || lk === 'car' || lk === 'ship', wood = lk === 'crate' || lk === 'tree' || lk === 'door', sand = lk === 'bags';
       this.burst(p, metal ? 0xfff2b0 : 0xffe08a, metal ? 16 : wood || sand ? 3 : 9, metal ? 4.2 : 3.4, 260);
       this.burst(p, wood ? 0x8a6238 : sand ? 0xc8b48a : 0x9a8e78, wood ? 9 : sand ? 18 : 12, wood ? 2.4 : 1.2, wood ? 600 : 750);
       if (wood) this.debris(p, 0x7a5532, 4, 2.2);
