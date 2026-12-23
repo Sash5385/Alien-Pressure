@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import { canInstall, install, isIos, onInstallChange, standalone } from './pwa';
 import { BUILD, VERSION } from './ui';
 
 const INK = '#16213a';
@@ -147,6 +149,8 @@ const css = `
 .tt .menu{position:relative;z-index:2;display:grid;gap:12px;width:min(480px,100%);margin-bottom:6px}
 .tt .btn{appearance:none;font:inherit;cursor:pointer;border:5px solid ${INK};border-radius:18px;padding:12px 16px;font-weight:900;font-size:clamp(15px,4.2vw,22px);letter-spacing:.04em;text-transform:uppercase;color:${INK};box-shadow:0 7px 0 ${INK};transition:transform .08s,box-shadow .08s;display:block;width:100%}
 .tt .btn:hover,.tt .btn:focus-visible{transform:translateY(-2px);box-shadow:0 9px 0 ${INK};outline:none}
+.tt .inst{appearance:none;font:inherit;margin:14px auto 0;display:block;background:rgba(255,255,255,.92);color:${INK};border:3px solid ${INK};border-radius:12px;padding:6px 12px;font-weight:800;font-size:13px;cursor:pointer;max-width:calc(100vw - 32px);box-sizing:border-box}
+.tt .inst.ios{cursor:default;font-weight:700;text-align:center}
 .tt .btn:active{transform:translateY(5px);box-shadow:0 2px 0 ${INK}}
 .tt .btn small{display:block;font-size:.55em;font-weight:700;letter-spacing:.06em;opacity:.8;text-transform:none;margin-top:2px}
 .tt .go{background:linear-gradient(180deg,#ffe14d,#ffae1f)}
@@ -169,6 +173,15 @@ function Word({ cls, children }: { cls: string; children: string }) {
 }
 
 /** Первая страница игры: комикс — яркое небо, толстые контуры, объёмные буквы. */
+function InstallHint() {
+  const [, tick] = useState(0);
+  useEffect(() => onInstallChange(() => tick(n => n + 1)), []);
+  if (standalone()) return null;
+  if (canInstall()) return <button className="inst" onClick={() => void install()} title="Значок на головному екрані, на весь екран, працює без інтернету">📲 Встановити гру</button>;
+  if (isIos()) return <div className="inst ios">📲 Щоб встановити: «Поділитися» → «На початковий екран»</div>;
+  return null;
+}
+
 export function Title({ cont, onCont, sbCont, onSbCont, midCont, onMid, onNew, onSandbox, hasSb, labels, week, onWeek, daily, onDaily }: {
   cont: string | null; onCont: () => void; sbCont: string | null; onSbCont: () => void; midCont: string | null; onMid: () => void;
   onNew: (i: number) => void; onSandbox: () => void; hasSb: boolean; labels: string[]; week: number; onWeek: () => void; daily: string; onDaily: () => void;
@@ -197,6 +210,7 @@ export function Title({ cont, onCont, sbCont, onSbCont, midCont, onMid, onNew, o
           <button className="btn d3" onClick={onWeek} title="Однакова для всіх кампанія на важкій складності: ті самі карти й бійці цього тижня">Виклик тижня<small>однаковий для всіх · важка · №{week}</small></button>
           <button className="btn sb" onClick={onSandbox} title="Уся зброя, броня й технології відкриті та безкоштовні, будь-яка місія на вибір">{hasSb ? 'Нова пісочниця' : 'Пісочниця'}<small>усе доступно: зброя, броня, будь-яка місія</small></button>
         </div>
+        <InstallHint />
         <div className="ver">v{VERSION.replace(/^v/, '')} · {BUILD}</div>
       </div>
     </div>
