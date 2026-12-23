@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Campaign } from './game/campaign';
-import { GEARS, GEAR_SLOTS, HELMETS, type Fx, type GearDef } from './game/gear';
+import { GEARS, GEAR_SLOTS, HELMETS, type GearDef } from './game/gear';
 import { ARMORS } from './game/weapons';
 import type { Soldier } from './game/types';
 import { SoldierView } from './SoldierView';
@@ -70,63 +70,146 @@ function Icon({ kind, id, size = 72 }: { kind: EquipTab; id: string; size?: numb
   return <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden="true">{G[id] ?? <text x="32" y="42" textAnchor="middle" fontSize="28">{GEARS[id]?.icon}</text>}</svg>;
 }
 
-const sign = (n: number) => (n > 0 ? '+' : '') + n;
-/** Стислий список ефектів предмета. */
-function fxList(fx: Fx, extra: string[] = []): string[] {
-  const o = [...extra];
-  if (fx.hp) o.push(`${sign(fx.hp)} HP`);
-  if (fx.aim) o.push(`${sign(fx.aim)} влуч.`);
-  if (fx.move) o.push(`${sign(fx.move)} хід`);
-  if (fx.hcut) o.push(`${fx.hcut}% погашення`);
-  if (fx.stealth) o.push(`непомітність ${Math.round(fx.stealth * 100)}%`);
-  if (fx.sight) o.push(`${sign(fx.sight)} зір`);
-  if (fx.bag) o.push(`${sign(fx.bag)} слоти`);
-  if (fx.gren) o.push(`${sign(fx.gren)} гран.`);
-  if (fx.nvg) o.push('ПНБ');
-  if (fx.radio) o.push('рація');
-  return o;
+const sign = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
+
+/** Показники предмета для порівняння: значення й чи «більше — краще». */
+type StatK = 'hp' | 'cut' | 'hcut' | 'aim' | 'move' | 'stealth' | 'sight' | 'bag' | 'gren' | 'smoke' | 'heal' | 'sta' | 'bleedRes' | 'morale' | 'kneelAim' | 'kg';
+const STAT: Record<StatK, { n: string; fmt: (v: number) => string; less?: boolean }> = {
+  hp: { n: 'Здоров’я', fmt: v => `${sign(v)} HP` },
+  cut: { n: 'Захист', fmt: v => `−${v} шкоди` },
+  hcut: { n: 'Захист голови', fmt: v => `голова −${v}% шкоди` },
+  aim: { n: 'Влучність', fmt: v => `${sign(v)}` },
+  move: { n: 'Хід', fmt: v => `${sign(v)} хід` },
+  stealth: { n: 'Непомітність', fmt: v => `непомітн. ${Math.round(v * 100)}%` },
+  sight: { n: 'Зір', fmt: v => `${sign(v)} зір` },
+  bag: { n: 'Слоти рюкзака', fmt: v => `${sign(v)}` },
+  gren: { n: 'Гранати', fmt: v => `${sign(v)}` },
+  smoke: { n: 'Димові', fmt: v => `${sign(v)}` },
+  heal: { n: 'Лікування', fmt: v => `${sign(v)}` },
+  sta: { n: 'Витривалість', fmt: v => `${sign(v)}` },
+  bleedRes: { n: 'Від кровотечі', fmt: v => `кровотеча −${Math.round(v * 100)}%` },
+  morale: { n: 'Мораль', fmt: v => `${sign(v)}` },
+  kneelAim: { n: 'Влучність з коліна', fmt: v => `${sign(v)}` },
+  kg: { n: 'Вага', fmt: v => `${Math.round(v * 10) / 10} кг`, less: true },
+};
+type Def = { name: string; desc: string; kg: number; cost: number };
+function statsOf(kind: EquipTab, id: string | null): Partial<Record<StatK, number>> & { nvg?: boolean; radio?: boolean; sling?: boolean } {
+  if (!id) return {};
+  if (kind === 'armor') { const d = ARMORS[id as keyof typeof ARMORS]; return d ? { hp: d.hp, cut: d.cut, aim: d.aim, move: d.move, stealth: d.stealth, kg: d.kg } : {}; }
+  const d = (kind === 'helm' ? HELMETS : GEARS)[id]; if (!d) return {};
+  const { nvg, radio, ...num } = d.fx; return { ...(num as Partial<Record<StatK, number>>), kg: d.kg, nvg, radio, sling: id === 'sling' };
+}
+/** Рідкість за ціною: смужка кольору на картці. */
+const tier = (cost: number) => cost === 0 ? { c: '#9aa4b4', n: 'базове' } : cost <= 3 ? { c: '#2fae4a', n: 'звичайне' } : cost <= 7 ? { c: '#2f8fff', n: 'добре' } : cost <= 10 ? { c: '#9b4dff', n: 'рідкісне' } : { c: '#ff8a1f', n: 'елітне' };
+
+/** Чіпи ефектів; з `base` — колір за тим, краще чи гірше за надягнуте. */
+function Chips({ s, base, small }: { s: ReturnType<typeof statsOf>; base?: ReturnType<typeof statsOf>; small?: boolean }) {
+  const keys = (Object.keys(STAT) as StatK[]).filter(k => k !== 'kg' && (s[k] ?? 0) !== 0);
+  const out = keys.map(k => {
+    const v = s[k] ?? 0, b = base?.[k] ?? 0, better = STAT[k].less ? v < b : v > b, same = v === b;
+    const col = !base || same ? '#e9eef6' : better ? '#d6f5dc' : '#ffdcd6', fg = !base || same ? HN.fg : better ? '#1d7a32' : '#b3261e';
+    return <span key={k} style={{ background: col, color: fg, borderRadius: 6, padding: small ? '1px 5px' : '2px 6px', fontSize: small ? 10.5 : 11.5, fontWeight: 800, whiteSpace: 'nowrap' }}>{STAT[k].fmt(v)}{k === 'aim' || k === 'gren' || k === 'bag' || k === 'heal' || k === 'sta' || k === 'morale' || k === 'smoke' || k === 'kneelAim' ? ' ' + STAT[k].n.toLowerCase() : ''}</span>;
+  });
+  if (s.nvg) out.push(<span key="nvg" style={{ background: '#e9eef6', borderRadius: 6, padding: '1px 5px', fontSize: small ? 10.5 : 11.5, fontWeight: 800 }}>ПНБ</span>);
+  if (s.sling) out.push(<span key="sling" style={{ background: '#e9eef6', borderRadius: 6, padding: '1px 5px', fontSize: small ? 10.5 : 11.5, fontWeight: 800 }}>зброя −2 кг</span>);
+  if (s.radio) out.push(<span key="radio" style={{ background: '#e9eef6', borderRadius: 6, padding: '1px 5px', fontSize: small ? 10.5 : 11.5, fontWeight: 800 }}>рація</span>);
+  return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>{out.length ? out : <span style={{ fontSize: 11, color: HN.dim }}>без ефектів</span>}</div>;
 }
 
-/** Вікно екіпірування: шоломи, броня, обвіс — картки з малюнками, ефектами й вартістю; боєць праворуч показує результат одразу. */
+/** Вікно екіпірування: зліва (на телефоні — вгорі) боєць приміряє вибране, порівняння з надягнутим і кнопка дії; справа список речей. */
 export function Equip({ c, soldier, tab: t0, onEquip, onBuy, onClose }: {
   c: Campaign; soldier: Soldier; tab: EquipTab;
   onEquip: (kind: EquipTab, id: string) => void; onBuy: (kind: EquipTab, id: string) => void; onClose: () => void;
 }) {
   const [tab, setTab] = useState<EquipTab>(t0);
-  const narrow = typeof window !== 'undefined' && window.innerWidth < 700;
-  const TABS: [EquipTab, string][] = [['helm', '⛑ Шоломи'], ['armor', '▣ Броня'], ['gear', '✦ Обвіс']];
-  const items: { id: string; d: { name: string; desc: string; kg: number; cost: number }; fx: string[]; own: boolean; on: boolean }[] =
-    tab === 'helm' ? Object.entries(HELMETS).map(([id, d]: [string, GearDef]) => ({ id, d, fx: fxList(d.fx), own: d.cost === 0 || (c.helmets ?? []).includes(id), on: (soldier.helmet ?? 'none') === id }))
-    : tab === 'armor' ? Object.entries(ARMORS).map(([id, d]) => ({ id, d, fx: fxList({ hp: d.hp, aim: d.aim, move: d.move, stealth: d.stealth }, d.cut ? [`−${d.cut} шкоди`] : []), own: d.cost === 0 || c.armors.includes(id), on: soldier.armor === id }))
-    : Object.entries(GEARS).map(([id, d]: [string, GearDef]) => ({ id, d, fx: fxList(d.fx), own: d.cost === 0 || (c.gears ?? []).includes(id), on: !!soldier.gear?.includes(id) }));
+  const [pick, setPick] = useState<string | null>(null);
+  const [vw, setVw] = useState(() => window.innerWidth);
+  useEffect(() => { const r = () => setVw(window.innerWidth); const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('resize', r); addEventListener('keydown', k); return () => { removeEventListener('resize', r); removeEventListener('keydown', k); }; }, [onClose]);
+  const narrow = vw < 760;
+  const TABS: [EquipTab, string, string][] = [['helm', '⛑', 'Шоломи'], ['armor', '▣', 'Броня'], ['gear', '✦', 'Обвіс']];
+  const gearOn = soldier.gear ?? [];
+  const items: { id: string; d: Def; own: boolean; on: boolean }[] =
+    tab === 'helm' ? Object.entries(HELMETS).map(([id, d]: [string, GearDef]) => ({ id, d, own: d.cost === 0 || (c.helmets ?? []).includes(id), on: (soldier.helmet ?? 'none') === id }))
+    : tab === 'armor' ? Object.entries(ARMORS).map(([id, d]) => ({ id, d, own: d.cost === 0 || c.armors.includes(id), on: soldier.armor === id }))
+    : Object.entries(GEARS).map(([id, d]: [string, GearDef]) => ({ id, d, own: d.cost === 0 || (c.gears ?? []).includes(id), on: gearOn.includes(id) }));
+  const curId = tab === 'helm' ? (soldier.helmet ?? 'none') : tab === 'armor' ? soldier.armor : null;
+  const sel = items.find(i => i.id === pick) ?? items.find(i => i.on) ?? items[0];
+  const cur = statsOf(tab, curId), nxt = statsOf(tab, sel.id);
+  // гравцеві видно, як виглядатиме боєць із вибраним
+  const pv = { helmet: soldier.helmet, armor: soldier.armor, gear: gearOn };
+  if (tab === 'helm') pv.helmet = sel.id; else if (tab === 'armor') pv.armor = sel.id as Soldier['armor'];
+  else if (!sel.on && gearOn.length < GEAR_SLOTS) pv.gear = [...gearOn, sel.id];
+  const full = tab === 'gear' && !sel.on && gearOn.length >= GEAR_SLOTS;
+  const poor = !sel.own && c.scrap < sel.d.cost;
+  const act = sel.on ? (tab === 'gear' ? 'Зняти' : '✓ Надягнуто') : sel.own ? (full ? `Слоти зайняті (${GEAR_SLOTS}/${GEAR_SLOTS})` : 'Надягти') : poor ? `Бракує ${sel.d.cost - c.scrap} тр.` : `Купити й надягти · ${sel.d.cost} тр.`;
+  const actOff = (sel.on && tab !== 'gear') || (sel.own && full) || poor;
+  const doAct = () => { if (actOff) return; if (sel.own) onEquip(tab, sel.id); else onBuy(tab, sel.id); };
+  const kgDelta = tab === 'gear' ? (sel.on ? -sel.d.kg : full ? 0 : sel.d.kg) : sel.d.kg - (cur.kg ?? 0);
+  const tr = tier(sel.d.cost);
+
+  const preview = (
+    <div style={{ ...panel, padding: narrow ? 8 : 12, display: 'grid', gridTemplateColumns: narrow ? `${vw < 360 ? 104 : 124}px minmax(0,1fr)` : '1fr', gap: narrow ? 8 : 10, alignItems: 'start', position: 'sticky', top: narrow ? 0 : 8, zIndex: 2, boxShadow: '0 6px 18px rgba(0,0,0,.25)' }}>
+      <div style={{ display: 'grid', justifyItems: 'center', background: 'radial-gradient(circle at 50% 40%, #3b5378, #16213a 75%)', borderRadius: 10 }}>
+        <SoldierView weapon={soldier.weapon} armor={pv.armor} helmet={pv.helmet} gear={pv.gear} sec={soldier.sec} grenades={3} mags={2} width={narrow ? (vw < 360 ? 104 : 124) : 276} height={narrow ? (vw < 360 ? 150 : 172) : 300} />
+      </div>
+      <div style={{ display: 'grid', gap: narrow ? 5 : 8, minWidth: 0 }}>
+        <div>
+          <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.14em', textTransform: 'uppercase', color: tr.c }}>{tr.n}{sel.on ? ' · надягнуто' : sel.own ? ' · твоє' : ''}</div>
+          <b style={{ fontSize: narrow ? 14 : 17, lineHeight: 1.15, display: 'block' }}>{sel.d.name}</b>
+          {sel.d.desc && <div style={{ fontSize: narrow ? 11 : 12, color: HN.dim, lineHeight: 1.3, marginTop: 2 }}>{sel.d.desc}</div>}
+        </div>
+        <Chips s={nxt} base={tab === 'gear' ? undefined : cur} small={narrow} />
+        <div style={{ fontSize: narrow ? 11 : 12, color: HN.dim, fontWeight: 700 }}>
+          Вага {Math.round(sel.d.kg * 10) / 10} кг{kgDelta !== 0 && <span style={{ color: kgDelta > 0 ? '#b3261e' : '#1d7a32' }}> ({kgDelta > 0 ? '+' : '−'}{Math.round(Math.abs(kgDelta) * 10) / 10} кг до бійця)</span>}
+          {tab !== 'gear' && curId && curId !== sel.id && <div style={{ fontWeight: 600 }}>Зараз: {(tab === 'helm' ? HELMETS[curId]?.name : ARMORS[curId as keyof typeof ARMORS]?.name) ?? '—'}</div>}
+          {tab === 'gear' && <div style={{ fontWeight: 600 }}>Слоти обвісу: {gearOn.length}/{GEAR_SLOTS}</div>}
+        </div>
+        <button onClick={doAct} disabled={actOff} style={{ ...btn(!actOff && !sel.on), padding: narrow ? '7px 8px' : '10px 12px', fontSize: narrow ? 12.5 : 14, opacity: actOff ? 0.6 : 1, cursor: actOff ? 'default' : 'pointer' }}>{act}</button>
+      </div>
+    </div>
+  );
+
+  const list = (
+    <div style={{ display: 'grid', gridTemplateColumns: vw >= 1000 ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0,1fr)', gap: 6, alignContent: 'start' }}>
+      {items.map(it => {
+        const s = statsOf(tab, it.id), t2 = tier(it.d.cost), isSel = it.id === sel.id;
+        return (
+          <button key={it.id} title={it.d.desc} onClick={() => setPick(it.id)} onDoubleClick={() => { setPick(it.id); if (it.own && !(it.on && tab !== 'gear')) onEquip(tab, it.id); }}
+            style={{ ...panel, padding: '6px 8px 6px 11px', textAlign: 'left', cursor: 'pointer', font: 'inherit', color: HN.fg, display: 'grid', gridTemplateColumns: `${narrow ? 44 : 52}px minmax(0,1fr) auto`, gap: 8, alignItems: 'center', position: 'relative', overflow: 'hidden',
+              background: isSel ? '#fff8d6' : '#fff', outline: isSel ? `3px solid ${HN.sel}` : 'none', outlineOffset: -3 }}>
+            <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 5, background: t2.c }} />
+            <span style={{ display: 'grid', placeItems: 'center', background: '#eef2f8', borderRadius: 8, opacity: it.own ? 1 : 0.75 }}><Icon kind={tab} id={it.id} size={narrow ? 42 : 50} /></span>
+            <span style={{ display: 'grid', gap: 3, minWidth: 0 }}>
+              <b style={{ fontSize: 13, lineHeight: 1.1 }}>{it.d.name}</b>
+              <Chips s={s} base={tab === 'gear' ? undefined : cur} small />
+            </span>
+            <span style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: '.06em', textAlign: 'right', whiteSpace: 'nowrap', color: it.on ? HN.good : it.own ? HN.dim : c.scrap >= it.d.cost ? HN.warn : '#b3261e' }}>
+              {it.on ? '✓' : it.own ? `${it.d.kg} кг` : `${it.d.cost} тр.`}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(22,33,58,.88)', overflow: 'auto', padding: 12, fontFamily: HUDF, color: HN.fg }} onClick={onClose}>
-      <div style={{ maxWidth: 1000, margin: '0 auto', display: 'grid', gap: 10 }} onClick={e => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <b style={{ fontFamily: HUDH, letterSpacing: '.06em', fontSize: 14, color: '#fff' }}>ЕКІПІРУВАННЯ · {soldier.name} · трофеїв: {c.scrap}</b>
-          <button style={{ ...btn(false), padding: '4px 12px' }} onClick={onClose}>✕</button>
+    <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(22,33,58,.96)', overflow: 'auto', padding: narrow ? 8 : 14, fontFamily: HUDF, color: HN.fg, boxSizing: 'border-box' }} onClick={onClose}>
+      <div style={{ maxWidth: 1060, margin: '0 auto', display: 'grid', gap: 8 }} onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <b style={{ fontFamily: HUDH, letterSpacing: '.04em', fontSize: narrow ? 12 : 14, color: '#fff', minWidth: 0 }}>ЕКІПІРУВАННЯ · {soldier.name}</b>
+          <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+            <b style={{ background: HN.sel, color: HN.fg, borderRadius: 8, padding: '3px 9px', fontSize: 12.5, border: `2px solid ${HN.line}` }}>🏆 {c.scrap}</b>
+            <button style={{ ...btn(false), padding: '4px 12px' }} onClick={onClose} aria-label="Закрити">✕</button>
+          </span>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-          {TABS.map(([k, n]) => <button key={k} style={btn(tab === k)} onClick={() => setTab(k)}>{n}</button>)}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+          {TABS.map(([k, ic, n]) => <button key={k} style={{ ...btn(tab === k), padding: narrow ? '6px 4px' : undefined }} onClick={() => { setTab(k); setPick(null); }}>{ic} {n}</button>)}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0, 1fr) 230px', gap: 10, alignItems: 'start' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${narrow ? 2 : 3}, minmax(0, 1fr))`, gap: 8 }}>
-            {tab === 'gear' && <div style={{ gridColumn: '1 / -1', fontSize: 12, color: '#fff' }}>Слотів обвісу: {soldier.gear?.length ?? 0}/{GEAR_SLOTS}. Придбане лишається назавжди.</div>}
-            {items.map(it => (
-              <button key={it.id} title={it.d.desc}
-                onClick={() => (it.own ? onEquip(tab, it.id) : onBuy(tab, it.id))}
-                style={{ ...panel, padding: 8, textAlign: 'center', cursor: 'pointer', font: 'inherit', color: HN.fg, display: 'grid', gap: 3, justifyItems: 'center', alignContent: 'start', background: it.on ? HN.sel : '#fff', opacity: it.own ? 1 : 0.8 }}>
-                <Icon kind={tab} id={it.id} />
-                <b style={{ fontSize: 13, lineHeight: 1.1 }}>{it.d.name}</b>
-                <span style={{ fontSize: 11, color: HN.dim, lineHeight: 1.25 }}>{it.d.kg} кг{it.fx.length ? ' · ' + it.fx.join(' · ') : ''}</span>
-                <span style={{ fontSize: 11, fontWeight: 800, color: it.on ? HN.good : it.own ? HN.fg : HN.warn, letterSpacing: '.08em' }}>{it.on ? '✓ НАДЯГНУТО' : it.own ? 'НАДЯГТИ' : `КУПИТИ · ${it.d.cost} тр.`}</span>
-              </button>
-            ))}
-          </div>
-          <div style={{ ...panel, display: 'grid', justifyItems: 'center', position: narrow ? 'static' : 'sticky', top: 8 }}>
-            <SoldierView weapon={soldier.weapon} armor={soldier.armor} helmet={soldier.helmet} gear={soldier.gear} sec={soldier.sec} grenades={3} mags={2} width={narrow ? 160 : 210} height={narrow ? 250 : 340} />
-          </div>
+        <div style={{ display: 'grid', gridTemplateColumns: narrow ? 'minmax(0,1fr)' : '300px minmax(0, 1fr)', gap: 10, alignItems: 'start' }}>
+          {preview}
+          {list}
         </div>
+        <div style={{ fontSize: 11, color: '#c8d4ea', textAlign: 'center' }}>Тапни річ — боєць її приміряє. Придбане лишається назавжди{narrow ? '' : ' · подвійний клік — одразу надягти'}.</div>
       </div>
     </div>
   );

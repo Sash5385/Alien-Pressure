@@ -10,10 +10,12 @@ import type { ArmorId, WeaponId } from './game/types';
 /** Боец в 3D для экрана снаряжения: форма, разгрузка, броня и оружие видны на фигуре; вращается мышью или пальцем. */
 export function SoldierView({ weapon, armor, width, height, helmet, gear, sec, grenades, mags }: { weapon: WeaponId; armor: ArmorId; width: number; height: number; helmet?: string; gear?: string[]; sec?: string; grenades?: number; mags?: number }) {
   const host = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<{ scene: THREE.Scene; cur: THREE.Object3D | null; gen: number } | null>(null);
+  // сцена й рендерер живуть, поки змінюється лише розмір; зміна спорядження лише міняє модель — без блимання й без нового WebGL-контексту
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    let dead = false, raf = 0;
+    let raf = 0;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(width, height);
@@ -34,25 +36,39 @@ export function SoldierView({ weapon, armor, width, height, helmet, gear, sec, g
     disc.position.y = -0.03; scene.add(disc);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.012, 8, 64), new THREE.MeshBasicMaterial({ color: 0x7ee0ff }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.005; scene.add(ring);
-    let mixer: THREE.AnimationMixer | null = null;
-    void loadModels(false).then(() => {
-      if (dead) return;
-      const sp = spawnModel('Soldier', 1.8, undefined, nodeOf(weapon), armor, undefined, { id: 1, cls: 'rifleman', kind: 'Soldier', weapon, helmet, gear, sec, grenades, mags });
-      if (!sp) return;
-      sp.actions.get('Idle')?.play();
-      sp.mixer.update(0);
-      applyTwoHands(sp);
-      mixer = sp.mixer;
-      scene.add(sp.obj);
-    });
+    const prev = sceneRef.current;
+    sceneRef.current = { scene, cur: null, gen: (prev?.gen ?? 0) + 1 };
+    setModel.current?.();
     const loop = () => { raf = requestAnimationFrame(loop); ctl.update(); renderer.render(scene, cam); };
     loop();
     return () => {
-      dead = true; cancelAnimationFrame(raf); void mixer;
+      cancelAnimationFrame(raf);
       ctl.dispose(); renderer.dispose();
       scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry?.dispose(); } });
       el.removeChild(renderer.domElement);
+      sceneRef.current = null;
     };
-  }, [weapon, armor, width, height, helmet, (gear ?? []).join(), sec, grenades, mags]);
+  }, [width, height]);
+  const setModel = useRef<(() => void) | null>(null);
+  const gearKey = (gear ?? []).join();
+  useEffect(() => {
+    const put = () => {
+      const r = sceneRef.current; if (!r) return;
+      const gen = ++r.gen;
+      void loadModels(false).then(() => {
+        const r2 = sceneRef.current; if (!r2 || r2.gen !== gen) return; // уже вибрано інше
+        const sp = spawnModel('Soldier', 1.8, undefined, nodeOf(weapon), armor, undefined, { id: 1, cls: 'rifleman', kind: 'Soldier', weapon, helmet, gear, sec, grenades, mags });
+        if (!sp) return;
+        sp.actions.get('Idle')?.play();
+        sp.mixer.update(0);
+        applyTwoHands(sp);
+        if (r2.cur) { r2.scene.remove(r2.cur); r2.cur.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry?.dispose(); }); }
+        r2.cur = sp.obj; r2.scene.add(sp.obj);
+      });
+    };
+    setModel.current = put;
+    put();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weapon, armor, helmet, gearKey, sec, grenades, mags]);
   return <div ref={host} style={{ width, height, touchAction: 'pan-y', cursor: 'grab' }} title="Потягни, щоб повернути" />;
 }

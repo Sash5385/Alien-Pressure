@@ -191,7 +191,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
       </>)}
       {equipTab && (() => { const sd = c.roster.find(x => x.id === selId) ?? c.roster[0]; if (!sd) return null; return <Equip c={c} soldier={sd} tab={equipTab} onClose={() => setEquipTab(null)}
         onEquip={(kind, id) => act(cc => kind === 'helm' ? setHelmet(cc, sd.id, id) : kind === 'armor' ? equip(cc, sd.id, 'armor', id) : toggleGearItem(cc, sd.id, id))}
-        onBuy={(kind, id) => act(cc => unlockGear(cc, kind === 'helm' ? 'helmet' : kind, id))} />; })()}
+        onBuy={(kind, id) => act(cc => { const e = unlockGear(cc, kind === 'helm' ? 'helmet' : kind, id); if (e) return e; if (kind === 'helm') setHelmet(cc, sd.id, id); else if (kind === 'armor') equip(cc, sd.id, 'armor', id); else toggleGearItem(cc, sd.id, id); return null; })} />; })()}
       {arsenal && (() => { const sd = c.roster.find(x => x.id === selId) ?? c.roster[0]; if (!sd) return null; return <Arsenal c={c} soldier={sd} mode={arsenal} onClose={() => setArsenal(null)} onPick={id => { act(cc => arsenal === 'weapon' ? equip(cc, sd.id, 'weapon', id!) : setSec(cc, sd.id, id)); if (id) setArsenal(null); }} onBuy={id => act(cc => unlock(cc, 'weapon', id))} />; })()}
       {achOpen && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(8,14,28,.9)', overflow: 'auto', padding: 14, color: '#eef3ff' }} onClick={() => setAchOpen(false)}>
