@@ -88,6 +88,7 @@ function Minimap({ s, narrow, onPick }: { s: GameState; narrow: boolean; onPick:
   );
 }
 
+const CLS_BADGE: Record<string, [string, string]> = { assault: ['⚔', '#d9534f'], sniper: ['◎', '#3a7bd5'], medic: ['✚', '#2fa86a'], engineer: ['⚒', '#e08a1e'] }; // значок класу в картці бійця
 const seenMap = new WeakMap<GameState, Map<number, [number, number]>>(); // мінікарта: де прибульця бачили востаннє
 const lastSeen = (s: GameState) => { let m = seenMap.get(s); if (!m) seenMap.set(s, m = new Map()); return m; };
 
@@ -153,6 +154,8 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
   const short = !narrow && (typeof window !== 'undefined' ? window.innerHeight : 800) / z < 500; // телефон боком: мало висоти
   const lift = vwE < 1400; // на средних экранах угловые блоки поднимаем над диском
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+  const [gest, setGest] = useState(() => { try { return touch && localStorage.getItem('ap_gest') !== '1'; } catch { return false; } }); // підказка жестів — один раз на телефоні
+  const closeGest = () => { setGest(false); try { localStorage.setItem('ap_gest', '1'); } catch { /* */ } };
   // автосохранение: в начале хода и после каждого действия игрока
   useEffect(() => { if (s.status === 'playing' && (s.rt ? s.rt.paused : s.turn === 'human' && !s.busy)) onSave(s); });
   // реальное время: игровой цикл, пауза по пробелу
@@ -628,7 +631,10 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
             <span style={{ fontSize: 14, lineHeight: 1.4, fontWeight: 700 }}>{s.log[0]}</span>
             <button style={{ border: '3px solid #16213a', borderRadius: 12, background: '#ffe14d', color: '#16213a', fontWeight: 900, padding: '10px', font: 'inherit', fontSize: 16, cursor: 'pointer', boxShadow: '0 4px 0 #16213a' }} onClick={() => { setBrief(false); if (s.rt) { s.rt.paused = true; log(s, 'Бій на паузі: віддай накази й натисни ▶, коли будеш готовий.'); } rerender(); }}>До бою</button>
           </div>
-        </div>); })() : <Tutorial key={tutKey} s={s} sandbox={sandbox} narrow={narrow} force={tutKey > 0} top={narrow ? (infoTop + 78) * z : undefined} />}
+        </div>); })() : <>{gest && s.status === 'playing' && <div data-nodrag="1" onClick={closeGest} style={{ ...glass, position: 'absolute', left: '50%', top: '64%', transform: 'translate(-50%, -50%)', zIndex: 40, borderRadius: 16, padding: '12px 14px', width: 'min(300px, calc(100vw - 32px))', boxSizing: 'border-box', fontSize: 12, lineHeight: 1.45, textAlign: 'left' }}>
+          <b style={{ display: 'block', marginBottom: 6, fontSize: 14 }}>Жести</b>
+          ☝ Тягни одним пальцем — рух камери<br />✌ Двома пальцями — наближення й поворот<br />👆 Тап по бійцю — вибрати, по землі — йти<br />⏱ Довге натискання на кнопку — підказка<br />
+          <span style={{ display: 'block', marginTop: 8, opacity: 0.7, fontSize: 12 }}>Торкнись, щоб закрити</span></div>}<Tutorial key={tutKey} s={s} sandbox={sandbox} narrow={narrow} force={tutKey > 0} top={narrow ? (infoTop + 78) * z : undefined} /></>}
       {edit && (
         <div data-editbar="1" style={{ position: 'fixed', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 50, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', padding: 8, borderRadius: 14, background: '#0b1220ee', border: '1px solid #7ee0ff', color: '#eaf2ff', fontSize: 12, maxWidth: '94vw' }}>
           <span>{selKey ? 'Тягни кнопку · розмір:' : 'Тягни будь-яку кнопку (крок 10). Тап — вибрати.'}</span>
@@ -726,7 +732,8 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
           {(list as Unit[]).map(u => (
             <button key={u.id} disabled={u.hp <= 0 || !canAct} onClick={() => pick(u.id)} title={u.traits.map(t => TRAITS[t].name).join(', ')}
               style={{ ...nbBase, borderRadius: 14, boxShadow: OUTS, background: u.id === s.selectedId ? AC : '#fff', color: ONAC, padding: '6px 10px', fontSize: narrow ? 11 : 12, fontWeight: 700, minWidth: narrow ? 0 : 160, width: narrow ? '100%' : undefined, opacity: u.hp <= 0 ? 0.4 : 1, textDecoration: u.hp <= 0 ? 'line-through' : 'none', display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between', cursor: 'pointer', minHeight: touch ? 40 : undefined }}>
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}{u.bleeding ? ' 🩸' : ''}{u.panic ? ' ⚠' : ''}{u.down ? ' ⬇' : ''}</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}><i title={CLASSES[u.cls].name} style={{ flex: 'none', width: 22, height: 22, borderRadius: '50%', display: 'grid', placeItems: 'center', fontStyle: 'normal', fontSize: 12, color: '#fff', background: CLS_BADGE[u.cls][1], border: '2px solid #16213a' }}>{CLS_BADGE[u.cls][0]}</i>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}{u.bleeding ? ' 🩸' : ''}{u.panic ? ' ⚠' : ''}{u.down ? ' ⬇' : ''}</span></span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}>
                 <span style={{ width: 36, height: 6, borderRadius: 3, background: 'rgba(0,0,0,.35)', position: 'relative' }}><b style={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.max(0, u.hp) / u.maxHp * 100}%`, transition: 'width .35s ease-out', borderRadius: 3, background: u.hp / u.maxHp < 0.5 ? '#ff7a7a' : '#6fe39a' }} /></span>
                 <i style={{ fontStyle: 'normal', opacity: 0.7, fontWeight: 500 }}>{u.hp}/{u.maxHp}</i>
