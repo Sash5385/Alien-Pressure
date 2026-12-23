@@ -906,7 +906,8 @@ export class GameView {
     const spots: [number, number][] = [];
     for (let y = z0; y < z1; y++) for (let x = x0; x < x1; x++) {
       if (s.cover[y][x] !== 'none' || s.terrain[y][x] === 'water') continue;
-      for (let i = 0; i < 3; i++) if (nhash(x * 3 + i, y * 5 + 11) < 0.7) spots.push([x + nhash(x + i * 31, y), y + nhash(y + i * 17, x)]);
+      const bare = Math.max(0, Math.min(1, (vnoise((x + 0.5) * 0.16 + 9, (y + 0.5) * 0.16 + 4) - 0.58) / 0.26)); // на плямах ґрунту трава рідшає (та сама маска, що й у землі)
+      for (let i = 0; i < 3; i++) if (nhash(x * 3 + i, y * 5 + 11) < 0.7 * (1 - bare * 0.85)) spots.push([x + nhash(x + i * 31, y), y + nhash(y + i * 17, x)]);
     }
     if (!spots.length) return null;
     const im = new THREE.InstancedMesh(this.grassGeo, this.grassMat, spots.length);
@@ -1118,6 +1119,8 @@ vec3 gdet = texture2D(tGrass, vW.xz * 0.4).rgb, ddet = texture2D(tDirt, vW.xz * 
 diffuseColor.rgb *= mix(vec3(1.0), gdet * 1.9, 0.85);
 float gl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(vec3(gl), diffuseColor.rgb, 0.8); // естественнее: меньше насыщенность
 diffuseColor.rgb = mix(diffuseColor.rgb, uSand * (0.85 + 0.3 * diffuseColor.g) * (0.45 + ddet * 1.3), vSand);
+{ float dry = smoothstep(0.4, 0.7, texture2D(tDirt, vW.xz * 0.017 + 0.53).r) * (1.0 - vSand); // суха трава плямами
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.1, 1.03, 0.8), dry * 0.45); }
 float lvl = -0.3 + 0.045 * sin(uTime * 1.3 + vW.x * 2.1 + vW.z * 1.6) + 0.02 * sin(uTime * 2.1 + vW.x * 4.3 - vW.z * 3.1);
 float dw = vW.y - lvl, wet = (1.0 - smoothstep(0.0, 0.14, dw)) * smoothstep(-0.6, -0.3, vW.y);
 diffuseColor.rgb *= 1.0 - 0.28 * wet; // мокрий пісок темніший біля води
@@ -1795,9 +1798,12 @@ void main(){
   /** Брижі води: другий шар тієї ж текстури, повернутий і зсунутий у часі — візерунок «живе», а не просто їде. */
   private ripple(mat: THREE.MeshStandardMaterial) {
     mat.onBeforeCompile = sh => {
-      sh.uniforms.uTime = WIND.uTime;
+      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uSkyRef = GROUND_SKY;
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;')
+        .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec3 uSkyRef;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  { float fres = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.5); // відбиття неба: сильніше під кутом
+    totalEmissiveRadiance += uSkyRef * 0.35 * fres * fres; }`)
         .replace('#include <map_fragment>', `#ifdef USE_MAP
   vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 1.37 + vec2(-uTime * 0.021, uTime * 0.033);
   vec4 sampledDiffuseColor = mix(texture2D(map, vMapUv), texture2D(map, uv2), 0.5);
@@ -2564,6 +2570,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.starTex, color: 0xffe2a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, rotation: Math.random() * Math.PI }));
     core.position.copy(pos); core.scale.setScalar(0.55);
     this.scene.add(core);
+    for (let i = 0, n = this.quality === 'low' ? 1 : 3; i < n; i++) this.fxN.spawn({ x: pos.x + (Math.random() - 0.5) * 0.08, y: pos.y, z: pos.z + (Math.random() - 0.5) * 0.08, vx: (Math.random() - 0.5) * 0.3, vy: 0.35 + Math.random() * 0.3, vz: (Math.random() - 0.5) * 0.3, size: 0.16, grow: 1.6, life: 0.8 + Math.random() * 0.5, c0: 0x9a9a96, c1: 0xc8c6c0, a: 0.32, drag: 1.5 }); // дим з дула
     void this.tween(120, k => { core.scale.setScalar(0.55 + k * 0.35); core.material.opacity = 1 - k * k; light.intensity = 10 * (1 - k); }).then(() => {
       light.intensity = 0; this.scene.remove(core); core.material.dispose();
     });
