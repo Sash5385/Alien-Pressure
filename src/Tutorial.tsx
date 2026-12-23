@@ -48,7 +48,7 @@ export function Tutorial({ s, narrow, force, top, sandbox }: { s: GameState; nar
   if (!on) return null;
   const last = i === steps.length - 1;
   return (
-    <div role="dialog" aria-label="Навчання" style={{ position: 'fixed', left: '50%', top: top ?? 86, transform: 'translateX(-50%)', zIndex: 30, width: narrow ? 'calc(100vw - 24px)' : 440, background: '#fff', color: INK, border: `4px solid ${INK}`, borderRadius: 14, boxShadow: `0 5px 0 ${INK}`, padding: narrow ? '6px 9px' : '10px 12px', display: 'grid', gap: narrow ? 4 : 8, fontFamily: "'Onest',system-ui,sans-serif", pointerEvents: 'auto' }}>
+    <div role="dialog" aria-label="Навчання" style={{ position: 'fixed', left: narrow ? 8 : '50%', top: top ?? 86, transform: narrow ? undefined : 'translateX(-50%)', zIndex: 30, width: narrow ? 'calc(100vw - 70px)' : 440, boxSizing: 'border-box', background: '#fff', color: INK, border: `4px solid ${INK}`, borderRadius: 14, boxShadow: `0 5px 0 ${INK}`, padding: narrow ? '6px 9px' : '10px 12px', display: 'grid', gap: narrow ? 4 : 8, fontFamily: "'Onest',system-ui,sans-serif", pointerEvents: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', color: '#4a5a7a' }}>
         <span>Навчання · {i + 1}/{steps.length}</span>
         {!last && <button onClick={skip} style={{ border: 0, background: 'none', color: '#4a5a7a', font: 'inherit', cursor: 'pointer', padding: '8px 4px', margin: '-8px -4px', textDecoration: 'underline' }}>Пропустити</button>}

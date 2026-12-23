@@ -2595,6 +2595,21 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     });
   }
 
+  private fromHereK = ''; private fromHereV = '';
+  /** «Видно звідси»: кого боєць вцілить із клітинки призначення і скільки видимих ворогів зможуть стріляти по ньому там. */
+  private fromHere(u: Unit, x: number, y: number): string {
+    const s = this.state, al = s.units.filter(a => a.team === 'alien' && a.hp > 0 && isVisible(s, a));
+    const key = `${u.id}:${x},${y}:${al.map(a => `${a.id}@${a.x},${a.y}`).join(';')}:${u.stance}:${s.log.length}:${u.ammo}`;
+    if (key === this.fromHereK) return this.fromHereV; // кеш: рахуємо лише коли змінилась клітинка чи вороги
+    this.fromHereK = key;
+    if (!al.length) return (this.fromHereV = '');
+    const g: Unit = { ...u, x, y, ap: Math.max(1, u.ap), ammo: Math.max(1, u.ammo) };
+    const shots = al.map(a => [a, hitChance(s, g, a)] as const).filter(([, c]) => c !== null).sort((p, q) => q[1]! - p[1]!);
+    const threat = al.filter(a => hitChance(s, a, g) !== null).length;
+    const best = shots.slice(0, 2).map(([a, c]) => `${a.name} ${c}%`).join(', ');
+    return (this.fromHereV = `\nзвідси: ${best || 'нікого не вцілити'}${threat ? ` · під вогнем ${threat}` : ' · ворог не дістане'}`);
+  }
+
   private panV = new THREE.Vector3();
   /** Стерео: де звук на екрані (−0.75 ліворуч … 0.75 праворуч). */
   private panOf(x: number, z: number) { const v = this.panV.set(x, 0, z).project(this.camera); return Math.max(-0.75, Math.min(0.75, v.x * 0.75)); }
@@ -2963,7 +2978,8 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
         this.scene.add(this.pathLine);
         this.hoverSq.position.set(t.x + 0.5, this.hy(t.x, t.y) + 0.04, t.y + 0.5); this.hoverSq.visible = true; if (!this.hoverSq.parent) this.scene.add(this.hoverSq); // клітинка призначення м'яко пульсує
         const cov = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (s.cover[t.y + dy]?.[t.x + dx] ?? 'none') !== 'none');
-        this.setHover({ sx, sy, text: s.rt ? `${path.length} кл. · ~${(path.length * CD_PER_AP / Math.max(1, moveRange(u))).toFixed(1)} с${cov ? ' · є укриття' : ''}` : `${path.length} кл. · −1 AP${cov ? ' · є укриття' : ''}` });
+        const view = this.fromHere(u, t.x, t.y);
+        this.setHover({ sx, sy, text: (s.rt ? `${path.length} кл. · ~${(path.length * CD_PER_AP / Math.max(1, moveRange(u))).toFixed(1)} с${cov ? ' · є укриття' : ''}` : `${path.length} кл. · −1 AP${cov ? ' · є укриття' : ''}`) + view });
         return;
       }
     }

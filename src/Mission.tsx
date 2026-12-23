@@ -911,7 +911,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
       </>)}
       </div>
       {view.current?.hover && s.status === 'playing' && s.turn === 'human' && (s.rt || !s.busy) && (
-        <div style={{ position: 'fixed', left: Math.min(view.current.hover.sx + 16, window.innerWidth - 220), top: view.current.hover.sy + 18, ...nbBase, borderRadius: 10, boxShadow: OUTS, padding: '4px 10px', fontSize: 12, fontWeight: 700, pointerEvents: 'none', whiteSpace: 'nowrap', zIndex: 5 }}>{view.current.hover.text}</div>
+        <div style={{ position: 'fixed', left: Math.max(4, Math.min(view.current.hover.sx + 16, window.innerWidth - 300)), top: view.current.hover.sy + 18, ...nbBase, borderRadius: 10, boxShadow: OUTS, padding: '4px 10px', fontSize: 12, fontWeight: 700, pointerEvents: 'none', whiteSpace: 'pre', zIndex: 5 }}>{view.current.hover.text}</div>
       )}
       {s.status !== 'playing' && (
         <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: '#0b0f18cc' }}>
