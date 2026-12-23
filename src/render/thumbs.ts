@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { loadModels, spawnModel } from './models';
 import { loadUniform } from '../game/uniform';
+import { buildArmor } from './armorModels';
 
 export type ThumbKind = 'helm' | 'armor' | 'gear';
 const S = 160;
@@ -19,7 +20,7 @@ const VIEW: Record<string, [number, number, number]> = {
   goggles: [0.88, 20, 0.22], headset: [0.86, 70, 0.24], flask: [0.48, 160, 0.3], sling: [0.62, 15, 0.45],
 };
 /** Поки що лише шоломи: броня й обвіс на значку 50–60 px у 3D нерозрізнені, там чіткіші намальовані значки. */
-export const has3d = (kind: ThumbKind, id: string) => id !== 'none' && kind === 'helm';
+export const has3d = (kind: ThumbKind, id: string) => id !== 'none' && (kind === 'helm' || kind === 'armor');
 
 function ensure() {
   if (R) return R;
@@ -40,8 +41,18 @@ async function pump() {
     while (queue.length) {
       const job = queue.shift()!;
       const { r, scene, cam } = ensure();
+      if (job.kind === 'armor') { // окрема модель броні, 3/4 спереду
+        const g = buildArmor(job.id); scene.add(g);
+        const bb = new THREE.Box3().setFromObject(g), c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3()), h = Math.max(sz.y, sz.x) * 1.15;
+        const dist = (h / 2) / Math.tan((cam.fov / 2) * Math.PI / 180), a = (28 * Math.PI) / 180;
+        cam.position.set(c.x + Math.sin(a) * dist, c.y + dist * 0.22, c.z + Math.cos(a) * dist); cam.lookAt(c);
+        r.render(scene, cam); const url = r.domElement.toDataURL('image/png');
+        scene.remove(g); g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+        cache.set(job.key, url); for (const f of wait.get(job.key) ?? []) f(url); wait.delete(job.key);
+        await new Promise(res => setTimeout(res, 0)); continue;
+      }
       const who = { id: 2, cls: 'rifleman', kind: 'Soldier', helmet: job.kind === 'helm' ? job.id : 'none', gear: job.kind === 'gear' ? [job.id] : [], grenades: 0, mags: 0 };
-      const sp = spawnModel('Soldier', 1.8, undefined, '', job.kind === 'armor' ? job.id : 'none', undefined, who);
+      const sp = spawnModel('Soldier', 1.8, undefined, '', 'none', undefined, who);
       let url = '';
       if (sp) {
         sp.actions.get('Idle')?.play(); sp.mixer.update(0.4);

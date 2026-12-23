@@ -145,7 +145,7 @@ vec3 fabric(vec3 base, vec3 p, float camo, float sc){
   return c*w;
 }`;
 /** Форма бійця: камуфляж із кольору однострою (міняється з вибором форми в таборі). */
-function camo(mat: THREE.MeshStandardMaterial) {
+export function camo(mat: THREE.MeshStandardMaterial) {
   mat.customProgramCacheKey = () => 'camo2';
   mat.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCP = position;');
