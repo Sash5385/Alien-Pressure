@@ -842,10 +842,34 @@ export function placeMine(s: GameState, u: Unit): boolean {
 /** Пришелец наступил на мину — взрыв. */
 export function triggerMine(s: GameState, u: Unit): GrenadeResult | null {
   if (u.team !== 'alien') return null;
-  const i = s.mines.findIndex(m => m.x === u.x && m.y === u.y);
+  const i = s.mines.findIndex(m => m.x === u.x && m.y === u.y && !m.alien);
   if (i < 0) return null;
   const m = s.mines.splice(i, 1)[0];
   return blast(s, s.units.find(v => v.id === m.owner) ?? null, m.x, m.y, 'Міна вибухає');
+}
+
+/** Пастки прибульців: 2–3 біля їхніх позицій, далеко від загону (з другої місії, не в обороні). */
+export function placeTraps(s: GameState) {
+  if (s.missionNo < 2 || s.objective === 'defend' || s.huge) return;
+  const al = s.units.filter(u => u.team === 'alien' && u.hp > 0), hs = s.units.filter(u => u.team === 'human');
+  if (!al.length) return;
+  const n = 2 + (rand(s) < 0.5 ? 1 : 0);
+  for (let k = 0, tries = 0; k < n && tries < 80; tries++) {
+    const a = al[Math.floor(rand(s) * al.length)], x = a.x + Math.round((rand(s) - 0.5) * 10), y = a.y + Math.round((rand(s) - 0.5) * 10);
+    if (x < 1 || y < 1 || x >= s.size - 1 || y >= s.size - 1 || s.cover[y][x] !== 'none' || s.terrain[y][x] !== 'ground' || (s.bidx && s.bidx[y * s.size + x] > 0)) continue;
+    if (s.units.some(v => v.x === x && v.y === y) || s.mines.some(m => m.x === x && m.y === y) || hs.some(h => Math.hypot(h.x - x, h.y - y) < 12)) continue;
+    s.mines.push({ x, y, owner: -1, alien: true }); k++;
+  }
+}
+
+/** Крок бійця: поруч (≤2 клітини) пастку помічено; сапер поруч знешкоджує; наступив — вибух. */
+export function trapStep(s: GameState, u: Unit): GrenadeResult | null {
+  if (u.team !== 'human') return null;
+  for (const m of s.mines) if (m.alien && !m.seen && Math.max(Math.abs(m.x - u.x), Math.abs(m.y - u.y)) <= 2) { m.seen = true; log(s, `${u.name}: «Обережно, пастка!»`); }
+  const i = s.mines.findIndex(m => m.alien && m.x === u.x && m.y === u.y);
+  if (i >= 0) { const m = s.mines.splice(i, 1)[0]; return blast(s, null, m.x, m.y, `${u.name} наступає на пастку прибульців`); }
+  if (u.cls === 'engineer') { const j = s.mines.findIndex(m => m.alien && m.seen && Math.max(Math.abs(m.x - u.x), Math.abs(m.y - u.y)) <= 1); if (j >= 0) { s.mines.splice(j, 1); log(s, `${u.name} знешкоджує пастку.`); } }
+  return null;
 }
 
 // --- бочки и огонь ---

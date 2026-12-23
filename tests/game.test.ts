@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMission } from '../src/game/mission';
-import { canFire, hitChance, hitParts, immobile, living, moveRange, shoot } from '../src/game/combat';
+import { canFire, hitChance, hitParts, immobile, living, moveRange, placeTraps, shoot, trapStep } from '../src/game/combat';
 import { CATALOG } from '../src/game/catalog';
 import { bagOf } from '../src/game/inventory';
 import { finishMission, newCampaign } from '../src/game/campaign';
@@ -120,4 +120,17 @@ test('боєць, що ліг сам під вогнем, на наказ іти
   assert.equal(h.stance, 'prone');
   orderMove(h, h.x + 2, h.y);
   assert.equal(h.stance, 'stand');
+});
+
+test('пастки прибульців: далеко від загону, помічаються поруч, вибухають під ногою', () => {
+  const s = mission(); placeTraps(s);
+  const traps = s.mines.filter(m => m.alien);
+  assert.ok(traps.length >= 2 && traps.length <= 3);
+  const h = living(s, 'human')[0];
+  for (const m of traps) assert.ok(living(s, 'human').every(u => Math.hypot(u.x - m.x, u.y - m.y) >= 12));
+  const m = traps[0];
+  h.x = m.x + 2; h.y = m.y; h.cls = 'assault';
+  assert.equal(trapStep(s, h), null); assert.ok(m.seen);
+  h.x = m.x; h.y = m.y;
+  assert.ok(trapStep(s, h)); assert.ok(!s.mines.includes(m));
 });

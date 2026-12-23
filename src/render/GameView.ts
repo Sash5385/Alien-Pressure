@@ -1726,12 +1726,13 @@ void main(){
     const live = new Set(this.state.mines.map(m => `${m.x},${m.y}`));
     for (const m of this.state.mines) {
       const k = `${m.x},${m.y}`;
-      if (this.mineMeshes.has(k)) continue;
+      if (this.mineMeshes.has(k) || (m.alien && !m.seen)) { if (m.alien && !m.seen) live.delete(k); continue; } // непомічена пастка невидима
       const g = new THREE.Group();
       g.position.set(m.x + 0.5, this.hy(m.x, m.y), m.y + 0.5);
       const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.06, 12), new THREE.MeshStandardMaterial({ color: 0x2a2f2a }));
       disc.position.y = 0.04;
-      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.09, 10), new THREE.MeshBasicMaterial({ color: 0xff3030 }));
+      if (m.alien) { (disc.material as THREE.MeshStandardMaterial).color.setHex(0x2c3a2a); (disc.material as THREE.MeshStandardMaterial).emissive.setHex(0x1f5a18); } // пастка прибульців — зеленувата
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.09, 10), new THREE.MeshBasicMaterial({ color: m.alien ? 0x7dff4a : 0xff3030 }));
       dot.rotation.x = -Math.PI / 2; dot.position.y = 0.075;
       g.add(disc, dot);
       this.scene.add(g);

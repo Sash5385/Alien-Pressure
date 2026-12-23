@@ -172,7 +172,7 @@ export interface GameState {
   holdTurns: number;
   zone: { x: number; y: number; w: number; h: number } | null;
   aiming: 'grenade' | 'roll' | 'bags' | 'drone' | null; // режим прицеливания гранаты или выбора клетки для переката
-  mines: { x: number; y: number; owner: number }[];
+  mines: { x: number; y: number; owner: number; alien?: boolean; seen?: boolean }[]; // alien — пастка прибульців (видно, лише коли помітили)
   barrels: { x: number; y: number }[]; // взрывоопасные бочки (половинное укрытие)
   fires: { x: number; y: number; ttl: number }[]; // горящие клетки: непроходимы, жгут стоящих
   scorched: boolean[][]; // выжженное не загорается снова

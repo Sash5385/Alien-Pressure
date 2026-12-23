@@ -2,7 +2,7 @@ import { alienIter, planGroups, type AiHooks, type AiSt, type Grp } from './ai';
 import { bldgAt, climb, flOf, stairPos } from './floors';
 import { encumbrance } from './inventory';
 import { openDoorAt } from './doors';
-import { checkEnd, immobile, slowMul, hitChance, humanPulse, isVisible, living, log, peekShot, peekTile, reload, shoot, type ShotResult, updateVision } from './combat';
+import { trapStep, checkEnd, immobile, slowMul, hitChance, humanPulse, isVisible, living, log, peekShot, peekTile, reload, shoot, type ShotResult, updateVision } from './combat';
 import { reinforce } from './mission';
 import { DAY_SECONDS } from './tod';
 import { findPath, reachable } from './pathfinding';
@@ -138,7 +138,7 @@ function humanThink(s: GameState, u: Unit, hooks: RtHooks) {
     if (!path.length) { waitOrCancel(u); return; }
     u.stuck = 0;
     const step = Math.hypot(path[0][0] - u.x, path[0][1] - u.y);
-    [u.x, u.y] = path[0]; openDoorAt(s, u.x, u.y); if (s.huge && cf === 0) u.route = u.route!.slice(1); if (u.stance === 'stand' || u.stance === undefined) u.stance = 'stand'; u.overwatch = false; // лёжа ползёт, на колене крадётся
+    [u.x, u.y] = path[0]; openDoorAt(s, u.x, u.y); { const tr = trapStep(s, u); if (tr) void hooks.blast?.(tr); } if (s.huge && cf === 0) u.route = u.route!.slice(1); if (u.stance === 'stand' || u.stance === undefined) u.stance = 'stand'; u.overwatch = false; // лёжа ползёт, на колене крадётся
     if (s.huge && u.stance === 'stand') (s.noise ??= []).push({ x: u.x, y: u.y, r: 8 }); // бег шумит: лагеря в 8 клетках просыпаются
     // следующий шаг назначается раньше, чем боец дойдёт до клетки, поэтому бег непрерывный (без остановок на каждой клетке)
     const tired = (u.sta ?? 100) < 25, en = encumbrance(u);

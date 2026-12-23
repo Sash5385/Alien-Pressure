@@ -1,3 +1,4 @@
+import { placeTraps } from './game/combat';
 import { useMemo, useState } from 'react';
 import { Camp } from './Camp';
 import { clearMission, clearSave, finishMission, load, loadMission, newCampaign, save, saveMission, type Campaign } from './game/campaign';
@@ -29,6 +30,7 @@ export function App() {
         intro: !c0.sandbox && c0.missionNo === 1 && c0.objective === 'clear' && !c0.boss,
     });
     if (c0.rt || st.huge) rtInit(st); // квартали и огромные карты — только реальное время
+    if (st.rt && !c0.sandbox) placeTraps(st); // пастки прибульців — лише в реальному часі (там їх перевіряє крок)
     setMission({ deployed, before: structuredClone(c0), run: Date.now(), state: st });
     setScreen('mission');
   };
