@@ -38,7 +38,7 @@ export async function loadModels(covers = true): Promise<void> {
   await Promise.all([loadGuns(), covers ? loadCovers() : Promise.resolve(), ...NAMES.map(async n => {
     if (cache.has(n)) return;
     try {
-      const g = await loader.loadAsync(`${import.meta.env.BASE_URL}models/Character_${n}.gltf`);
+      const g = await loader.loadAsync(`${import.meta.env.BASE_URL}models/Character_${n}.glb`);
       const box = new THREE.Box3().setFromObject(g.scene);
       cache.set(n, { scene: g.scene, clips: g.animations, height: Math.max(0.1, box.max.y - box.min.y) });
     } catch { /* нет модели — запасной примитив */ }

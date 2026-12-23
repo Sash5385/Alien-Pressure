@@ -213,6 +213,7 @@ export class GameView {
     this.dpr = Math.min(devicePixelRatio, 2);
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false; // тіні оновлюємо самі: на телефонній графіці, коли камера стоїть, — через кадр
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping; // сохраняет цвета и светлее, чем ACES
     this.renderer.toneMappingExposure = 3.5;
@@ -488,6 +489,8 @@ export class GameView {
       this.adaptDpr(rawDt);
       const so = this.shake > 0.01 ? this.shakeV.set((Math.random() - 0.5), (Math.random() - 0.5) * 0.6, (Math.random() - 0.5)).multiplyScalar(this.shake * 0.22) : null; // трус камери після вибуху
       if (so) this.camera.position.add(so);
+      { const tg = this.controls.target, moved = Math.abs(tg.x - this.shT.x) + Math.abs(tg.z - this.shT.y) > 0.002; this.shT.set(tg.x, tg.z);
+        this.renderer.shadowMap.needsUpdate = this.quality === 'high' || moved || this.frameNo % 2 === 0; }
       if (this.composer) this.composer.render();
       else this.renderer.render(this.scene, this.camera);
       if (so) this.camera.position.sub(so);
@@ -1857,7 +1860,7 @@ void main(){
   private grassChunks: THREE.InstancedMesh[] = [];
   private followV = new THREE.Vector3(); private dragging = false;
   private shake = 0; private shakeV = new THREE.Vector3();
-  private reloadAt = new Map<number, number>();
+  private reloadAt = new Map<number, number>(); private shT = new THREE.Vector2(1e9, 0);
   private silMat = new THREE.MeshBasicMaterial({ color: 0x5fd0ff, transparent: true, opacity: 0.38, depthFunc: THREE.GreaterDepth, depthWrite: false, fog: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc }); // лише там, де самого бійця не видно
   private cheered = false; private waved = new Set<number>();
   private hoverSq = (() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.46, 4, 1, Math.PI / 4), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.7, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 2; return m; })();
