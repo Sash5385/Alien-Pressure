@@ -51,7 +51,7 @@ export function Tutorial({ s, narrow, force, top, sandbox }: { s: GameState; nar
     <div role="dialog" aria-label="Навчання" style={{ position: 'fixed', left: '50%', top: top ?? 86, transform: 'translateX(-50%)', zIndex: 30, width: narrow ? 'calc(100vw - 24px)' : 440, background: '#fff', color: INK, border: `4px solid ${INK}`, borderRadius: 14, boxShadow: `0 5px 0 ${INK}`, padding: narrow ? '6px 9px' : '10px 12px', display: 'grid', gap: narrow ? 4 : 8, fontFamily: "'Onest',system-ui,sans-serif", pointerEvents: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', color: '#4a5a7a' }}>
         <span>Навчання · {i + 1}/{steps.length}</span>
-        {!last && <button onClick={skip} style={{ border: 0, background: 'none', color: '#4a5a7a', font: 'inherit', cursor: 'pointer', padding: 0, textDecoration: 'underline' }}>Пропустити</button>}
+        {!last && <button onClick={skip} style={{ border: 0, background: 'none', color: '#4a5a7a', font: 'inherit', cursor: 'pointer', padding: '8px 4px', margin: '-8px -4px', textDecoration: 'underline' }}>Пропустити</button>}
       </div>
       <div style={{ fontSize: narrow ? 12 : 14, fontWeight: 600, lineHeight: 1.3 }}>{steps[i].text}</div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6 }}>

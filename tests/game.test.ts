@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMission } from '../src/game/mission';
+import { findPath } from '../src/game/pathfinding';
 import { canFire, hitChance, hitParts, immobile, living, moveRange, placeTraps, shoot, trapStep } from '../src/game/combat';
 import { CATALOG } from '../src/game/catalog';
 import { bagOf } from '../src/game/inventory';
@@ -131,6 +132,7 @@ test('пастки прибульців: далеко від загону, по�
   const m = traps[0];
   h.x = m.x + 2; h.y = m.y; h.cls = 'assault';
   assert.equal(trapStep(s, h), null); assert.ok(m.seen);
+  if (s.terrain[m.y][m.x + 1] === 'ground' && s.cover[m.y][m.x + 1] === 'none') { const p = findPath(s, h.x, h.y, m.x - 2, m.y, 20); assert.ok(!p.some(([x, y]) => x === m.x && y === m.y)); } // помічену пастку обходять
   h.x = m.x; h.y = m.y;
   assert.ok(trapStep(s, h)); assert.ok(!s.mines.includes(m));
 });

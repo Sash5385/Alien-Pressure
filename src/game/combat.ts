@@ -27,6 +27,7 @@ export interface ShotResult {
   downed?: boolean;
   peek?: { x: number; y: number }; // стрелок выглянул из укрытия в эту клетку и вернулся
   broken?: { x: number; y: number };
+  why?: string; // промах бійця: що найбільше знизило шанс
 }
 
 /** Детерминированный генератор (mulberry32) — состояние хранится в GameState.rng. */
@@ -175,6 +176,7 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
   if (a.team === 'human' && t.team === 'alien') (s.aiMem ??= {})[a.id] = { x: a.x, y: a.y, t: s.turnNo }; // вспышка выстрела выдаёт позицию
   if (a.team === 'human') (s.noise ??= []).push({ x: a.x, y: a.y, r: noiseOf(a) }); // выстрел слышно (глушитель и оружие меняют радиус): ближайшие лагеря просыпаются
   const chance = hitChance(s, a, t, reaction, bonus) ?? 0;
+  const parts = a.team === 'human' ? hitParts(s, a, t, reaction, bonus) : null; // до витрати набою: для підказки «чому промах»
   a.ammo -= 1;
   if (!reaction) a.ap -= 1;
   if (a.team === 'alien' && !s.revealed.includes(a.id)) s.revealed.push(a.id);
@@ -228,9 +230,10 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
   const ptxt = part ? ` [${PART_NAME[part]}${part === 'head' && headSave ? ' — важке поранення' : part === 'head' && killed ? ' — смерть' : part !== 'head' && part !== 'torso' ? (part.startsWith('arm') ? ' — рука виведена' : ' — нога виведена') : part === 'torso' ? ' — уповільнення' : ''}]` : '';
   const wtxt = ptxt + (wound === 'bleed' ? ', кровотеча' : wound === 'fracture' ? ', перелом' : '');
   const btxt = broken ? ' Укриття зруйновано.' : '';
-  log(s, `${reaction ? '[Засідка] ' : ''}${a.name} → ${t.name}: ${hit ? `−${dmg} HP${killed ? ', вбито' : ''}${downed ? ', важко поранений — упав' : ''}${wtxt}` : 'повз'} (${chance}%)${flank ? ' · фланг' : ''}${btxt}`);
+  const why = !hit && parts ? parts.filter(p => p[1] < 0).sort((x, y) => x[1] - y[1]).slice(0, 2).map(p => `${p[0].toLowerCase()} ${p[1]}`).join(', ') || undefined : undefined;
+  log(s, `${reaction ? '[Засідка] ' : ''}${a.name} → ${t.name}: ${hit ? `−${dmg} HP${killed ? ', вбито' : ''}${downed ? ', важко поранений — упав' : ''}${wtxt}` : 'повз'} (${chance}%${why ? `; заважало: ${why}` : ''})${flank ? ' · фланг' : ''}${btxt}`);
   checkEnd(s);
-  return { attackerId: a.id, targetId: t.id, hit, dmg, chance, killed, reaction, wound, part, broken, alerted, flank, downed };
+  return { attackerId: a.id, targetId: t.id, hit, dmg, chance, killed, reaction, wound, part, broken, alerted, flank, downed, why };
 }
 
 /** Реакция overwatch бойцов на движущегося пришельца. */
@@ -640,7 +643,7 @@ export function selfBlast(s: GameState, u: Unit): GrenadeResult {
 }
 
 /** Взрыв (граната/мина): центр 5, край 3 (−броня); бьёт и по своим, срывает половинные укрытия. Убийства засчитываются owner. */
-export function blast(s: GameState, owner: Unit | null, x: number, y: number, label: string, oil = false, opts?: { r: number; center: number; edge: number }, fl = 0): GrenadeResult {
+export function blast(s: GameState, owner: Unit | null, x: number, y: number, label: string, oil = false, opts?: { r: number; center: number; edge: number; noFire?: boolean }, fl = 0): GrenadeResult {
   const R = opts?.r ?? BLAST, hits: GrenadeResult['hits'] = [];
   for (const t of living(s)) {
     const d = Math.hypot(t.x - x, t.y - y);
@@ -698,11 +701,11 @@ export function blast(s: GameState, owner: Unit | null, x: number, y: number, la
   // цепная реакция: бочки рядом тоже взрываются
   const chain: GrenadeResult[] = [];
   for (const b of [...s.barrels]) {
-    if (Math.hypot(b.x - x, b.y - y) <= BLAST + 0.1 && !(b.x === x && b.y === y) && s.barrels.includes(b)) chain.push(detonateBarrel(s, owner, b.x, b.y));
+    if (Math.hypot(b.x - x, b.y - y) <= R + 0.1 && !(b.x === x && b.y === y) && s.barrels.includes(b)) chain.push(detonateBarrel(s, owner, b.x, b.y));
   }
   // огонь: в лесу и у воды горит трава, в руинах — только разлитое топливо бочек
   const ignited: GrenadeResult['ignited'] = [];
-  if (oil || s.biome !== 'ruins') {
+  if ((oil || s.biome !== 'ruins') && !opts?.noFire) {
     for (let cy = Math.max(0, Math.floor(y - 1.5)); cy <= Math.min(s.size - 1, Math.ceil(y + 1.5)); cy++) {
       for (let cx = Math.max(0, Math.floor(x - 1.5)); cx <= Math.min(s.size - 1, Math.ceil(x + 1.5)); cx++) {
         if (Math.hypot(cx - x, cy - y) <= 1.5 && igniteTile(s, cx, cy, oil ? 2 : 3)) ignited.push({ x: cx, y: cy });
@@ -847,7 +850,7 @@ export function setBreach(s: GameState, u: Unit): { x: number; y: number } | nul
   log(s, `${u.name} закладає заряд на стіну!`);
   return t;
 }
-export const fireBreach = (s: GameState, u: Unit, t: { x: number; y: number }) => blast(s, u, t.x, t.y, 'Пролом у стіні', false, { r: 0.9, center: 0, edge: 0 });
+export const fireBreach = (s: GameState, u: Unit, t: { x: number; y: number }) => blast(s, u, t.x, t.y, 'Пролом у стіні', false, { r: 0.9, center: 0, edge: 0, noFire: true });
 
 export function placeMine(s: GameState, u: Unit): boolean {
   const t = u.abilityUsed < 2 && u.ap > 0 ? mineTile(s, u) : null;
@@ -893,7 +896,7 @@ export function trapStep(s: GameState, u: Unit): GrenadeResult | null {
   if (u.team !== 'human') return null;
   for (const m of s.mines) if (m.alien && !m.seen && Math.max(Math.abs(m.x - u.x), Math.abs(m.y - u.y)) <= 2) { m.seen = true; log(s, `${u.name}: «Обережно, пастка!»`); }
   const i = s.mines.findIndex(m => m.alien && m.x === u.x && m.y === u.y);
-  if (i >= 0) { const m = s.mines.splice(i, 1)[0]; return blast(s, null, m.x, m.y, `${u.name} наступає на пастку прибульців`); }
+  if (i >= 0) { const m = s.mines.splice(i, 1)[0]; return blast(s, null, m.x, m.y, `${u.name} наступає на пастку прибульців`, false, { r: 1.5, center: 4, edge: 2, noFire: true }); }
   if (u.cls === 'engineer') { const j = s.mines.findIndex(m => m.alien && m.seen && Math.max(Math.abs(m.x - u.x), Math.abs(m.y - u.y)) <= 1); if (j >= 0) { s.mines.splice(j, 1); log(s, `${u.name} знешкоджує пастку.`); } }
   return null;
 }

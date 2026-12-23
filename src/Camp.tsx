@@ -185,7 +185,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
         {c.mapSize >= 640 && <button style={{ ...btn(worldMap), padding: '8px 10px', fontSize: 13 }} onClick={() => setWorldMap(true)}>🗺 Карта світу ({(c.cleared ?? []).length}/{LOCATIONS.length})</button>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12 }}><span style={{ opacity: 0.7 }}>Форма загону</span>
-          {UNIFORMS.map(f => <button key={f.id} title={f.name} onClick={() => { saveUniform(f.id); setUni(f.id); }} style={{ width: 28, height: 28, borderRadius: '50%', cursor: 'pointer', padding: 0, border: uni === f.id ? '3px solid #ffe14a' : '2px solid #16213a', background: `linear-gradient(180deg, #${f.shirt.toString(16).padStart(6, '0')} 55%, #${f.pants.toString(16).padStart(6, '0')} 55%)` }} />)}
+          {UNIFORMS.map(f => <button key={f.id} title={f.name} onClick={() => { saveUniform(f.id); setUni(f.id); }} style={{ width: 34, height: 34, borderRadius: '50%', cursor: 'pointer', padding: 0, border: uni === f.id ? '3px solid #ffe14a' : '2px solid #16213a', background: `linear-gradient(180deg, #${f.shirt.toString(16).padStart(6, '0')} 55%, #${f.pants.toString(16).padStart(6, '0')} 55%)` }} />)}
           <span style={{ opacity: 0.7 }}>{UNIFORMS.find(f => f.id === uni)?.name}</span></div>
       </div>
       </>)}
@@ -194,7 +194,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
         onBuy={(kind, id) => act(cc => unlockGear(cc, kind === 'helm' ? 'helmet' : kind, id))} />; })()}
       {arsenal && (() => { const sd = c.roster.find(x => x.id === selId) ?? c.roster[0]; if (!sd) return null; return <Arsenal c={c} soldier={sd} mode={arsenal} onClose={() => setArsenal(null)} onPick={id => { act(cc => arsenal === 'weapon' ? equip(cc, sd.id, 'weapon', id!) : setSec(cc, sd.id, id)); if (id) setArsenal(null); }} onBuy={id => act(cc => unlock(cc, 'weapon', id))} />; })()}
       {achOpen && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(8,14,28,.9)', overflow: 'auto', padding: 14 }} onClick={() => setAchOpen(false)}>
+        <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(8,14,28,.9)', overflow: 'auto', padding: 14, color: '#eef3ff' }} onClick={() => setAchOpen(false)}>
           <div style={{ maxWidth: 720, margin: '0 auto' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <b style={{ fontSize: 18 }}>🏆 Досягнення {(c.ach ?? []).length}/{ACH.length}</b>
@@ -213,7 +213,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
         </div>
       )}
       {worldMap && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(8,14,28,.9)', overflow: 'auto', padding: 14 }} onClick={() => setWorldMap(false)}>
+        <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(8,14,28,.9)', overflow: 'auto', padding: 14, color: '#eef3ff' }} onClick={() => setWorldMap(false)}>
           <div style={{ maxWidth: 980, margin: '0 auto' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <b style={{ fontSize: 18 }}>🗺 Карта світу — зачищено {(c.cleared ?? []).length} з {LOCATIONS.length}</b>
@@ -350,7 +350,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
         <button style={{ ...btn(false), fontSize: 13, padding: '6px 10px', justifySelf: 'start' }} onClick={() => setMemOpen(true)}>🕯 Меморіал · полеглих {c.fallen.length}</button>
       )}
       {memOpen && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(8,14,28,.92)', overflow: 'auto', padding: 14 }} onClick={() => setMemOpen(false)}>
+        <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(8,14,28,.92)', overflow: 'auto', padding: 14, color: '#eef3ff' }} onClick={() => setMemOpen(false)}>
           <div style={{ maxWidth: 560, margin: '0 auto' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <b style={{ fontSize: 18 }}>🕯 Меморіал</b>

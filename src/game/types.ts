@@ -208,6 +208,7 @@ export interface GameState {
   sides?: 'all' | 'ns'; // откуда идут волны обороны
   waveBoost?: number; // добавка к размеру волн
   survival?: boolean; // виживання: оборона без кінця, хвилі ростуть
+  retreat?: boolean; // загін відступив сам
   defendName?: string; // название варианта обороны
   undo?: { id: number; x: number; y: number; ap: number; stance: Stance; overwatch: boolean; facing: number; fp: string; vis: number }; // отмена последнего хода
 }

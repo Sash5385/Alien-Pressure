@@ -340,7 +340,7 @@ export class GameView {
     const loop = () => {
       this.raf = requestAnimationFrame(loop);
       const rawDt = this.clock.getDelta();
-      if (document.hidden) return; // вкладка схована — не малюємо (батарея)
+      if (document.hidden || this.halt) return; // вкладка схована або відкрито повтор — не малюємо
       const dt = Math.min(0.05, rawDt);
       this.perfGovernor(rawDt);
       this.stepRain(dt);
@@ -2204,6 +2204,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   follow = (() => { try { return localStorage.getItem('alien-pressure:follow') === '1'; } catch { return false; } })();
   voice = (() => { try { return localStorage.getItem('alien-pressure:voice') !== '0'; } catch { return true; } })(); // репліки бійців
   setVoice(on: boolean) { this.voice = on; try { localStorage.setItem('alien-pressure:voice', on ? '1' : '0'); } catch { /* ignore */ } }
+  halt = false; // не малювати (поверх відкрито повтор бою)
   private sayT = new Map<number, number>(); private sayAll = -9;
   /** Коротка репліка бійця над головою + клацання рації; не частіше ніж раз на 7 с у бійця й 2,5 с загалом. */
   private say(u: Unit, lines: string[], p = 0.6) {
@@ -2662,6 +2663,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       this.hitFlash(new THREE.Vector3(t.x + 0.5, this.eye(t) + this.uy(t) - 0.25, t.y + 0.5));
     } else this.coverSparks(t, a);
     if (!r.hit) this.floatText(t.x + 0.5, t.y + 0.5, r.suppress ? 'придушений' : 'повз', r.suppress ? '#ffd34d' : '#c9ced3');
+    if (!r.hit && r.why && !r.suppress) this.floatText(t.x + 0.5, t.y + 0.5, `${r.chance}% · ${r.why}`, '#ffe9a8', -0.45, true); // чому промах
     if (r.alerted?.length) this.alertFx(r.alerted);
     if (r.broken) this.floatText(t.x + 0.5, t.y + 0.5, 'укриття', '#ffd34d', 0.5);
     if (r.wound) sfx('wound');

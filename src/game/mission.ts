@@ -480,7 +480,8 @@ export function planWave(s: GameState) {
 /** Подкрепление по плану: в «Удержании» — с юга; в «Обороне» — волна по краям карты (размер растёт с ходом). */
 export function reinforce(s: GameState) {
   if (s.objective === 'defend' && s.turnNo < 2) return; // первые ходы — подготовка: стройка и разведка
-  if (s.survival) s.waveBoost = Math.min(6, Math.floor(s.turnNo / 6)); // виживання: кожні 6 ходів хвиля більша
+  if (s.survival) { s.waveBoost = Math.min(6, Math.floor(s.turnNo / 6)); // виживання: кожні 6 ходів хвиля більша
+    if (s.units.filter(u => u.team === 'alien' && u.hp > 0).length >= 40) return; } // не більше 40 живих прибульців — бережемо швидкодію
   if (!s.wavePlan) planWave(s);
   const plan = s.wavePlan ?? [];
   let spawned = 0;

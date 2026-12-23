@@ -12,6 +12,7 @@ function bfs(s: GameState, sx: number, sy: number, range: number, fl = 0) {
   const bi = fl > 0 ? bldgAt(s, sx, sy) : -1;
   const fire = new Set<number>();
   for (const f of s.fires) fire.add(f.y * n + f.x);
+  for (const m of s.mines) if (m.alien && m.seen) fire.add(m.y * n + m.x); // помічену пастку обходять
   let head = 0, tail = 0;
   const si = (sy - oy) * W + (sx - ox);
   dist[si] = 0; q[tail++] = si;

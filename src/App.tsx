@@ -21,8 +21,8 @@ export function App() {
 
   const update = (n: Campaign) => { setC(n); if (n.sandbox) setSavedSb(n); else setSaved(n); save(n); };
   const start = (d: Difficulty, sandbox = false, seed?: number) => { clearSave(sandbox); clearMission(); const n = newCampaign(d, seed, sandbox); update(n); setScreen('camp'); };
-  const week = Math.floor((Date.now() / 864e5 + 3) / 7); // номер тижня (з понеділка): той самий для всіх гравців
   const day = Math.floor(Date.now() / 864e5 - new Date().getTimezoneOffset() / 1440); // номер дня за місцевим часом
+  const week = Math.floor((day + 3) / 7); // номер тижня (з понеділка, місцевий час)
   const daily = () => { const d = dailyCampaign(day); setC(d); launch(d, d.roster.map(s => s.id)); };
   const dRec = loadDaily();
 
@@ -53,7 +53,7 @@ export function App() {
           if (!mission.before.daily) clearMission();
           if (repeat) { launch(mission.before, mission.deployed); return; }
           if (mission.before.daily) { // місія дня: лише рекорд, кампанія не змінюється
-            if (s.status !== 'playing') recordDaily({ day: mission.before.daily, won: s.status === 'won', alive: s.units.filter(u => u.team === 'human' && u.hp > 0).length, turns: s.turnNo });
+            if (s.status !== 'playing' && !s.retreat) recordDaily({ day: mission.before.daily, won: s.status === 'won', alive: s.units.filter(u => u.team === 'human' && u.hp > 0).length, turns: s.turnNo });
             setMission(null); setC(saved); setScreen('menu'); return;
           }
           const n = structuredClone(c);
