@@ -540,11 +540,15 @@ export class GameView {
   private buildHouses() {
     const ruined = this.state.biome === 'ruins' || !!this.state.huge;
     const walls = [0xcfc3a8, 0xb8a58a, 0xd9cdb4, 0xa79883];
+    const frame = new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 0.9, flatShading: true }), trim = new THREE.MeshStandardMaterial({ color: 0x6e5a42, roughness: 1, flatShading: true });
+    const stone = new THREE.MeshStandardMaterial({ color: 0x6a645a, roughness: 1, flatShading: true }), brick = new THREE.MeshStandardMaterial({ color: 0x7a4636, roughness: 1, flatShading: true });
+    const glassM = new THREE.MeshStandardMaterial({ color: 0x24303a, roughness: 0.25, metalness: 0.3 }), beam = new THREE.MeshStandardMaterial({ color: 0x2e2218, roughness: 1, flatShading: true });
+    const shutter = [0x3e5a3a, 0x5a3e2a, 0x3a4a62].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true }));
     this.state.houses.forEach((hs, i) => {
       const g = new THREE.Group();
       const w = hs.w * 0.94, d = hs.h * 0.94, H = 1.7;
       g.position.set(hs.x + hs.w / 2, this.hy(hs.x, hs.y), hs.y + hs.h / 2);
-      const wall = new THREE.MeshStandardMaterial({ color: walls[i % 4], roughness: 1, flatShading: true });
+      const wall = new THREE.MeshStandardMaterial({ color: walls[i % 4], roughness: 1, flatShading: true }), wallAlt = new THREE.MeshStandardMaterial({ color: new THREE.Color(walls[i % 4]).multiplyScalar(0.82), roughness: 1, flatShading: true });
       const dark = new THREE.MeshStandardMaterial({ color: 0x2a2520, roughness: 1 });
       const add = (m: THREE.Mesh, px: number, py: number, pz: number) => { m.position.set(px, py, pz); m.castShadow = m.receiveShadow = true; g.add(m); };
       if (!ruined) {
@@ -555,21 +559,36 @@ export class GameView {
         roof.scale.set(w / (r * Math.SQRT2) * 1.08, 1, d / (r * Math.SQRT2) * 1.08);
         add(roof, 0, H + 0.5, 0);
         add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.8, 0.06), dark), 0, 0.4, d / 2 + 0.02);
-        for (const sx of [-w * 0.3, w * 0.3]) add(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.06), dark), sx, 1.0, d / 2 + 0.02);
-        for (const sz of [-d * 0.28, d * 0.28]) add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.32), dark), w / 2 + 0.02, 1.0, sz);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.9, 0.05), frame), 0, 0.45, d / 2 + 0.005); // одвірок
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.22), stone), 0, 0.04, d / 2 + 0.1); // ґанок
+        add(new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.2, d + 0.06), stone), 0, 0.1, 0); // цоколь
+        for (const cx of [-1, 1]) for (const cz of [-1, 1]) add(new THREE.Mesh(new THREE.BoxGeometry(0.1, H, 0.1), trim), cx * (w / 2), H / 2, cz * (d / 2)); // кутові стовпи
+        const win = (px: number, pz: number, nx: number, nz: number) => { // вікно: скло, рама, підвіконня, віконниці
+          const ax = nz !== 0; // вікно вздовж осі x (на передній/задній стіні)
+          const bx = (sx: number, sy: number, sz: number) => new THREE.BoxGeometry(ax ? sx : sz, sy, ax ? sz : sx);
+          add(new THREE.Mesh(bx(0.42, 0.42, 0.04), frame), px + nx * 0.005, 1.0, pz + nz * 0.005);
+          add(new THREE.Mesh(bx(0.32, 0.32, 0.06), glassM), px + nx * 0.02, 1.0, pz + nz * 0.02);
+          add(new THREE.Mesh(bx(0.5, 0.05, 0.12), frame), px + nx * 0.05, 0.77, pz + nz * 0.05);
+          for (const s of [-1, 1]) add(new THREE.Mesh(bx(0.13, 0.4, 0.03), shutter[i % 3]), px + nx * 0.03 + (ax ? s * 0.3 : 0), 1.0, pz + nz * 0.03 + (ax ? 0 : s * 0.3));
+        };
+        for (const sx of [-w * 0.3, w * 0.3]) { win(sx, d / 2, 0, 1); win(sx, -d / 2, 0, -1); }
+        for (const sz of [-d * 0.28, d * 0.28]) { win(w / 2, sz, 1, 0); win(-w / 2, sz, -1, 0); }
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.7, 0.24), brick), w * 0.22, H + 0.6, -d * 0.18); // димар
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.3), stone), w * 0.22, H + 0.97, -d * 0.18);
       } else {
         // разрушенные стены разной высоты и обломки внутри
         for (let k = 0; k < hs.w * 2; k++) for (const sz of [-1, 1]) {
           if (Math.random() < 0.18) continue;
           const hh = 0.5 + Math.random() * 1.1;
-          add(new THREE.Mesh(new THREE.BoxGeometry(0.46, hh, 0.14), wall), -w / 2 + 0.25 + k * 0.5, hh / 2, (d / 2) * sz);
+          add(new THREE.Mesh(new THREE.BoxGeometry(0.46, hh, 0.14), Math.random() < 0.35 ? wallAlt : wall), -w / 2 + 0.25 + k * 0.5, hh / 2, (d / 2) * sz);
         }
         for (let k = 0; k < hs.h * 2; k++) for (const sx of [-1, 1]) {
           if (Math.random() < 0.18) continue;
           const hh = 0.5 + Math.random() * 1.1;
-          add(new THREE.Mesh(new THREE.BoxGeometry(0.14, hh, 0.46), wall), (w / 2) * sx, hh / 2, -d / 2 + 0.25 + k * 0.5);
+          add(new THREE.Mesh(new THREE.BoxGeometry(0.14, hh, 0.46), Math.random() < 0.35 ? wallAlt : wall), (w / 2) * sx, hh / 2, -d / 2 + 0.25 + k * 0.5);
         }
-        for (let k = 0; k < 5; k++) add(new THREE.Mesh(new THREE.BoxGeometry(0.3 + Math.random() * 0.3, 0.2 + Math.random() * 0.3, 0.3 + Math.random() * 0.3), dark), (Math.random() - 0.5) * (w - 0.5), 0.15, (Math.random() - 0.5) * (d - 0.5));
+        for (let k = 0; k < 9; k++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.16 + Math.random() * 0.34, 0.1 + Math.random() * 0.25, 0.16 + Math.random() * 0.34), [dark, stone, brick, wallAlt][k % 4]); m.rotation.set((Math.random() - 0.5) * 0.6, Math.random() * 3, (Math.random() - 0.5) * 0.6); add(m, (Math.random() - 0.5) * (w - 0.4), 0.08, (Math.random() - 0.5) * (d - 0.4)); } // уламки: цегла, камінь, тиньк
+        for (let k = 0; k < 2; k++) { const bm = new THREE.Mesh(new THREE.BoxGeometry(Math.min(w, d) * 0.8, 0.09, 0.09), beam); bm.rotation.set(0, Math.random() * 3, 0.25 + Math.random() * 0.35); add(bm, (Math.random() - 0.5) * w * 0.4, 0.3, (Math.random() - 0.5) * d * 0.4); } // обгорілі балки перекриття
       }
       mergeStatic(g); // десятки стін/уламків → кілька мешів
       this.scene.add(g);
