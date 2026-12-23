@@ -455,6 +455,10 @@ export class GameView {
           const ph = k.length * 1.7, b = o.userData as { bx: number; bz: number };
           o.position.x = b.bx + w.x * 0.22 + Math.sin(tt * 0.7 + ph) * 0.1; o.position.z = b.bz + w.z * 0.22 + Math.cos(tt * 0.6 + ph) * 0.1;
           o.scale.set(1 + Math.sin(tt * 0.9 + ph) * 0.06, 1.1 + Math.sin(tt * 1.1 + ph) * 0.05, 1 + Math.cos(tt * 0.8 + ph) * 0.06);
+          if (this.quality !== 'low' && Math.random() < dt * 7) { // завихрення: клуби кружляють навколо хмари й піднімаються
+            const an = Math.random() * 6.28, r = 0.55 + Math.random() * 0.35, col = (o.material as THREE.MeshBasicMaterial).color.getHex();
+            this.fxN.spawn({ x: o.position.x + Math.cos(an) * r, y: o.position.y - 0.4 + Math.random() * 0.6, z: o.position.z + Math.sin(an) * r, vx: -Math.sin(an) * 0.6, vy: 0.25 + Math.random() * 0.2, vz: Math.cos(an) * 0.6, size: 0.6 + Math.random() * 0.4, grow: 0.5, life: 2.2 + Math.random(), c0: col, a: 0.32, drag: 0.6, wind: 0.5 });
+          }
         }
       }
       for (const tw of this.tweens) { tw.t += rawDt * TS; const k = Math.min(1, tw.t / tw.dur); tw.fn(k); if (k >= 1) tw.done(); }
@@ -1631,7 +1635,7 @@ void main(){
       const pa = this.lastAmmo.get(u.id), ph = this.lastHp.get(u.id), ps = this.lastStance.get(u.id);
       if (pa !== undefined && u.ammo > pa) { q.push('reload'); this.reloadAt.set(u.id, this.clock.elapsedTime); }
       if (this.lastBleed.get(u.id) && !u.bleeding) q.push('bandage');
-      if (ph !== undefined && u.hp > ph) q.push('heal');
+      if (ph !== undefined && u.hp > ph) { q.push('heal'); const md = this.state.units.find(v => v.team === 'human' && v.cls === 'medic' && v.hp > 0 && v.id !== u.id && Math.max(Math.abs(v.x - u.x), Math.abs(v.y - u.y)) <= 1); if (md) { this.reloadAt.set(md.id, this.clock.elapsedTime); } } // той, хто лікує, схиляється до пораненого
       if (ps !== undefined && ps !== u.stance) q.push(u.stance === 'prone' ? 'stanceProne' : 'stance');
       if (this.lastOw.get(u.id) === false && u.overwatch) q.push('overwatch');
       this.lastAmmo.set(u.id, u.ammo); this.lastHp.set(u.id, u.hp); this.lastBleed.set(u.id, u.bleeding);
