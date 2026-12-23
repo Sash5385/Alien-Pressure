@@ -58,8 +58,59 @@ async function loadCovers() {
   const loader = new FBXLoader();
   const names = [...COVER_FILES.half, ...COVER_FILES.full, ...TREES];
   await Promise.all(names.map(async n => {
-    try { coverCache.set(n, await loader.loadAsync(`${import.meta.env.BASE_URL}models/cover/${n}.fbx`)); } catch { /* примитив */ }
+    try { const o = await loader.loadAsync(`${import.meta.env.BASE_URL}models/cover/${n}.fbx`); if (!TREES.includes(n as never)) weather(o, n === 'Crate' ? 0 : 1); coverCache.set(n, o); } catch { /* примитив */ }
   }));
+}
+
+/** Потертості укриттів: іржа й патьоки, бруд знизу, вм'ятини, стерта фарба; контейнери різних кольорів, ящики з маркуванням.
+ *  Висота в межах моделі (aH 0..1) запікається в геометрію; варіація — від позиції екземпляра, тож працює і в InstancedMesh. */
+function weather(root: THREE.Object3D, kind: 0 | 1) {
+  root.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(root), v = new THREE.Vector3(), h = Math.max(bb.max.y - bb.min.y, 1e-4);
+  const mats = new Map<string, THREE.Material>();
+  root.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return;
+    const p = m.geometry.attributes.position, a = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); a[i] = (v.y - bb.min.y) / h; }
+    m.geometry.setAttribute('aH', new THREE.BufferAttribute(a, 1));
+    const fix = (x: THREE.Material) => { let r = mats.get(x.uuid); if (r) return r; // глянцевий Phong із FBX → матовий фарбований метал / дерево
+      const body = kind === 1 && /blue/i.test(x.name) ? 1 : 0, src = x as THREE.MeshPhongMaterial;
+      r = new THREE.MeshStandardMaterial({ color: src.color ?? 0x888888, roughness: kind === 1 ? 0.62 : 0.88, metalness: kind === 1 ? 0.35 : 0, name: x.name }); mats.set(x.uuid, r);
+      r.customProgramCacheKey = () => 'weather' + kind + body;
+      r.onBeforeCompile = sh => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aH; varying float vH; varying vec3 vWP; varying float vSeed;')
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+vH = aH; vec4 wq = vec4(transformed, 1.0); vec3 org = vec3(0.0);
+#ifdef USE_INSTANCING
+wq = instanceMatrix * wq; org = instanceMatrix[3].xyz;
+#endif
+wq = modelMatrix * wq; org = (modelMatrix * vec4(org, 1.0)).xyz; vWP = wq.xyz; vSeed = fract(sin(dot(floor(org.xz), vec2(12.9898, 78.233))) * 43758.5453);`);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying float vH; varying vec3 vWP; varying float vSeed;
+float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }
+float wf(vec2 p) { return wn(p) * .55 + wn(p * 2.3) * .3 + wn(p * 5.1) * .15; }`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+{ vec3 c = diffuseColor.rgb; float along = vWP.x + vWP.z;
+  ${kind === 1 ? `if (${body}.0 > .5) { // фарбована частина контейнера: колір за екземпляром
+    float l = 1.0;
+    vec3 pal = (vSeed < .3 ? vec3(.16, .26, .55) : vSeed < .5 ? vec3(.55, .16, .12) : vSeed < .7 ? vec3(.2, .4, .22) : vSeed < .85 ? vec3(.75, .42, .1) : vec3(.6, .6, .58)) * .8;
+    c = pal * l;
+    float band = step(.7, vH) * step(vH, .76) * step(.55, wf(vec2(along * 3.0, vH * 10.0) + vSeed * 9.0)); // світла смуга маркування, облізла
+    c = mix(c, vec3(.85, .82, .72), band * .8); }` : `float st = step(.38, vH) * step(vH, .62) * step(.4, fract(along * .9 + vSeed)) * step(fract(along * .9 + vSeed), .7); // штамп на ящику
+    c = mix(c, c * .35, st * step(.45, wf(vec2(along * 14.0, vH * 30.0))) * .85);`}
+  float rust = smoothstep(.64, .84, wf(vWP.xz * 2.2 + vH * 1.5 + vSeed * 7.0)); // плями іржі / гнилі
+  float streak = smoothstep(.55, .9, wn(vec2(along * 9.0 + vSeed * 13.0, vH * 1.2))) * smoothstep(.95, .4, vH) * ${kind === 1 ? '.5' : '.3'}; // патьоки донизу
+  c = mix(c, ${kind === 1 ? 'vec3(.36, .18, .08)' : 'vec3(.22, .17, .11)'}, max(rust, streak) * .6);
+  c *= mix(.62, 1.0, smoothstep(.0, .22, vH + wn(vWP.xz * 6.0) * .08)); // бруд і пил знизу
+  c *= .9 + .2 * wn(vWP.xz * 11.0 + vH * 9.0); // нерівна фарба
+  diffuseColor.rgb = c; }`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ float e = .02; vec2 q = vec2(vWP.x + vWP.z, vH * 2.0) * 3.0 + vSeed * 5.0; // вм'ятини
+  float d0 = wn(q), dx = wn(q + vec2(e, 0)) - d0, dy = wn(q + vec2(0, e)) - d0;
+  normal = normalize(normal + vec3(dx, dy, 0.0) * ${kind === 1 ? '6.0' : '3.0'}); }`);
+      }; return r; };
+    m.material = Array.isArray(m.material) ? m.material.map(fix) : fix(m.material);
+  });
 }
 
 /** Модель укрытия по виду (дерево/ящик/контейнер), вписанная в клетку; null — нет файла (рисуется примитив). */

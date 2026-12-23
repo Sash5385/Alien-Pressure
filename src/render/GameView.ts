@@ -48,7 +48,7 @@ const ROLLING = new Set<number>(); // бойцы в перекате: движу
 const speedOf = (u?: Unit) => (u && ROLLING.has(u.id) ? 7.5 : u?.team === 'alien' ? ALIEN_SPEED : u?.stance === 'prone' ? CRAWL : u?.stance === 'kneel' ? 1.9 : SPEED * (1 - 0.3 * (u ? encumbrance(u) : 0)));
 
 interface Float { sprite: THREE.Sprite; t: number }
-export const WEATHER_NAME: Record<Weather, string> = { clear: 'ясно', rain: '☔ дощ', fog: '🌫 туман', dusk: '🌆 сутінки', dawn: '🌅 світанок', night: '🌙 ніч' };
+export const WEATHER_NAME: Record<Weather, string> = { clear: 'ясно', rain: '☔ дощ', fog: '🌫 туман', dusk: '🌆 сутінки', dawn: '🌅 світанок', night: '🌙 ніч', snow: '❄ сніг' };
 /** Погода миссии: чисто визуальная, зависит от номера миссии и локации. */
 
 const SKY: Record<string, { top: number; mid: number; hor: number; sun: number; cc: number; cloud: number; stars: number; dir: [number, number, number] }> = {
@@ -78,6 +78,7 @@ const RIM = { value: 0.3 }; // сила обвідки бійців
 const GROUND_CLOUD = { value: 0 }; // скільки хмар (0–1): по землі пливуть їхні тіні
 const DEW = { value: 0 }; // 0…1 — роса на траві (світанок)
 const GROUND_SKY = { value: new THREE.Color(0x9fb6c8) }; // колір неба для відбиття в калюжах
+const GROUND_SNOW = { value: 0 }; // 1 — сніг: земля біла плямами
 const GROUND_WET = { value: 0 }; // 1 — дощ: земля блищить, у калюжах кола від крапель
 
 export class GameView {
@@ -178,6 +179,7 @@ export class GameView {
   private blast!: THREE.Mesh;
   private sun!: THREE.DirectionalLight;
   private composer: EffectComposer | null = null;
+  private heat: ShaderPass | null = null;
   private quality: Quality = 'high';
   private autoCam = true;
   private focus: THREE.Vector3 | null = null;
@@ -350,7 +352,7 @@ export class GameView {
       this.todT += rawDt; if (this.todT > 0.4) { this.todT = 0; GROUND_SKY.value.copy((this.scene.fog as THREE.Fog).color).lerp(this.hemi.color, 0.4); if (this.state.todOn) this.applyTod(this.state.tod ?? 0.5); if (this.lampLights.length) this.updateLampLights(); this.updateSoundScape(); }
       tickWind(this.clock.elapsedTime); this.updateGrassPush();
       for (const c of this.highlight.children) if (c.userData.pulse) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 4); c.scale.setScalar(1 + 0.12 * k); ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.14 + 0.24 * (1 - k); }
-      { const tg = this.controls.target, R = Math.max(24, this.camera.position.distanceTo(tg) * 1.1) + 9; for (const g of this.grassChunks) g.visible = (g.userData.gc.x - tg.x) ** 2 + (g.userData.gc.y - tg.z) ** 2 < R * R; } // далека трава дрібна — не малюємо
+      { const tg = this.controls.target, R = Math.max(24, this.camera.position.distanceTo(tg) * 1.1) + 9; for (const g of this.grassChunks) g.visible = !GROUND_SNOW.value && (g.userData.gc.x - tg.x) ** 2 + (g.userData.gc.y - tg.z) ** 2 < R * R; } // далека трава дрібна — не малюємо
       if (this.state.biome === 'ruins') for (let i = 0; i < this.lampLights.length; i += 2) { const L = this.lampLights[i], b = L.userData.b ?? 0; if (b) L.intensity = b * (Math.random() < 0.025 ? 0.2 : 0.88 + 0.12 * Math.sin(this.clock.elapsedTime * 17 + i * 3)); } // лампи в руїнах мерехтять
       if (this.flashA > 0.005) { this.flashA *= Math.exp(-rawDt * 7); this.flashEl.style.opacity = String(this.flashA); } else if (this.flashA) { this.flashA = 0; this.flashEl.style.opacity = '0'; }
       this.updateFlies();
@@ -524,6 +526,15 @@ export class GameView {
       if (so) this.camera.position.add(so);
       { const tg = this.controls.target, moved = Math.abs(tg.x - this.shT.x) + Math.abs(tg.z - this.shT.y) > 0.002; this.shT.set(tg.x, tg.z);
         this.renderer.shadowMap.needsUpdate = this.quality === 'high' || moved || this.frameNo % 2 === 0; }
+      if (this.composer && this.heat) { // джерела марева: вогонь і свіжі вибухи, у межах екрана
+        const u = this.heat.uniforms, H = u.uH.value as THREE.Vector4[], now = this.clock.elapsedTime, v = new THREE.Vector3(); let n = 0;
+        u.uT.value = now;
+        const add = (x: number, y: number, z: number, s: number) => { if (n >= 6) return; v.set(x, y + 0.6, z).project(this.camera); if (v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) return;
+          const r = Math.min(0.25, 0.9 / Math.max(2, this.camera.position.distanceTo(new THREE.Vector3(x, y, z)))); H[n++].set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, r, s); };
+        for (const g of this.fireMeshes.values()) add(g.position.x, g.position.y, g.position.z, 1);
+        for (const e of this.embers) add(e.x, e.y, e.z, 1 - (now - e.t0) / e.life);
+        for (let i = n; i < 6; i++) H[i].w = 0;
+      }
       if (this.composer) this.composer.render();
       else this.renderer.render(this.scene, this.camera);
       if (so) this.camera.position.sub(so);
@@ -1184,10 +1195,10 @@ export class GameView {
     const sandCol = { ruins: [0.5, 0.45, 0.38], forest: [0.42, 0.32, 0.18], lake: [0.72, 0.64, 0.42] }[biome];
     ground.customProgramCacheKey = () => 'ground-soft';
     ground.onBeforeCompile = sh => { // грунт и песок вместо зелени по маске вершин; у воды бегущая пена по уровню воды
-      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uWet = GROUND_WET; sh.uniforms.uSkyRef = GROUND_SKY; sh.uniforms.uCloud = GROUND_CLOUD; sh.uniforms.tGrass = { value: tGrass }; sh.uniforms.tDirt = { value: tDirt }; sh.uniforms.uSand = { value: new THREE.Vector3(...sandCol) };
+      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uWet = GROUND_WET; sh.uniforms.uSnow = GROUND_SNOW; sh.uniforms.uSkyRef = GROUND_SKY; sh.uniforms.uCloud = GROUND_CLOUD; sh.uniforms.tGrass = { value: tGrass }; sh.uniforms.tDirt = { value: tDirt }; sh.uniforms.uSand = { value: new THREE.Vector3(...sandCol) };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float sand; varying float vSand; varying vec3 vW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = sand; vW = (modelMatrix * vec4(position, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSand; varying vec3 vW; uniform float uTime; uniform float uWet; uniform vec3 uSkyRef; uniform float uCloud; uniform vec3 uSand; uniform sampler2D tGrass; uniform sampler2D tDirt;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSand; varying vec3 vW; uniform float uTime; uniform float uWet; uniform float uSnow; uniform vec3 uSkyRef; uniform float uCloud; uniform vec3 uSand; uniform sampler2D tGrass; uniform sampler2D tDirt;')
         .replace('#include <color_fragment>', `#include <color_fragment>
 vec3 gdet = texture2D(tGrass, vW.xz * 0.4).rgb, ddet = texture2D(tDirt, vW.xz * 0.4).rgb;
 diffuseColor.rgb *= mix(vec3(1.0), gdet * 1.9, 0.85);
@@ -1195,6 +1206,8 @@ float gl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(
 diffuseColor.rgb = mix(diffuseColor.rgb, uSand * (0.85 + 0.3 * diffuseColor.g) * (0.45 + ddet * 1.3), vSand);
 { float dry = smoothstep(0.4, 0.7, texture2D(tDirt, vW.xz * 0.017 + 0.53).r) * (1.0 - vSand); // суха трава плямами
   diffuseColor.rgb *= mix(vec3(1.0), vec3(1.1, 1.03, 0.8), dry * 0.45); }
+if (uSnow > 0.0) { float sn = smoothstep(0.3, 0.55, texture2D(tDirt, vW.xz * 0.07 + 0.21).r * 0.9 + 0.25 + texture2D(tDirt, vW.xz * 0.5).r * 0.15) * smoothstep(-0.25, -0.05, vW.y); // сніг: майже суцільно, проталини плямами, не на воді
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.64, 0.7) * (0.88 + 0.12 * ddet.r), sn * uSnow); }
 float lvl = -0.3 + 0.045 * sin(uTime * 1.3 + vW.x * 2.1 + vW.z * 1.6) + 0.02 * sin(uTime * 2.1 + vW.x * 4.3 - vW.z * 3.1);
 float dw = vW.y - lvl, wet = (1.0 - smoothstep(0.0, 0.14, dw)) * smoothstep(-0.6, -0.3, vW.y);
 diffuseColor.rgb *= 1.0 - 0.28 * wet; // мокрий пісок темніший біля води
@@ -2122,6 +2135,9 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     this.nightAmt = w === 'night' ? 1 : w === 'dusk' ? 0.3 : 0;
     setWeatherVisuals(this.nightAmt, w === 'rain');
     GROUND_WET.value = w === 'rain' ? 1 : 0;
+    GROUND_SNOW.value = w === 'snow' ? 1 : 0;
+    if (this.grassMat) this.grassMat.visible = w !== 'snow'; // трава під снігом
+    for (const b of this.grassChunks) b.visible = w !== 'snow';
     this.mistAmt = w === 'dawn' ? 1 : w === 'fog' ? 0.6 : 0;
     if (this.skyU) { // небо по погоде: цвета, облака, звёзды, солнце или луна
       const k = SKY[w] ?? SKY.clear, u = this.skyU;
@@ -2133,6 +2149,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     fog.color.set(this.baseFog.color); fog.near = this.baseFog.near; fog.far = this.baseFog.far;
     this.renderer.toneMappingExposure = 3.5; this.sun.color.set(0xfff0d0); this.sun.intensity = 2.0; this.hemi.intensity = 1.3;
     if (this.rain) { this.scene.remove(this.rain); this.rain.geometry.dispose(); this.rain = null; }
+    if (this.snow) { this.scene.remove(this.snow); this.snow.geometry.dispose(); this.snow = null; }
     if (this.torch) { this.scene.remove(this.torch, this.torch.target); this.torch = null; }
     if (this.beam) this.scene.remove(this.beam);
     this.sun.position.set(this.state.size, 20, this.state.size * 0.2);
@@ -2157,6 +2174,20 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     if (w === 'fog') { this.sun.shadow.intensity = 0.4; fog.color.lerp(new THREE.Color(0x9aa6a2), 0.7); fog.near = 6; fog.far = 46; }
     if (w === 'dusk') { this.sunOff.set(-30, 10, 9); this.renderer.toneMappingExposure = 2.7; this.sun.color.set(0xff9a60); this.sun.intensity = 1.5; this.hemi.intensity = 0.9; fog.color.lerp(new THREE.Color(0x4a3a50), 0.5); }
     if (this.skyU && (w === 'dawn' || w === 'dusk' || w === 'clear')) fog.color.lerp(this.skyU.hor.value, 0.75); // дымка в цвет горизонта
+    if (w === 'snow') { // сніг: м'яке холодне світло, світла димка, пластівці падають і кружляють (рух — у шейдері)
+      this.sun.shadow.intensity = 0.55; this.renderer.toneMappingExposure = 2.0; this.sun.color.set(0xe8f0ff); this.hemi.intensity = 0.85; fog.color.lerp(new THREE.Color(0xc4ccd6), 0.7); fog.near = 12; fog.far = 62;
+      const n = this.quality === 'low' ? 900 : 2200, pos = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) pos.set([(Math.random() - 0.5) * 50, Math.random() * 22, (Math.random() - 0.5) * 50], i * 3);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      this.snow = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: WIND.uTime, uPx: { value: this.dpr } },
+        vertexShader: `uniform float uT, uPx; varying float vA; void main(){ vec3 p = position; float s = fract(p.x * 13.1 + p.z * 7.7);
+  p.y = mod(p.y - uT * (0.9 + s * 0.6), 22.0); p.x += sin(uT * (0.6 + s) + p.y * 0.7) * 0.5 + uT * 0.25; p.z += cos(uT * (0.5 + s) + p.y * 0.5) * 0.4;
+  p.x = mod(p.x + 25.0, 50.0) - 25.0; vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+  gl_PointSize = min(9.0 * uPx, (1.5 + s * 2.0) * uPx * 32.0 / max(1.0, -mv.z)); vA = smoothstep(0.0, 2.0, p.y) * smoothstep(22.0, 18.0, p.y); }`,
+        fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(1.0, 1.0, 1.0, (1.0 - d * 2.0) * 0.85 * vA); }' }));
+      this.snow.frustumCulled = false;
+      this.scene.add(this.snow);
+    }
     if (w === 'rain') {
       this.sun.shadow.intensity = 0.45;
       this.renderer.toneMappingExposure = 3.0; this.hemi.intensity = 1.0; this.sun.intensity = 1.3; fog.color.lerp(new THREE.Color(0x6a7480), 0.6); fog.near = 14; fog.far = 70;
@@ -2186,6 +2217,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
         }
       }
     }
+    this.snow?.position.set(this.controls.target.x, 0, this.controls.target.z);
     const r = this.rain; if (!r) return;
     const a = (r.geometry.getAttribute('position') as THREE.BufferAttribute), arr = a.array as Float32Array;
     for (let i = 0; i < arr.length; i += 6) {
@@ -2196,6 +2228,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     a.needsUpdate = true;
     r.position.set(this.controls.target.x, 0, this.controls.target.z);
   }
+  private snow: THREE.Points | null = null;
   private syncSmoke() {
     const live = new Set<string>();
     for (const m of this.state.smokes ?? []) {
@@ -2353,7 +2386,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
 
   /** Composer.dispose не звільняє render target-и проходів (GTAO, Bloom): без цього кожне ввімкнення «високої» додавало ~17 текстур. */
   private disposeComposer() {
-    const c = this.composer; if (!c) return;
+    const c = this.composer; this.heat = null; if (!c) return;
     for (const p of c.passes) (p as unknown as { dispose?: () => void }).dispose?.();
     c.renderTarget1.dispose(); c.renderTarget2.dispose(); c.dispose();
     this.composer = null;
@@ -2380,6 +2413,18 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
         c.addPass(ao);
       } catch { /* без AO */ }
       c.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.35, 0.5, 1.0));
+      this.heat = new ShaderPass({ // марево над вогнем і після вибухів: повітря тремтить
+        uniforms: { tDiffuse: { value: null }, uH: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uT: { value: 0 }, uA: { value: w / h } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform sampler2D tDiffuse; uniform vec4 uH[6]; uniform float uT, uA; varying vec2 vUv;
+void main(){ vec2 off = vec2(0.0);
+  for (int i = 0; i < 6; i++) { vec4 h = uH[i]; if (h.w <= 0.0) continue;
+    vec2 d = (vUv - h.xy) * vec2(uA, 1.0); d.y -= h.z * 0.9; // зона над джерелом
+    float k = h.w * exp(-dot(d / vec2(h.z * 0.6, h.z * 1.3), d / vec2(h.z * 0.6, h.z * 1.3)));
+    off += k * vec2(sin(vUv.y * 90.0 - uT * 7.0 + float(i)), cos(vUv.x * 70.0 + uT * 5.0)) * 0.0028; }
+  gl_FragColor = texture2D(tDiffuse, vUv + off); }`,
+      });
+      c.addPass(this.heat);
       c.addPass(new OutputPass());
       c.addPass(new ShaderPass({ // цветокоррекция: лёгкая S-кривая, насыщенность и виньетка
         uniforms: { tDiffuse: { value: null } },

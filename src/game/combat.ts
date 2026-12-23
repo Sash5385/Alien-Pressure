@@ -120,7 +120,7 @@ function calcHit(s: GameState, a: Unit, t: Unit, reaction: boolean, bonus: numbe
   add('Вміння', bonus);
   add('Під придушенням', a.suppressed ? -25 : 0);
   add('Висота', heightBonus(s, a, t));
-  { const w = weatherNow(s); add('Дощ', w === 'rain' ? -5 : 0); add('Туман', w === 'fog' && dist > 5 ? -8 : 0); }
+  { const w = weatherNow(s); add('Дощ', w === 'rain' ? -5 : 0); add('Сніг', w === 'snow' && dist > 6 ? -3 : 0); add('Туман', w === 'fog' && dist > 5 ? -8 : 0); }
   add('Втома', a.team === 'human' && (a.sta ?? 100) < 30 ? -Math.round((30 - (a.sta ?? 100)) / 2) : 0);
   add('Перевантаження', -Math.round(encumbrance(a) * 8));
   add('Наколінники', a.stance === 'kneel' || a.stance === 'prone' ? a.kneelAim ?? 0 : 0);
