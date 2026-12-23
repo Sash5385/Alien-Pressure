@@ -41,6 +41,8 @@ export interface Campaign {
   options: MissionOption[]; // карта операций: выбор следующей миссии
   sandbox?: boolean; // песочница: всё открыто и бесплатно, любая миссия, отряд не кончается
   event?: string; // подія в таборі після місії (показується, доки не закрили)
+  survival?: boolean; // пісочниця: оборона без кінця
+  bestSurv?: number; // рекорд виживання (ходів)
 }
 
 export const OBJECTIVE_NAME: Record<Objective, string> = {
@@ -230,6 +232,7 @@ export function finishMission(c: Campaign, s: GameState, deployed: number[]) {
   }
   if (c.roster.length === 0) c.over = true; // кампанія завершується лише без жодного бійця
   c.event = undefined;
+  if (s.survival) c.bestSurv = Math.max(c.bestSurv ?? 0, s.turnNo - 1);
   if (!c.sandbox && !c.over && rand(c) < 0.4) campEvent(c);
   if (c.sandbox) { fillSandbox(c); sandboxMission(c, keep); } // песочница: миссия и отряд сохраняются
 }

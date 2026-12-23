@@ -445,7 +445,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
     clear: 'зачистка',
     extract: 'евакуація: усі в зелену зону',
     hold: `утримання ${Math.min(s.turnNo, s.holdTurns)}/${s.holdTurns}`,
-    defend: `оборона ${Math.min(s.turnNo, s.holdTurns)}/${s.holdTurns}`,
+    defend: s.survival ? `виживання: хід ${s.turnNo}` : `оборона ${Math.min(s.turnNo, s.holdTurns)}/${s.holdTurns}`,
     assassinate: cmd ? `вбити командира (HP ${cmd.hp}/${cmd.maxHp})` : 'командира вбито',
     sabotage: `маяки ${s.beacons.filter(b => b.done).length}/${s.beacons.length}`,
     rescue: `полонені ${s.captives?.filter(c => c.saved).length ?? 0}/${s.captives?.length ?? 0}`,

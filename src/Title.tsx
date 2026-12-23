@@ -169,9 +169,9 @@ function Word({ cls, children }: { cls: string; children: string }) {
 }
 
 /** Первая страница игры: комикс — яркое небо, толстые контуры, объёмные буквы. */
-export function Title({ cont, onCont, sbCont, onSbCont, midCont, onMid, onNew, onSandbox, hasSb, labels }: {
+export function Title({ cont, onCont, sbCont, onSbCont, midCont, onMid, onNew, onSandbox, hasSb, labels, week, onWeek }: {
   cont: string | null; onCont: () => void; sbCont: string | null; onSbCont: () => void; midCont: string | null; onMid: () => void;
-  onNew: (i: number) => void; onSandbox: () => void; hasSb: boolean; labels: string[];
+  onNew: (i: number) => void; onSandbox: () => void; hasSb: boolean; labels: string[]; week: number; onWeek: () => void;
 }) {
   return (
     <div className="tt">
@@ -193,6 +193,7 @@ export function Title({ cont, onCont, sbCont, onSbCont, midCont, onMid, onNew, o
           {sbCont && <button className="btn sb" onClick={onSbCont}>Продовжити пісочницю<small>{sbCont}</small></button>}
           <span className="lab">Нова гра</span>
           <div className="row">{labels.map((l, i) => <button key={l} className={`btn d${i + 1}`} onClick={() => onNew(i)}>{l}</button>)}</div>
+          <button className="btn d3" onClick={onWeek} title="Однакова для всіх кампанія на важкій складності: ті самі карти й бійці цього тижня">Виклик тижня<small>однаковий для всіх · важка · №{week}</small></button>
           <button className="btn sb" onClick={onSandbox} title="Уся зброя, броня й технології відкриті та безкоштовні, будь-яка місія на вибір">{hasSb ? 'Нова пісочниця' : 'Пісочниця'}<small>усе доступно: зброя, броня, будь-яка місія</small></button>
         </div>
         <div className="ver">v{VERSION.replace(/^v/, '')} · {BUILD}</div>

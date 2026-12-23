@@ -123,7 +123,8 @@ export function Camp({ c, onChange, onStart, onMenu }: {
             <b>Пісочниця · обери будь-яку місію</b>
             {lab('Завдання')}
             {grp(objs.map(o => ({ on: c.objective === o && !c.boss, label: OBJECTIVE_NAME[o], click: () => set({ objective: o, boss: false }) })), narrow ? 2 : 5)}
-            {c.objective === 'defend' && <>{lab('Оборона')}{grp(DEFEND_KINDS.map((d, i) => ({ on: (c.variant ?? 0) === i, label: d.name, click: () => set({ variant: i }) })), narrow ? 2 : 4)}</>}
+            {c.objective === 'defend' && <>{lab('Оборона')}{grp(DEFEND_KINDS.map((d, i) => ({ on: (c.variant ?? 0) === i, label: d.name, click: () => set({ variant: i }) })), narrow ? 2 : 4)}
+              {grp([{ on: !!c.survival, label: `♾ Виживання${c.bestSurv ? ` · рекорд ${c.bestSurv} ход.` : ''}`, click: () => act(x => { x.survival = !x.survival; return null; }), title: 'Хвилі без кінця, щоразу більші; рахуються ходи' }], 1)}</>}
             {lab('Місцевість')}
             {grp((Object.keys(BIOME_NAME) as (keyof typeof BIOME_NAME)[]).map(b => ({ on: c.biome === b, label: BIOME_NAME[b], click: () => set({ biome: b }) })), 3)}
             {lab('Умови')}

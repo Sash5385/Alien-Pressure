@@ -20,7 +20,8 @@ export function App() {
   const midSave = useMemo(() => screen === 'menu' ? loadMission() : null, [screen]); // свіже збереження бою щоразу на титулі
 
   const update = (n: Campaign) => { setC(n); if (n.sandbox) setSavedSb(n); else setSaved(n); save(n); };
-  const start = (d: Difficulty, sandbox = false) => { clearSave(sandbox); clearMission(); const n = newCampaign(d, undefined, sandbox); update(n); setScreen('camp'); };
+  const start = (d: Difficulty, sandbox = false, seed?: number) => { clearSave(sandbox); clearMission(); const n = newCampaign(d, seed, sandbox); update(n); setScreen('camp'); };
+  const week = Math.floor((Date.now() / 864e5 + 3) / 7); // номер тижня (з понеділка): той самий для всіх гравців
 
   const launch = (c0: Campaign, deployed: number[]) => {
     clearMission();
@@ -30,6 +31,7 @@ export function App() {
         intro: !c0.sandbox && c0.missionNo === 1 && c0.objective === 'clear' && !c0.boss,
     });
     if (c0.rt || st.huge) rtInit(st); // квартали и огромные карты — только реальное время
+    if (c0.sandbox && c0.survival && st.objective === 'defend') { st.survival = true; st.holdTurns = 9999; st.log.push('Виживання: хвилі не скінчаться — протримайся якнайдовше.'); }
     if (st.rt && !c0.sandbox) placeTraps(st); // пастки прибульців — лише в реальному часі (там їх перевіряє крок)
     setMission({ deployed, before: structuredClone(c0), run: Date.now(), state: st });
     setScreen('mission');
@@ -64,6 +66,7 @@ export function App() {
       labels={diffs.map(d => DIFF[d].label)}
       onNew={i => start(diffs[i])}
       onSandbox={() => start('normal', true)}
+      week={week} onWeek={() => { if (!saved || saved.over || confirm('Виклик тижня замінить поточну кампанію. Почати?')) start('hard', false, (week * 2654435761) >>> 0); }}
       hasSb={!!savedSb}
       midCont={midSave && (midSave.before.sandbox ? !!savedSb : !!saved && !saved.over) ? `${midSave.before.sandbox ? 'пісочниця' : `місія ${midSave.before.missionNo}`}, хід ${midSave.state.turnNo}` : null}
       onMid={() => { if (midSave) { setC(midSave.before); if (midSave.state.rt) midSave.state.rt.paused = true; setMission({ state: midSave.state, deployed: midSave.deployed, before: midSave.before, run: Date.now() }); setScreen('mission'); } }}
