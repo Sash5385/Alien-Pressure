@@ -1,4 +1,5 @@
 import { FINAL_MISSION } from './story';
+import { BIOME_NAME } from './difficulty';
 import { rand } from './combat';
 import { pickTraits, ROSTER, shuffle, XP_STEPS } from './traits';
 import { CLASS_IDS } from './classes';
@@ -23,7 +24,7 @@ export interface Campaign {
   loc?: number; // локація великих карт (-1/пусто — за номером місії)
   mapSize: 44 | 64 | 640 | 1024; // размер карты миссий (640 и 1024 — огромный лес с засадами)
   roster: Soldier[];
-  fallen: { name: string; mission: number }[];
+  fallen: { name: string; mission: number; kills?: number; missions?: number; rank?: number; cls?: ClassId; how?: string }[];
   scrap: number;
   tech: Tech;
   nextId: number;
@@ -43,6 +44,7 @@ export interface Campaign {
   event?: string; // подія в таборі після місії (показується, доки не закрили)
   survival?: boolean; // пісочниця: оборона без кінця
   nemesis?: { name: string; lvl: number }; // командир прибульців, що втік: повернеться сильнішим
+  daily?: number; // місія дня: номер дня (кампанія тимчасова, не зберігається)
   bestSurv?: number; // рекорд виживання (ходів)
 }
 
@@ -204,7 +206,7 @@ export function finishMission(c: Campaign, s: GameState, deployed: number[]) {
     const u = s.units.find(x => x.id === sol.id);
     if (!u || u.hp <= 0) {
       c.roster = c.roster.filter(x => x.id !== sol.id);
-      c.fallen.push({ name: sol.name, mission: c.missionNo });
+      c.fallen.push({ name: sol.name, mission: c.missionNo, kills: sol.kills + (u?.kills ?? 0), missions: sol.missions + 1, rank: sol.rank, cls: sol.cls, how: `${OBJECTIVE_NAME[c.objective]} · ${BIOME_NAME[c.biome]}` });
       continue;
     }
     sol.hpLoss = Math.max(0, u.maxHp - u.hp);
@@ -262,6 +264,24 @@ export function nameCommander(c: Campaign, s: GameState) {
     const k = c.nemesis.lvl; u.name = c.nemesis.name; u.maxHp += 2 * k; u.hp = u.maxHp; u.aim += 3 * k;
     s.log.push(`Розвідка: тут знову ${u.name} — той, що втік від нас (${k === 1 ? 'вдруге' : `уже ${k + 1}-й раз`}). Він сильніший.`);
   } else u.name = `Командир ${CMD_NAMES[(c.missionNo * 7 + c.rng) % CMD_NAMES.length]}`;
+}
+
+/** Місія дня: одна місія з однаковим для всіх зерном (номер дня); загін — 4 бійці з базовим спорядженням. */
+export function dailyCampaign(day: number): Campaign {
+  const c = newCampaign('hard', (day * 2246822519) >>> 0);
+  c.daily = day; c.missionNo = 4;
+  const objs: Objective[] = ['clear', 'assassinate', 'sabotage', 'extract'];
+  c.objective = objs[Math.floor(rand(c) * objs.length)]; c.biome = (['ruins', 'forest', 'lake'] as const)[Math.floor(rand(c) * 3)];
+  c.boss = false; c.risky = false; c.tech.grenades = true;
+  return c;
+}
+const DKEY = 'alien-pressure:daily';
+export type DailyRec = { day: number; won: boolean; alive: number; turns: number };
+export const loadDaily = (): DailyRec | null => { try { return JSON.parse(localStorage.getItem(DKEY) ?? 'null') as DailyRec | null; } catch { return null; } };
+/** Рекорд дня: перемога > більше живих > менше ходів. */
+export function recordDaily(r: DailyRec) {
+  const p = loadDaily(), better = !p || p.day !== r.day || (+r.won - +p.won || r.alive - p.alive || p.turns - r.turns) > 0;
+  if (better) try { localStorage.setItem(DKEY, JSON.stringify(r)); } catch { /* */ }
 }
 
 export function save(c: Campaign) {

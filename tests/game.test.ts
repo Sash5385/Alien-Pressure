@@ -5,7 +5,7 @@ import { createMission } from '../src/game/mission';
 import { canFire, hitChance, hitParts, immobile, living, moveRange, placeTraps, shoot, trapStep } from '../src/game/combat';
 import { CATALOG } from '../src/game/catalog';
 import { bagOf } from '../src/game/inventory';
-import { finishMission, nameCommander, newCampaign } from '../src/game/campaign';
+import { dailyCampaign, finishMission, nameCommander, newCampaign } from '../src/game/campaign';
 import { actOf, FINAL_MISSION } from '../src/game/story';
 
 const soldier = (i: number, extra: Record<string, unknown> = {}) => ({ id: i + 1, name: 'S' + i, weapon: 'a06', armor: 'vest', cls: 'assault', traits: [], perks: [], bio: '', hpLoss: 0, fracture: false, att: [], ...extra });
@@ -144,4 +144,10 @@ test('командир, що втік, повертається з тим сам
   assert.equal(c.nemesis?.name, nm);
   const s2 = mission({ objective: 'assassinate' }); const c2 = s2.units.find(u => u.kind === 'commander')!; c2.name = 'Командир'; const hp0 = c2.maxHp;
   nameCommander(c, s2); assert.equal(c2.name, nm); assert.ok(c2.maxHp > hp0);
+});
+
+test('місія дня однакова для того самого дня', () => {
+  const a = dailyCampaign(20500), b = dailyCampaign(20500), c = dailyCampaign(20501);
+  assert.deepEqual([a.objective, a.biome, a.rng, a.roster.map(s => s.name)], [b.objective, b.biome, b.rng, b.roster.map(s => s.name)]);
+  assert.notEqual(a.rng, c.rng);
 });

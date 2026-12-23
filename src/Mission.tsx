@@ -1,6 +1,7 @@
+import { newRec, recFrame, Replay, type Rec } from './Replay';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { runAlienTurn } from './game/ai';
-import { setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
+import { breachTile, setBreach, fireBreach, setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
 import { CLASSES } from './game/classes';
 import type { GameState, Unit } from './game/types';
 import { btn, cta, glass, loadUi, saveUi, UI_NAMES, UI_SCALES, VERSION } from './ui';
@@ -92,10 +93,12 @@ const CLS_BADGE: Record<string, [string, string]> = { assault: ['⚔', '#d9534f'
 const seenMap = new WeakMap<GameState, Map<number, [number, number]>>(); // мінікарта: де прибульця бачили востаннє
 const lastSeen = (s: GameState) => { let m = seenMap.get(s); if (!m) seenMap.set(s, m = new Map()); return m; };
 
-export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameState; onExit: (s: GameState, repeat?: boolean) => void; onSave: (s: GameState) => void; sandbox?: boolean }) {
+export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: GameState; onExit: (s: GameState, repeat?: boolean) => void; onSave: (s: GameState) => void; sandbox?: boolean; daily?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const state = useRef(initial);
   const view = useRef<GameView | null>(null);
+  const rec = useRef<Rec>(newRec()), [replay, setReplay] = useState(false);
+  useEffect(() => { const t = setInterval(() => { const s0 = state.current; if (s0.status === 'playing' && !s0.huge) recFrame(rec.current, s0); }, 500); return () => clearInterval(t); }, []);
   const hot = useRef<{ fire?: () => void; gren?: () => void }>({}); // гарячі клавіші F/G бачать свіжі дії
   const [, rerender] = useReducer(n => n + 1, 0);
   const [tutKey, setTutKey] = useState(0);
@@ -111,6 +114,10 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
     loadModels().then(() => {
       if (dead) return;
       view.current = new GameView(host.current!, state.current, rerender);
+      { const v = view.current, orig = v.shotFx.bind(v); v.shotFx = async r => { // запис пострілів для повтору
+        const a = state.current.units.find(u => u.id === r.attackerId), t = state.current.units.find(u => u.id === r.targetId);
+        if (a && t && !state.current.huge) { recFrame(rec.current, state.current); rec.current.shots.push([Math.max(0, rec.current.frames.length - 1), a.x, a.y, t.x, t.y, r.hit ? 1 : 0]); }
+        return orig(r); }; }
       if (location.search.includes('debug')) (window as unknown as Record<string, unknown>).__ap = { s: state.current, view: view.current }; // для автотестів
       let wasPaused = false; // зажатое колесо мыши: время стоит, пока держишь
       view.current.onMiddle = down => {
@@ -287,6 +294,15 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
     const t = downedAlly; doQ('Підняти', () => revive(s, sel, t), 'heal');
   };
   const canCharge = canAct && !!sel && sel.ap > 0 && sel.grenades > 0 && !!nearBeacon(s, sel);
+  const canBreach = canAct && !!sel && !!breachTile(s, sel);
+  const doBreach = async () => {
+    if (!canBreach || !sel) return;
+    const u = sel, t = setBreach(s, u); if (!t) return;
+    sfx('charge'); view.current!.syncUnits(); rerender();
+    await new Promise(r => setTimeout(r, 1500)); // запал
+    if (s.status !== 'playing') return;
+    const r = fireBreach(s, u, t); await view.current?.blastFx(r); rerender();
+  };
   const doCharge = () => {
     if (!canCharge || !sel) return;
     if (placeCharge(s, sel)) sfx('charge');
@@ -504,6 +520,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
     ...(sel?.sec ? [it('⇄', 'Зброя', WEAPONS[sel.sec].name.slice(0, 7), false, !canSwap(sel), () => act2(() => swapWeapons(s, sel)), 'Змінити зброю на запасну (1 дія)')] : []),
     ...(downedAlly ? [it('⇪', 'Підняти', '', true, !canAct, doRevive, `Підняти: ${downedAlly.name}`)] : []),
     ...(s.objective === 'sabotage' ? [it('⚡', 'Підірвати', '', true, !canCharge, doCharge, 'Підірвати маяк')] : []),
+    ...(sel?.cls === 'engineer' && s.bldgs?.length ? [it('🧱', 'Пролом', sel.grenades ? `${sel.grenades}` : '', true, !canBreach, () => void doBreach(), 'Сапер: заряд на стіну поруч пробиває пролом через 1,5 с (1 дія й 1 граната)')] : []),
   ];
   const itemsR: Item[] = [
     it('✹', 'Граната', sel ? `${sel.grenades}` : '', s.aiming === 'grenade' && !s.launch && !s.smokeMode, !canGrenade, toggleGrenade, 'Граната'),
@@ -744,7 +761,7 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
       ))}
       {(() => { // інтерфейс на карті
         if (uiMode !== 'map' || s.status !== 'playing' || brief) return null;
-        const ORDER = ['Відкрити', 'Виламати', 'Обшук', 'Взяти', 'Підняти', 'Підірвати', 'Підрив', 'Засідка', 'Заряд', 'Граната', 'Дим', 'Бинт', 'Придуш.', 'Снайп.', 'Лікувати', 'Міна', 'Вміння', 'Окіп', 'Перекат', 'Мішки', 'Зброя', 'Удар', 'Вгору', 'Вниз', 'Підств.', 'Огляд'];
+        const ORDER = ['Відкрити', 'Виламати', 'Обшук', 'Взяти', 'Підняти', 'Підірвати', 'Пролом', 'Підрив', 'Засідка', 'Заряд', 'Граната', 'Дим', 'Бинт', 'Придуш.', 'Снайп.', 'Лікувати', 'Міна', 'Вміння', 'Окіп', 'Перекат', 'Мішки', 'Зброя', 'Удар', 'Вгору', 'Вниз', 'Підств.', 'Огляд'];
         const all = [bigL, ...itemsL, ...itemsR].filter(i => !i.off).sort((a, b) => (ORDER.indexOf(a.label) < 0 ? 99 : ORDER.indexOf(a.label)) - (ORDER.indexOf(b.label) < 0 ? 99 : ORDER.indexOf(b.label)));
         const radial: RadialItem[] = all.slice(0, 8).map(i => ({ key: i.label, icon: i.icon, label: i.label, sub: i.sub || undefined, on: i.on, title: i.title, click: i.click }));
         const showRadial = !!sel && s.radialOff === false && !s.turning && !s.aiming && !sel.dest && !help && !invOpen && !ordersOpen && radial.length > 0;
@@ -904,7 +921,9 @@ export function Mission({ initial, onExit, onSave, sandbox }: { initial: GameSta
             <table style={{ margin: '0 auto 12px', fontSize: 12, borderCollapse: 'collapse', textAlign: 'right' }}><thead><tr style={{ opacity: 0.7 }}><th style={{ textAlign: 'left', paddingRight: 8 }}>Боєць</th><th style={{ padding: '0 6px' }}>Влуч.</th><th style={{ padding: '0 6px' }}>Шкода</th><th style={{ padding: '0 6px' }}>Вбив</th></tr></thead>
               <tbody>{s.units.filter(u => u.team === 'human').map(u => { const [sh, ht, dm] = u.st ?? [0, 0, 0]; return <tr key={u.id} style={{ opacity: u.hp > 0 ? 1 : 0.55 }}><td style={{ textAlign: 'left', paddingRight: 8 }}>{u.hp > 0 ? '' : '✝ '}{u.name}</td><td style={{ padding: '0 6px' }}>{sh ? `${Math.round(ht / sh * 100)}% (${ht}/${sh})` : '—'}</td><td style={{ padding: '0 6px' }}>{dm}</td><td style={{ padding: '0 6px' }}>{u.kills}</td></tr>; })}</tbody></table>
             {s.status === 'lost' && <button style={{ ...cta(), marginRight: 8 }} onClick={() => onExit(s, true)}>Повторити місію</button>}
-            <button style={s.status === 'won' ? cta() : btn()} onClick={leave}>{s.status === 'won' ? 'До табору' : 'До табору (без нагороди)'}</button>
+            {!s.huge && <button style={btn()} onClick={() => { recFrame(rec.current, s); setReplay(true); }}>▶ Повтор бою</button>}
+            {replay && <Replay s={s} rec={rec.current} onClose={() => setReplay(false)} />}
+            <button style={s.status === 'won' ? cta() : btn()} onClick={leave}>{daily ? 'До меню (рекорд збережено)' : s.status === 'won' ? 'До табору' : 'До табору (без нагороди)'}</button>
           </div>
         </div>
       )}

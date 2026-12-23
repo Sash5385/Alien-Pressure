@@ -829,6 +829,26 @@ export function mineTile(s: GameState, u: Unit): { x: number; y: number } | null
     !s.units.some(v => v.hp > 0 && v.x === c.x && v.y === c.y) && !s.mines.some(m => m.x === c.x && m.y === c.y)) ?? null;
 }
 
+/** Сапер: стіна або вікно будинку поруч (по сторонах, перший поверх, не кут), яку можна пробити зарядом. */
+export function breachTile(s: GameState, u: Unit): { x: number; y: number } | null {
+  if (u.cls !== 'engineer' || flOf(u) !== 0 || !s.bldgs || u.grenades < 1 || u.ap < 1) return null;
+  for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    const x = u.x + dx, y = u.y + dy; if (x < 0 || y < 0 || x >= s.size || y >= s.size) continue;
+    const lk = s.look[y][x]; if (lk !== 'wall' && lk !== 'window') continue;
+    const bi = bldgAt(s, x, y); if (bi < 0) continue;
+    const sp = s.bldgs[bi]; if (wallKey(sp, x - sp.x!, y - sp.y!)) return { x, y };
+  }
+  return null;
+}
+/** Заряд закладено: 1 AP і граната; вибух — через blast із малим радіусом (лише ця стіна, без шкоди). */
+export function setBreach(s: GameState, u: Unit): { x: number; y: number } | null {
+  const t = breachTile(s, u); if (!t) return null;
+  u.ap -= 1; u.grenades -= 1; u.overwatch = false; faceToward(u, t.x, t.y);
+  log(s, `${u.name} закладає заряд на стіну!`);
+  return t;
+}
+export const fireBreach = (s: GameState, u: Unit, t: { x: number; y: number }) => blast(s, u, t.x, t.y, 'Пролом у стіні', false, { r: 0.9, center: 0, edge: 0 });
+
 export function placeMine(s: GameState, u: Unit): boolean {
   const t = u.abilityUsed < 2 && u.ap > 0 ? mineTile(s, u) : null;
   if (!t) return false;

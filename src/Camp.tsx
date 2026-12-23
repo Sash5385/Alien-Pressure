@@ -36,6 +36,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
   const [selId, setSelId] = useState<number>(() => c.roster[0]?.id ?? 0);
   const [worldMap, setWorldMap] = useState(false);
   const [achOpen, setAchOpen] = useState(false);
+  const [memOpen, setMemOpen] = useState(false);
   const [arsenal, setArsenal] = useState<'weapon' | 'sec' | null>(null);
   const [equipTab, setEquipTab] = useState<EquipTab | null>(null);
   const [tab, setTab] = useState<'mission' | 'squad' | 'store'>('squad');
@@ -346,7 +347,25 @@ export function Camp({ c, onChange, onStart, onMenu }: {
 
       {msg && <div style={{ color: '#ff8a8a' }}>{msg}</div>}
       {c.fallen.length > 0 && (
-        <div style={{ fontSize: 13, opacity: 0.7 }}>Полеглі: {c.fallen.map(f => f.name).join(', ')}</div>
+        <button style={{ ...btn(false), fontSize: 13, padding: '6px 10px', justifySelf: 'start' }} onClick={() => setMemOpen(true)}>🕯 Меморіал · полеглих {c.fallen.length}</button>
+      )}
+      {memOpen && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(8,14,28,.92)', overflow: 'auto', padding: 14 }} onClick={() => setMemOpen(false)}>
+          <div style={{ maxWidth: 560, margin: '0 auto' }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <b style={{ fontSize: 18 }}>🕯 Меморіал</b>
+              <button style={{ ...btn(false), padding: '4px 12px' }} onClick={() => setMemOpen(false)}>✕</button>
+            </div>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {[...c.fallen].reverse().map((f, i) => (
+                <div key={i} style={{ ...panel, padding: '8px 10px', display: 'grid', gap: 2 }}>
+                  <b style={{ fontSize: 14 }}>{f.rank !== undefined ? RANKS[Math.min(f.rank, RANKS.length - 1)] + ' ' : ''}{f.name}{f.cls ? ` · ${CLASSES[f.cls].name}` : ''}</b>
+                  <span style={{ fontSize: 12, opacity: 0.8 }}>Загинув у місії {f.mission}{f.how ? ` (${f.how})` : ''}{f.missions ? ` · місій: ${f.missions}` : ''}{f.kills !== undefined ? ` · убито ворогів: ${f.kills}` : ''}</span>
+                </div>))}
+            </div>
+            <div style={{ fontSize: 12, opacity: 0.7, marginTop: 8 }}>Пам’ятаємо кожного.</div>
+          </div>
+        </div>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)', gap: 8, alignItems: 'stretch' }}>
         <button style={cta(ids.length === 0)} disabled={ids.length === 0} onClick={() => onStart(ids)}>
