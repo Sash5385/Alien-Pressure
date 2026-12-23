@@ -332,6 +332,7 @@ export class GameView {
       else if (e.button === 0) void this.click(e);
     });
     el.addEventListener('contextmenu', e => e.preventDefault());
+    el.style.userSelect = 'none'; el.style.setProperty('-webkit-touch-callout', 'none'); el.style.setProperty('-webkit-user-select', 'none'); // довге натискання без системного меню й виділення
     el.addEventListener('pointermove', e => this.onHover(e));
     { const ro = new ResizeObserver(() => this.resize()); ro.observe(host); this.offs.push(() => ro.disconnect()); }
     this.resize();
@@ -2939,12 +2940,13 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   }
 
   /** Наведение: радиус гранаты; иначе путь до клетки и шанс попадания по пришельцу. */
-  private onHover(e: PointerEvent) {
+  private onHover(e: PointerEvent, force = false) {
+    if (e.pointerType === 'touch' && !force) return; // палець: підказку показує лише довге натискання (і ховає таймер)
     const s = this.state;
     this.hoverSq.visible = false;
     const u = s.units.find(v => v.id === s.selectedId && v.hp > 0);
     this.clearPath();
-    if (e.pointerType === 'touch' || !u || (s.busy && !s.rt) || s.turn !== 'human' || s.status !== 'playing' || s.turning) { this.blast.visible = false; this.setHover(null); return; }
+    if ((e.pointerType === 'touch' && !force) || !u || (s.busy && !s.rt) || s.turn !== 'human' || s.status !== 'playing' || s.turning) { this.blast.visible = false; this.setHover(null); return; }
     const t = this.tileAt(e);
     if (s.aiming === 'grenade') {
       this.setHover(null);
@@ -2958,7 +2960,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     }
     this.blast.visible = false;
     if (!t) { this.setHover(null); return; }
-    const sx = e.clientX, sy = e.clientY;
+    const sx = e.clientX, sy = force ? e.clientY - 96 : e.clientY; // на телефоні підказка над пальцем
     const at = s.units.find(v => v.hp > 0 && v.x === t.x && v.y === t.y && isVisible(s, v));
     if (at?.team === 'alien') {
       const ch = hitChance(s, u, at);
@@ -2995,7 +2997,12 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     const t = this.tileAt(e);
     if (u && t && s.rt && t.x === u.x && t.y === u.y && (u.dest || u.queue?.length || u.atk)) { u.dest = undefined; u.queue = undefined; u.route = undefined; u.atk = undefined; this.syncUnits(); this.onChange(); return; } // ПКМ по самому бійцю — скасувати наказ
     if (u && t) faceToward(u, t.x, t.y);
+    if (e.pointerType === 'touch') { // телефон: довге натискання ще й показує шлях і «видно звідси»
+      this.onHover(e, true); const tok = ++this.lpTok;
+      setTimeout(() => { if (tok === this.lpTok) { this.clearPath(); this.hoverSq.visible = false; this.setHover(null); } }, 3000);
+    }
   }
+  private lpTok = 0;
 
   private floatText(x: number, z: number, text: string, color: string, dy = 0, wide = false) {
     const cv = document.createElement('canvas');
