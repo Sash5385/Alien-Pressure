@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { applyTwoHands, loadModels, spawnModel } from './render/models';
 import type { ArmorId, WeaponId } from './game/types';
+import { loadUniform } from './game/uniform';
 
 
 
@@ -23,9 +24,9 @@ export function SoldierView({ weapon, armor, width, height, helmet, gear, sec, g
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(30, width / height, 0.1, 50);
-    cam.position.set(2.7, 1.5, 5.3);
+    cam.position.set(2.0, 1.35, 3.9); // ближче: фігура на ~80% висоти
     const ctl = new OrbitControls(cam, renderer.domElement);
-    ctl.target.set(0, 0.95, 0);
+    ctl.target.set(0, 0.9, 0);
     ctl.enableZoom = false; ctl.enablePan = false;
     ctl.minPolarAngle = ctl.maxPolarAngle = Math.PI / 2.15; // только вокруг фигуры
     ctl.autoRotate = true; ctl.autoRotateSpeed = 1.1; ctl.enableDamping = true;
@@ -69,6 +70,6 @@ export function SoldierView({ weapon, armor, width, height, helmet, gear, sec, g
     setModel.current = put;
     put();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weapon, armor, helmet, gearKey, sec, grenades, mags]);
+  }, [weapon, armor, helmet, gearKey, sec, grenades, mags, loadUniform()]);
   return <div ref={host} style={{ width, height, touchAction: 'pan-y', cursor: 'grab' }} title="Потягни, щоб повернути" />;
 }

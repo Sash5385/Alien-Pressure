@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { mergeStatic } from './merge';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+/** Заокруглений брусок: м'якші, «пошиті» форми спорядження. */
+const rbox = (w: number, h: number, d: number, k = 0.22) => new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * k);
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -20,6 +23,7 @@ import { buildGun, gunForWeapon, loadGunFile, type Att as GunAtt } from './guns'
 import { ARMORS } from '../game/weapons';
 import { catOf } from '../game/catalog';
 import { HELMETS } from '../game/gear';
+import { uniformOf } from '../game/uniform';
 export type Att = GunAtt;
 const loadGuns = loadGunFile;
 
@@ -123,21 +127,43 @@ function aimClips(clips: THREE.AnimationClip[]): THREE.AnimationClip[] {
 const WEAPON_NODES = ['AK', 'GrenadeLauncher', 'Knife_1', 'Knife_2', 'Pistol', 'Revolver', 'Revolver_Small', 'RocketLauncher', 'ShortCannon', 'Shotgun', 'Shovel', 'SMG', 'Sniper', 'Sniper_2'];
 
 /** Пятнистый камуфляж: пятна по координатам вершины в позе привязки, поэтому не «плывут» при анимации. */
+const NOISE_GLSL = `
+float h3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+/* камуфляж із базового кольору: плями темнішого, бурого й світлішого відтінку; дрібне плетіння тканини */
+vec3 fabric(vec3 base, vec3 p, float camo, float sc){
+  vec3 q=p*sc;
+  float ca=vn(q*3.2)*.7+vn(q*7.1)*.3, cb=vn(q*3.6+vec3(7.3,1.1,4.2))*.75+vn(q*9.+3.)*.25;
+  vec3 c=base;
+  c=mix(c, base*.62, smoothstep(.36,.31,ca));
+  c=mix(c, mix(base, vec3(.36,.28,.17), .55)*.85, smoothstep(.6,.65,cb));
+  c=mix(c, min(base*1.28+.02, vec3(1.)), smoothstep(.64,.69,ca));
+  c=mix(c, base*.42, smoothstep(.22,.18,ca));
+  c=mix(base, c, camo);
+  float w=.955+.045*sin(q.x*260.+q.z*260.)*sin(q.y*260.); // плетіння
+  return c*w;
+}`;
+/** Форма бійця: камуфляж із кольору однострою (міняється з вибором форми в таборі). */
 function camo(mat: THREE.MeshStandardMaterial) {
-  mat.customProgramCacheKey = () => 'camo';
+  mat.customProgramCacheKey = () => 'camo2';
   mat.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>
-varying vec3 vCP;
-float h3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
-float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-float ca=vn(vCP*3.2), cb=vn(vCP*3.2+vec3(7.3,1.1,4.2));
-vec3 cc=vec3(.10,.14,.04); if(ca>.55) cc=vec3(.26,.27,.10); if(cb>.62) cc=vec3(.12,.08,.03); if(ca<.3) cc=vec3(.04,.065,.03);
-diffuseColor.rgb=cc;`);
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCP;' + NOISE_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb=fabric(diffuseColor.rgb, vCP, 1., 2.2);');
   };
+}
+/** Злите спорядження: атрибут aFab — 1 камуфльована тканина, .5 гладка тканина, 0 тверде (пластини, метал). */
+function fabricMat(m: THREE.MeshStandardMaterial) {
+  m.customProgramCacheKey = () => 'fab' + (m.flatShading ? 'f' : 's');
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFab;\nvarying float vFab;\nvarying vec3 vFP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFab = aFab; vFP = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vFab;\nvarying vec3 vFP;' + NOISE_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nif (vFab > .2) diffuseColor.rgb = fabric(diffuseColor.rgb, vFP, step(.75, vFab), 1.6);');
+  };
+  return m;
 }
 
 /** Снаряжение: разгрузка с магазинами и гранатами на груди, сапёрная лопатка на бедре. Крепится к костям. */
@@ -146,27 +172,36 @@ function addGear(inner: THREE.Object3D, mixer: THREE.AnimationMixer, aim?: THREE
   const bone = (n: string) => inner.getObjectByName(n);
   const torso = bone('Torso'), hips = bone('Hips');
   if (!torso || !hips) return;
-  const mat = (c: number, r = 0.9) => new THREE.MeshStandardMaterial({ color: c, roughness: r, flatShading: true });
+  const mat = (c: number, r = 0.9, fab?: number) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: r, flatShading: false }); if (fab !== undefined) m.userData.fab = fab; return m; };
   const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, host: THREE.Object3D) => {
-    const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; inner.add(o); return { o, host };
+    const o = new THREE.Mesh(rbox(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; inner.add(o); return { o, host };
   };
   const items: { o: THREE.Object3D; host: THREE.Object3D }[] = [];
-  const vest = mat(0x3a4430), pouch = mat(0x262b1f), tip = mat(0xb0a27a), grn = mat(0x2f4a23), met = mat(0x8c8f93, 0.5), wood = mat(0x6b4a2a);
+  const vest = mat(0x4a5538, 0.9, 1), pouch = mat(0x343b28, 0.9, 1), flap = mat(0x3e4630, 0.9, 1), tip = mat(0xb0a27a, 0.6, 0), grn = mat(0x2f4a23, 0.6), met = mat(0x8c8f93, 0.5), wood = mat(0x6b4a2a, 0.8), web = mat(0x1e2218, 0.95, 0.5), buckle = mat(0x15171a, 0.5, 0);
+  const look0 = ARMORS[armor]?.look ?? 'none', plated = ['vest', 'carrier', 'plate', 'heavy', 'exo', 'sapper', 'riot'].includes(look0);
   items.push(box(0.62, 0.4, 0.42, vest, 0, 0.97, 0.0, torso));
-  for (const x of [-0.2, 0, 0.2]) { // подсумки с магазинами
-    items.push(box(0.15, 0.22, 0.1, pouch, x, 0.88, 0.25, torso));
-    items.push(box(0.1, 0.05, 0.08, tip, x, 1.0, 0.25, torso));
+  for (const x of [-0.17, 0.17]) items.push(box(0.12, 0.05, 0.46, web, x, 1.18, 0.0, torso)); // плечові ремені
+  items.push(box(0.66, 0.07, 0.45, web, 0, 0.79, 0.0, torso), box(0.09, 0.06, 0.03, buckle, 0, 0.79, 0.235, torso)); // пояс із пряжкою
+  const fz = plated ? 0.31 : 0.215; // смуги для кріплення (MOLLE) на зовнішньому шарі
+  for (const y of [0.93, 1.0, 1.07]) items.push(box(0.44, 0.016, 0.012, web, 0, y + (plated ? 0.04 : 0), fz, torso));
+  for (const x of [-0.2, 0, 0.2]) { // подсумки с магазинами: клапан, кінчик магазину, липучка
+    items.push(box(0.15, 0.22, 0.1, pouch, x, 0.88, 0.25 + (plated ? 0.06 : 0), torso));
+    items.push(box(0.16, 0.06, 0.11, flap, x, 0.975, 0.25 + (plated ? 0.06 : 0), torso));
+    items.push(box(0.1, 0.04, 0.07, tip, x, 1.015, 0.24 + (plated ? 0.06 : 0), torso));
   }
   for (const x of [-0.24, 0.24]) { // гранаты
     const g = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), grn); g.scale.set(1, 1.25, 1); g.position.set(x, 1.1, 0.23); g.castShadow = true; inner.add(g); items.push({ o: g, host: torso });
     items.push(box(0.03, 0.05, 0.03, met, x, 1.25, 0.24, torso));
   }
   // броня: бронежилет — накладка на грудь, пластины — ещё наплечники и поясница, экзоскелет — каркас на ногах
-  const plate = mat(armor === 'exo' ? 0x5b6470 : 0x2c3036, 0.6), steel = mat(0x7d8794, 0.4);
+  const plate = mat(armor === 'exo' ? 0x5b6470 : 0x363b33, 0.65, 0), steel = mat(0x7d8794, 0.4, 0), cover = mat(0x4a5538, 0.9, 1);
   const look = ARMORS[armor]?.look ?? 'none', platey = ['vest', 'carrier', 'plate', 'heavy', 'exo', 'sapper', 'riot'].includes(look);
-  if (platey) {
-    items.push(box(0.5, 0.38, 0.07, plate, 0, 1.02, 0.27, torso));
-    items.push(box(0.5, 0.3, 0.07, plate, 0, 1.0, -0.27, torso));
+  if (platey) { // плити в тканинному чохлі (камуфляж) для жилетів, гола сталь — для важких
+    const pm = ['vest', 'carrier'].includes(look) ? cover : plate;
+    items.push(box(0.5, 0.38, 0.07, pm, 0, 1.02, 0.27, torso));
+    items.push(box(0.5, 0.3, 0.07, pm, 0, 1.0, -0.27, torso));
+    for (const sx of [-1, 1]) items.push(box(0.05, 0.2, 0.42, web, sx * 0.3, 0.98, 0, torso)); // бічні стяжки
+    if (look !== 'vest') items.push(box(0.2, 0.06, 0.05, mat(0x9aa18a, 0.8, 0.5), 0.12, 1.15, 0.31, torso)); // нашивка-ідентифікатор
   }
   if (look === 'jacket') items.push(box(0.64, 0.14, 0.44, mat(0x3a4630, 0.9), 0, 1.22, 0, torso), box(0.4, 0.08, 0.3, mat(0x2d3626, 0.9), 0, 1.3, 0, torso)); // куртка: плечи и воротник
   if (look === 'carrier') for (const x of [-0.18, 0.18]) items.push(box(0.14, 0.2, 0.08, pouch, x, 0.78, 0.27, torso)); // подсумки на поясе плитоноски
@@ -208,8 +243,8 @@ function mergeOnBones(items: { o: THREE.Object3D; host: THREE.Object3D }[]) {
     if (!m.isMesh || Array.isArray(m.material) || !mat?.color || mat.transparent || (mat.emissiveIntensity > 0 && mat.emissive && mat.emissive.getHex() !== 0) || m.children.length) continue;
     let a = byHost.get(host); if (!a) byHost.set(host, a = []); a.push(m);
   }
-  const mat = MERGED_MAT.clone(); // своя копія на персонажа: GameView міняє матеріали юніта (світіння прибульців)
-  const smooth = MERGED_MAT.clone(); smooth.flatShading = false; // гладкі деталі (голова «сірого») — окремо, щоб не стали гранчастими
+  const mat = fabricMat(MERGED_MAT.clone()); // своя копія на персонажа: GameView міняє матеріали юніта (світіння прибульців)
+  const smooth = MERGED_MAT.clone(); smooth.flatShading = false; fabricMat(smooth); // гладкі деталі (голова «сірого») — окремо, щоб не стали гранчастими
   for (const [host, all] of byHost) for (const flat of [true, false]) {
     const list = all.filter(m => !!(m.material as THREE.MeshStandardMaterial).flatShading === flat);
     if (list.length < 2) continue;
@@ -221,6 +256,8 @@ function mergeOnBones(items: { o: THREE.Object3D; host: THREE.Object3D }[]) {
       const c = (m.material as THREE.MeshStandardMaterial).color, n = g.attributes.position.count, col = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const mt = m.material as THREE.MeshStandardMaterial, fab = mt.userData.fab ?? (mt.roughness >= 0.85 ? 0.5 : 0); // груба поверхня = тканина
+      g.setAttribute('aFab', new THREE.BufferAttribute(new Float32Array(n).fill(fab), 1));
       geos.push(g);
     }
     const merged = mergeGeometries(geos, false); geos.forEach(g => g.dispose());
@@ -244,6 +281,8 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
     const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); if (rot) o.rotation.set(...rot); o.castShadow = true; inner.add(o); items.push({ o, host }); return o;
   };
   const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d), sph = (r: number) => new THREE.SphereGeometry(r, 10, 8), cyl = (r: number, h: number, n = 8) => new THREE.CylinderGeometry(r, r, h, n);
+  /** м'яка тканинна річ: заокруглена, гладке світло, камуфляж (fab=1) чи просто тканина (.5) */
+  const soft = (c: number, fab = 1, r = 0.9) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: r, flatShading: false }); m.userData.fab = fab; return m; };
   const F = hc.z + 0.26; // передняя плоскость лица
   if (name === 'Soldier') {
     const dk = std(0x15110e, 0.9), white = std(0xf0f0ea, 0.8), red = std(0xc42a2a, 0.7);
@@ -262,7 +301,8 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
     else { put(box(0.5, 0.2, 0.46), dk, hc.x, hc.y - 0.15, hc.z + 0.01, head); } // штурмовик: балаклава на нижней части лица
     // каска: форма и цвет по виду; обвес — подсумки, рюкзак, пояса
     const hd = HELMETS[who.helmet ?? 'none'], hlook = hd?.look ?? 'none', hcol = hd?.color ?? 0x4a5a34, gset = who.gear ?? [];
-    const shell = (r: number, dy: number, col: number, rough = 0.7) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(col, rough)); m.position.set(hc.x, hc.y + dy, hc.z); m.castShadow = true; inner.add(m); items.push({ o: m, host: head }); return m; };
+    const shell = (r: number, dy: number, col: number, rough = 0.7) => { const sm = new THREE.MeshStandardMaterial({ color: col, roughness: rough, flatShading: false }); sm.userData.fab = ['kevlar', 'boonie', 'hood', 'cap'].includes(hlook) ? 1 : 0; const m = new THREE.Mesh(new THREE.SphereGeometry(r, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2), sm); /* гладкий купол; тканинний чохол — камуфляж */
+      if (hlook !== 'boonie' && hlook !== 'hood' && hlook !== 'cap') for (const sx of [-1, 1]) put(box(0.03, 0.26, 0.03), std(0x1b1d1a, 0.9), hc.x + sx * r * 0.86, hc.y - 0.1, hc.z + 0.04, head, [0, 0, sx * 0.08]); /* підборідний ремінець */ m.position.set(hc.x, hc.y + dy, hc.z); m.castShadow = true; inner.add(m); items.push({ o: m, host: head }); return m; };
     if (hlook === 'steel') { shell(0.36, 0.05, hcol); put(cyl(0.38, 0.03, 16), std(hcol, 0.6), hc.x, hc.y + 0.06, hc.z, head); }
     else if (hlook === 'kevlar') { shell(0.365, 0.05, hcol); put(box(0.5, 0.12, 0.08), std(hcol, 0.8), hc.x, hc.y - 0.02, hc.z - 0.3, head); for (const x of [-0.16, 0, 0.16]) put(box(0.04, 0.02, 0.5), std(0x2a2a20, 0.9), hc.x + x, hc.y + 0.4, hc.z, head); }
     else if (hlook === 'ach') { shell(0.37, 0.06, hcol, 0.5); for (const x of [-0.33, 0.33]) put(box(0.04, 0.06, 0.28), std(0x55595f, 0.4, 0.5), hc.x + x, hc.y + 0.1, hc.z, head); put(box(0.2, 0.1, 0.06), std(0x33373d, 0.5, 0.4), hc.x, hc.y + 0.34, F - 0.02, head); }
@@ -272,11 +312,15 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
     else if (hlook === 'command') { shell(0.365, 0.05, hcol); put(box(0.4, 0.05, 0.05), std(0xc42a2a, 0.7), hc.x, hc.y + 0.12, F - 0.03, head); put(cyl(0.012, 0.5, 4), std(0x15171a), hc.x - 0.3, hc.y + 0.4, hc.z - 0.1, head); }
     else if (hlook === 'hood') { shell(0.4, 0.02, hcol, 0.95); put(box(0.5, 0.2, 0.12), std(hcol, 0.95), hc.x, hc.y - 0.16, hc.z - 0.22, head); for (let i = 0; i < 8; i++) put(box(0.03, 0.14, 0.03), std(i % 2 ? 0x6a5a32 : 0x3a4a22, 0.95), hc.x - 0.28 + i * 0.08, hc.y + 0.26, hc.z + 0.05, head, [0.5, 0, 0]); }
     else if (hlook === 'heavy') { shell(0.39, 0.07, hcol, 0.45); put(box(0.52, 0.34, 0.07), std(hcol, 0.45, 0.5), hc.x, hc.y - 0.04, F + 0.05, head); for (let i = -2; i <= 2; i++) put(box(0.02, 0.3, 0.02), std(0x15171a), hc.x + i * 0.1, hc.y - 0.04, F + 0.1, head); for (const x of [-0.37, 0.37]) put(box(0.05, 0.24, 0.22), std(hcol, 0.45, 0.5), hc.x + x, hc.y - 0.04, hc.z, head); }
-    if (gset.includes('pouches')) for (const x of [-0.3, -0.12, 0.12, 0.3]) put(box(0.12, 0.16, 0.1), std(0x2b3022, 0.9), x, hc.y - 0.78, 0.3, torso);
-    if (gset.includes('backpack')) { put(box(0.62, 0.8, 0.34), std(0x3a4a2c, 0.9), 0, hc.y - 0.55, -0.45, torso); for (const x of [-0.36, 0.36]) put(box(0.1, 0.4, 0.22), std(0x2f3a24, 0.9), x, hc.y - 0.62, -0.42, torso); }
+    if (gset.includes('pouches')) for (const x of [-0.3, -0.12, 0.12, 0.3]) { put(rbox(0.12, 0.16, 0.1), soft(0x343b28), x, hc.y - 0.78, 0.3, torso); put(rbox(0.13, 0.05, 0.11), soft(0x3e4630), x, hc.y - 0.71, 0.3, torso); }
+    if (gset.includes('backpack')) { // великий рюкзак: корпус, клапан, бічні кишені, стяжки, каремат
+      put(rbox(0.62, 0.8, 0.34, 0.3), soft(0x4a5538), 0, hc.y - 0.55, -0.45, torso); put(rbox(0.6, 0.2, 0.36, 0.3), soft(0x3e4630), 0, hc.y - 0.16, -0.46, torso);
+      for (const x of [-0.36, 0.36]) put(rbox(0.1, 0.4, 0.22, 0.35), soft(0x3a4430), x, hc.y - 0.62, -0.42, torso);
+      for (const y of [-0.45, -0.7]) put(box(0.64, 0.03, 0.36), std(0x1e2218, 0.95), 0, hc.y + y, -0.45, torso);
+      put(cyl(0.1, 0.6, 12), soft(0x5a6a7a, 0.5), 0, hc.y - 1.0, -0.45, torso, [0, 0, Math.PI / 2]); }
     if (gset.includes('grenrig')) for (const x of [-0.22, -0.07, 0.08, 0.23]) { const g = put(sph(0.065), std(0x2f4a23, 0.6), x, hc.y - 0.8, 0.3, torso); g.scale.y = 1.25; }
     if (gset.includes('smokerig')) for (let i = 0; i < 3; i++) put(cyl(0.045, 0.2, 8), std([0xcfd3d6, 0xcfd3d6, 0xe03a3a][i], 0.6), -0.36 + i * 0.07, hc.y - 0.5, 0.26, torso);
-    if (gset.includes('ifak')) put(box(0.16, 0.2, 0.1), std(0xc42a2a, 0.7), -0.37, 0.5, 0.0, hips);
+    if (gset.includes('ifak')) { put(rbox(0.17, 0.2, 0.1), soft(0x343b28), -0.37, 0.5, 0.0, hips); put(box(0.1, 0.03, 0.105), std(0xc42a2a, 0.7), -0.37, 0.52, 0.0, hips); put(box(0.03, 0.1, 0.105), std(0xc42a2a, 0.7), -0.37, 0.52, 0.0, hips); } // аптечка з хрестом
     // снаряжение на теле: запасное оружие (кобура на бедре или за спиной), магазины на поясе, гранаты на разгрузке
     if (who.sec) {
       if (catOf(who.sec) === 'pistol' || /pistol|revolver/i.test(who.sec)) { put(box(0.13, 0.3, 0.2), std(0x1b1d1a, 0.8), 0.37, 0.1, 0.0, hips); put(box(0.06, 0.12, 0.14), std(0x3a3d42, 0.5, 0.5), 0.37, 0.3, 0.0, hips); }
@@ -294,7 +338,7 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
       if (ll && (gset.includes('kneepads') || who.gear === undefined)) { const kw = ll.getWorldPosition(new THREE.Vector3()); const kl = inner.worldToLocal(kw); put(box(0.18, 0.18, 0.14), kp, kl.x, kl.y + 0.02, kl.z + 0.12, ll); void ul; }
       if (ft) { const fw = inner.worldToLocal(ft.getWorldPosition(new THREE.Vector3())); put(box(0.2, 0.16, 0.36), std(0x1a1512, 0.85), fw.x, fw.y + 0.02, fw.z + 0.1, ft); } }
     // рюкзак с скаткой и рацией (антенна у каждого третьего)
-    put(box(0.5, 0.55, 0.24), std(0x38412c, 0.9), 0, hc.y - 0.62, -0.38, torso); put(cyl(0.1, 0.55, 8), std(0x5a5a44, 0.95), 0, hc.y - 0.3, -0.38, torso, [0, 0, Math.PI / 2]);
+    put(rbox(0.5, 0.55, 0.24, 0.3), soft(0x4a5538), 0, hc.y - 0.62, -0.38, torso); put(rbox(0.48, 0.14, 0.26, 0.3), soft(0x3e4630), 0, hc.y - 0.38, -0.39, torso); put(cyl(0.1, 0.55, 12), soft(0x5a5a44, 0.5), 0, hc.y - 0.27, -0.38, torso, [0, 0, Math.PI / 2]);
     if (who.id % 3 === 0) put(cyl(0.012, 0.9, 4), std(0x15171a), 0.16, hc.y - 0.1, -0.4, torso);
   } else { // прибульці — класичні «сірі»: великий череп, мигдалеподібні чорні очі, сіра шкіра; типи різняться бронею й акцентами
     const k = who.kind ?? 'trooper';
@@ -494,7 +538,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
     mesh.castShadow = true;
     const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
     if (tint !== undefined && mat.color && name !== 'Enemy') mat.color.lerp(new THREE.Color(tint), name === 'Soldier' ? 0.5 : 0.32);
-    if (name === 'Soldier' && (mat.name === 'Pants' || mat.name === 'Character_Main')) camo(mat);
+    if (name === 'Soldier' && (mat.name === 'Pants' || mat.name === 'Character_Main')) { const un = uniformOf(); mat.color.setHex(mat.name === 'Pants' ? un.pants : un.shirt); camo(mat); } // форма загону з табору
     if (name === 'Enemy' && mat.color) { // «сірі»: сіра шкіра, темний костюм
       const map: Record<string, number> = { Skin: 0x9aa3a6, Enemy_Red: 0x2a2e36, Grey: 0x353a44, DarkGrey: 0x22252b };
       if (map[mat.name] !== undefined) { mat.color.setHex(map[mat.name]); if (mat.name === 'Skin') mat.emissive.setHex(0x3a4646); else mat.emissive.setHex(0x161a24); mat.emissiveIntensity = 1; }

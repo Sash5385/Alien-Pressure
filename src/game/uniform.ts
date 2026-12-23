@@ -1,6 +1,6 @@
 /** Колір форми загону (сорочка, штани) — лише вигляд; зберігається в браузері. */
 export const UNIFORMS = [
-  { id: 'olive', name: 'Олива', shirt: 0x64783e, pants: 0xa88f38 },
+  { id: 'olive', name: 'Олива', shirt: 0x64783e, pants: 0x6a7040 },
   { id: 'desert', name: 'Пустеля', shirt: 0xb59a68, pants: 0x8f7a52 },
   { id: 'urban', name: 'Місто', shirt: 0x6a7380, pants: 0x4a525e },
   { id: 'night', name: 'Ніч', shirt: 0x2e3442, pants: 0x262b36 },

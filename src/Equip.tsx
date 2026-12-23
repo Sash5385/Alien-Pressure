@@ -4,6 +4,7 @@ import { GEARS, GEAR_SLOTS, HELMETS, type GearDef } from './game/gear';
 import { ARMORS } from './game/weapons';
 import type { Soldier } from './game/types';
 import { SoldierView } from './SoldierView';
+import { thumb } from './render/thumbs';
 import { btn, glass, HN, HUDF, HUDH } from './hud';
 
 export type EquipTab = 'helm' | 'armor' | 'gear';
@@ -11,8 +12,16 @@ const panel = { ...glass, borderRadius: 12, padding: 12 };
 const hex = (n?: number, d = '#4a5a34') => (n === undefined ? d : '#' + n.toString(16).padStart(6, '0'));
 const ARMOR_COL: Record<string, string> = { jacket: '#4a5a34', vest: '#3b3f45', carrier: '#4a4f3a', stealth: '#3d5a3a', ghillie: '#5a5a30', plate: '#4a4e55', assault: '#33373d', exo: '#5a6068', heavy: '#2f3338', sapper: '#6a4a2a', riot: '#2b2e33' };
 
+/** 3D-значок (рендер бійця в цій речі); поки готується — намальований. */
+function Icon(p: { kind: EquipTab; id: string; size?: number }) {
+  const [, tick] = useState(0);
+  const url = thumb(p.kind, p.id, () => tick(n => n + 1));
+  if (url) return <img src={url} alt="" width={p.size ?? 72} height={p.size ?? 72} style={{ display: 'block', borderRadius: 8 }} />;
+  return <FlatIcon {...p} />;
+}
+
 /** Намальований значок шолома / броні (вигляд спереду). */
-function Icon({ kind, id, size = 72 }: { kind: EquipTab; id: string; size?: number }) {
+function FlatIcon({ kind, id, size = 72 }: { kind: EquipTab; id: string; size?: number }) {
   const line = '#0a1420';
   if (kind === 'helm') {
     const d = HELMETS[id], c = hex(d?.color), look = d?.look ?? 'none';
@@ -175,10 +184,10 @@ export function Equip({ c, soldier, tab: t0, onEquip, onBuy, onClose }: {
         const s = statsOf(tab, it.id), t2 = tier(it.d.cost), isSel = it.id === sel.id;
         return (
           <button key={it.id} title={it.d.desc} onClick={() => setPick(it.id)} onDoubleClick={() => { setPick(it.id); if (it.own && !(it.on && tab !== 'gear')) onEquip(tab, it.id); }}
-            style={{ ...panel, padding: '6px 8px 6px 11px', textAlign: 'left', cursor: 'pointer', font: 'inherit', color: HN.fg, display: 'grid', gridTemplateColumns: `${narrow ? 44 : 52}px minmax(0,1fr) auto`, gap: 8, alignItems: 'center', position: 'relative', overflow: 'hidden',
+            style={{ ...panel, padding: '6px 8px 6px 11px', textAlign: 'left', cursor: 'pointer', font: 'inherit', color: HN.fg, display: 'grid', gridTemplateColumns: `${narrow ? 50 : 60}px minmax(0,1fr) auto`, gap: 8, alignItems: 'center', position: 'relative', overflow: 'hidden',
               background: isSel ? '#fff8d6' : '#fff', outline: isSel ? `3px solid ${HN.sel}` : 'none', outlineOffset: -3 }}>
             <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 5, background: t2.c }} />
-            <span style={{ display: 'grid', placeItems: 'center', background: '#eef2f8', borderRadius: 8, opacity: it.own ? 1 : 0.75 }}><Icon kind={tab} id={it.id} size={narrow ? 42 : 50} /></span>
+            <span style={{ display: 'grid', placeItems: 'center', background: '#eef2f8', borderRadius: 8, opacity: it.own ? 1 : 0.75 }}><Icon kind={tab} id={it.id} size={narrow ? 48 : 58} /></span>
             <span style={{ display: 'grid', gap: 3, minWidth: 0 }}>
               <b style={{ fontSize: 13, lineHeight: 1.1 }}>{it.d.name}</b>
               <Chips s={s} base={tab === 'gear' ? undefined : cur} small />
