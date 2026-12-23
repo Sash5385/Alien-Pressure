@@ -360,6 +360,18 @@ export class GameView {
       DEW.value += ((this.quality === 'low' ? 0 : this.mistAmt) - DEW.value) * Math.min(1, rawDt);
       if (this.hoverSq.visible) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 5); this.hoverSq.scale.setScalar(1 + k * 0.12); (this.hoverSq.material as THREE.MeshBasicMaterial).opacity = 0.45 + k * 0.4; }
       WIND.uGust.value += ((this.weatherOn && this.getWeather() === 'rain' ? 1.7 : 1) - WIND.uGust.value) * Math.min(1, rawDt * 0.5);
+      // гроза під час дощу: подвійний спалах неба й світла, грім із затримкою (наче блискавка за кілька км)
+      if (this.weatherOn && this.getWeather() === 'rain') {
+        this.boltT -= rawDt;
+        if (this.boltT <= 0) { this.boltT = 9 + Math.random() * 16; this.boltAge = 0; const d = 0.6 + Math.random() * 2.2; setTimeout(() => sfx('thunder', { vol: 1.1 - d * 0.25 }), d * 1000); }
+      }
+      if (this.boltAge < 1) {
+        this.boltAge += rawDt; const a = this.boltAge;
+        const k = a < 0.07 ? 1 : a < 0.14 ? 0.15 : a < 0.24 ? 0.75 : Math.max(0, 0.75 - (a - 0.24) * 1.6); // спалах, згасання, другий спалах, хвіст
+        this.boltLight.intensity = k * (1.6 + this.nightAmt * 1.4);
+        if (!this.boltLight.parent) this.scene.add(this.boltLight);
+        if (this.boltAge >= 1) this.boltLight.intensity = 0;
+      }
       if (this.frameNo % 30 === 15 && this.weatherOn && weatherNow(this.state) === 'rain') { // дощ по дахах: гучніше біля будинків
         const s = this.state, tx = Math.floor(this.controls.target.x), tz = Math.floor(this.controls.target.z); let best = 99;
         for (let y = Math.max(0, tz - 8); y <= Math.min(s.size - 1, tz + 8); y += 2) for (let x = Math.max(0, tx - 8); x <= Math.min(s.size - 1, tx + 8); x += 2) { const lk = s.look[y][x]; if (lk === 'house' || lk === 'wall' || lk === 'window') best = Math.min(best, Math.hypot(x - tx, y - tz)); }
@@ -947,9 +959,37 @@ export class GameView {
       fl.forEach(([px, pz], i) => { fm.setMatrixAt(i, m4.compose(v.set(px, this.hs(px, pz), pz), q.identity(), sc.set(1, 0.8 + nhash(i, 5) * 0.6, 1))); fm.setColorAt(i, c.set(fc[i % 5])); });
       fm.computeBoundingSphere(); grp.add(fm);
     }
+    { const sh = this.shrubs(x0, x1, z0, z1); if (sh) grp.add(sh); }
     this.scene.add(grp);
     return grp;
   }
+
+  /** Декоративні низенькі кущі (не укриття): біля дерев, каменів і стін, по берегах — на краю клітинки, ближче до перешкоди; не на дорогах і в будинках. */
+  private shrubs(x0: number, x1: number, z0: number, z1: number): THREE.InstancedMesh | null {
+    const s = this.state, n = s.size;
+    if (this.quality === 'low') return null; // слабкі телефони — без декоративних кущів
+    this.shrubGeo ??= mkBush(); this.shrubMat ??= this.bushMat ?? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
+    const bush: [number, number, number][] = [];
+    const dry = s.biome === 'ruins';
+    for (let y = z0; y < z1; y++) for (let x = x0; x < x1; x++) {
+      if (s.cover[y][x] !== 'none' || s.terrain[y][x] === 'water' || s.roadm?.[y * n + x] || s.bidx?.[y * n + x]) continue;
+      let ax = 0, az = 0, near = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cv = s.cover[y + dy]?.[x + dx], tr = s.terrain[y + dy]?.[x + dx]; if ((cv && cv !== 'none') || tr === 'water') { ax += dx; az += dy; near++; } }
+      const p = near ? (dry ? 0.12 : 0.3) : (dry ? 0.01 : 0.035);
+      if (nhash(x * 13 + 5, y * 7 + 3) >= p) continue;
+      const len = Math.hypot(ax, az) || 1, off = near ? 0.32 : 0;
+      bush.push([x + 0.5 + (ax / len) * off + (nhash(x, y * 3) - 0.5) * 0.3, y + 0.5 + (az / len) * off + (nhash(y, x * 3) - 0.5) * 0.3, 0.42 + nhash(x * 5, y) * 0.3]);
+    }
+    if (!bush.length) return null;
+    {
+      const bm = new THREE.InstancedMesh(this.shrubGeo, this.shrubMat, bush.length); // та сама модель, що й кущ-укриття, але низенька й декоративна
+      const bc = dry ? [0xd8d0a0, 0xe0c8a0, 0xc8c090] : [0xffffff, 0xe2f0d0, 0xf0f6c8, 0xd0e4c0];
+      bush.forEach(([px, pz, k], i) => { q.setFromEuler(e.set(0, nhash(i, x0 * 7 + z0) * 6.28, 0)); bm.setMatrixAt(i, m4.compose(v.set(px, this.hs(px, pz) - 0.03, pz), q, sc.set(k, k * (0.8 + nhash(i, 4) * 0.4), k))); bm.setColorAt(i, c.set(bc[i % bc.length])); });
+      bm.castShadow = true; bm.receiveShadow = true; bm.computeBoundingSphere(); return bm;
+    }
+  }
+  private shrubGeo?: THREE.BufferGeometry; private shrubMat?: THREE.Material;
 
   private disposeChunk(k: string) {
     const ch = this.chunks.get(k);
@@ -1253,6 +1293,7 @@ void main(){
         this.scene.add(blades); this.grassChunks.push(blades);
       }
     }
+    { const sh = this.shrubs(0, n, 0, n); if (sh) this.scene.add(sh); } // декоративні кущі
 
     // вода
     const tiles: [number, number][] = [];
@@ -1889,6 +1930,8 @@ void main(){
   unfocus() { this.focus = null; }
   /* ---------- погода, следы, подсказки ---------- */
   private hemi!: THREE.HemisphereLight;
+  private boltT = 6; private boltAge = 9;
+  private boltLight = new THREE.HemisphereLight(0xdfe8ff, 0x7a8090, 0);
   private weatherOn = (() => { try { return localStorage.getItem('alien-pressure:weather') !== 'off'; } catch { return true; } })();
   private rain: THREE.LineSegments | null = null;
   private torch: THREE.SpotLight | null = null;
