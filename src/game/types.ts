@@ -90,6 +90,7 @@ export interface Unit {
   bio: string;
   kills: number;
   st?: [number, number, number]; // за бій: пострілів, влучань, шкоди
+  courage?: boolean; // кураж: 3 вбивства за бій
   grp?: number; // тактическая группа пришельцев
   retreatUntil?: number; // до какого хода держит оборону после отхода
   ugl?: number; // выстрелов подствольника

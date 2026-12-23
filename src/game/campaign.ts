@@ -40,6 +40,7 @@ export interface Campaign {
   rt: boolean; // бой в реальном времени (с паузой)
   options: MissionOption[]; // карта операций: выбор следующей миссии
   sandbox?: boolean; // песочница: всё открыто и бесплатно, любая миссия, отряд не кончается
+  event?: string; // подія в таборі після місії (показується, доки не закрили)
 }
 
 export const OBJECTIVE_NAME: Record<Objective, string> = {
@@ -228,7 +229,19 @@ export function finishMission(c: Campaign, s: GameState, deployed: number[]) {
     chooseOption(c, 0);
   }
   if (c.roster.length === 0) c.over = true; // кампанія завершується лише без жодного бійця
+  c.event = undefined;
+  if (!c.sandbox && !c.over && rand(c) < 0.4) campEvent(c);
   if (c.sandbox) { fillSandbox(c); sandboxMission(c, keep); } // песочница: миссия и отряд сохраняются
+}
+
+/** Випадкова подія в таборі: дрібний бонус або неприємність. */
+function campEvent(c: Campaign) {
+  const r = rand(c), pick = <T,>(a: T[]) => a[Math.floor(rand(c) * a.length)];
+  if (r < 0.25) { const n = 2 + Math.floor(rand(c) * 3); c.scrap += n; c.event = `Місцеві принесли запаси: +${n} брухту.`; }
+  else if (r < 0.45) { c.roster.forEach(x => { x.hpLoss = Math.max(0, x.hpLoss - 2); }); c.event = 'Тиха ніч без тривог — бійці виспались і підлікувались.'; }
+  else if (r < 0.6 && c.roster.length < 8) { const s = mkSoldier(c, `Рекрут ${c.nextId}`, 'Прибився до табору сам — каже, бачив, що коїться.'); c.roster.push(s); c.event = `До табору прибився доброволець: ${s.name}.`; }
+  else if (r < 0.78) { const n = Math.min(c.scrap, 2); c.scrap -= n; c.event = n ? `Злива затопила склад: −${n} брухту.` : 'Злива затопила порожній склад — втрат немає.'; }
+  else if (c.roster.length) { const s = pick(c.roster); s.hpLoss += 2; c.event = `${s.name} травмувався на тренуванні (−2 HP на наступну місію).`; }
 }
 
 export function save(c: Campaign) {

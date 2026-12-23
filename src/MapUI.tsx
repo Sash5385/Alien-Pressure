@@ -52,7 +52,7 @@ export function MapUI({ view, s, items, stances, stanceNow, target, zoom, narrow
                 <div style={{ width: `${pct * 100}%`, height: '100%', transition: 'width .35s ease-out', background: pct < 0.35 ? '#e8590c' : human ? '#4cd964' : '#e8403c' }} />
               </div>
               {human && <div style={{ fontSize: 10, fontWeight: 800, color: '#fff', textShadow: `0 1px 2px ${ink}, 0 0 3px ${ink}`, whiteSpace: 'nowrap' }}>
-                {u.name.slice(0, 7)}{(u.cd ?? 0) > 0 ? ` ⏳${(u.cd ?? 0).toFixed(0)}` : ''}{u.overwatch ? ' ◉' : ''}{u.bleeding ? ' 🩸' : ''}{u.down ? ' ⬇' : ''}{u.suppressed ? ' 😵' : ''}
+                {u.name.slice(0, 7)}{(u.cd ?? 0) > 0 ? ` ⏳${(u.cd ?? 0).toFixed(0)}` : ''}{u.overwatch ? ' ◉' : ''}{u.bleeding ? ' 🩸' : ''}{u.down ? ' ⬇' : ''}{u.suppressed ? ' 😵' : ''}{u.courage ? ' 🔥' : ''}
               </div>}
               {human && isSel && <div style={{ fontSize: 10, fontWeight: 800, color: accent, textShadow: `0 1px 2px ${ink}, 0 0 3px ${ink}` }}>▮{u.ammo}/{u.maxAmmo}</div>}
             </div>

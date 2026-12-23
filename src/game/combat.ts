@@ -217,7 +217,7 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
     if (killed) living(s, 'human').forEach(h => shift(h, -15));
   } else if (killed) {
     shift(a, 8);
-    a.kills += 1;
+    a.kills += 1; streak(s, a);
     living(s, 'human').forEach(h => shift(h, 4));
   }
   let broken: ShotResult['broken'];
@@ -373,7 +373,7 @@ export function melee(s: GameState, a: Unit, t: Unit): ShotResult {
   if (hit && t.cut > 0) dmg = Math.max(1, dmg - t.cut);
   t.hp = Math.max(0, t.hp - dmg);
   const killed = hit && t.hp <= 0;
-  if (a.team === 'human') { raiseAlert(s, a.x, a.y, 3); if (killed) { a.kills += 1; if (flOf(a) > 0) s.upKills = (s.upKills ?? 0) + 1; living(s, 'human').forEach(h => shift(h, 4)); } }
+  if (a.team === 'human') { raiseAlert(s, a.x, a.y, 3); if (killed) { a.kills += 1; streak(s, a); if (flOf(a) > 0) s.upKills = (s.upKills ?? 0) + 1; living(s, 'human').forEach(h => shift(h, 4)); } }
   log(s, `${a.name} б’є в ближньому бою ${t.name}: ${hit ? `−${dmg} HP${killed ? ', вбито' : ''}` : 'повз'} (${chance}%)`);
   checkEnd(s);
   return { attackerId: a.id, targetId: t.id, hit, dmg, chance, killed, reaction: false, melee: true };
@@ -654,7 +654,7 @@ export function blast(s: GameState, owner: Unit | null, x: number, y: number, la
       if (!killed && !t.bleeding && rand(s) < 0.25 * (1 - (t.bleedRes ?? 0))) t.bleeding = true;
       if (killed) living(s, 'human').forEach(h => shift(h, -15));
     } else if (killed) {
-      if (owner) { owner.kills += 1; shift(owner, 8); }
+      if (owner) { owner.kills += 1; shift(owner, 8); if (owner.team === 'human') streak(s, owner); }
       living(s, 'human').forEach(h => shift(h, 4));
     }
   }
@@ -849,6 +849,12 @@ export function triggerMine(s: GameState, u: Unit): GrenadeResult | null {
 }
 
 /** Пастки прибульців: 2–3 біля їхніх позицій, далеко від загону (з другої місії, не в обороні). */
+/** Серія: третє вбивство за бій — «кураж» до кінця місії (+10 влучності, +15 моралі). */
+function streak(s: GameState, a: Unit) {
+  if (a.team !== 'human' || a.kills !== 3) return;
+  a.aim += 10; shift(a, 15); a.courage = true; log(s, `${a.name} у куражі: +10 до влучності до кінця бою.`);
+}
+
 export function placeTraps(s: GameState) {
   if (s.missionNo < 2 || s.objective === 'defend' || s.huge) return;
   const al = s.units.filter(u => u.team === 'alien' && u.hp > 0), hs = s.units.filter(u => u.team === 'human');

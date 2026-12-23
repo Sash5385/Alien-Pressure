@@ -88,6 +88,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
     <HudScreen>
       <div style={{ display: 'grid', gap: 10 }}>
         <h1 style={{ ...hudH, fontSize: 30, textAlign: 'center' }}>База</h1>
+        {c.event && <div style={{ ...panel, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ fontSize: 20 }}>📰</span><span style={{ flex: 1, fontSize: 13 }}>{c.event}</span><button style={{ ...btn(false), padding: '4px 10px', fontSize: 12 }} onClick={() => act(x => { x.event = undefined; return null; })}>OK</button></div>}
         {!c.sandbox && (() => { const a = actOf(c.missionNo); return (
           <div style={{ ...panel, display: 'grid', gap: 6 }}>
             <b style={{ fontSize: 15 }}>{a.title}</b>
