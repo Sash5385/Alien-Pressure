@@ -74,6 +74,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
 type Quality = 'high' | 'mid' | 'low';
 const RIM = { value: 0.3 }; // сила обвідки бійців
 const GROUND_CLOUD = { value: 0 }; // скільки хмар (0–1): по землі пливуть їхні тіні
+const DEW = { value: 0 }; // 0…1 — роса на траві (світанок)
 const GROUND_SKY = { value: new THREE.Color(0x9fb6c8) }; // колір неба для відбиття в калюжах
 const GROUND_WET = { value: 0 }; // 1 — дощ: земля блищить, у калюжах кола від крапель
 
@@ -208,7 +209,7 @@ export class GameView {
 
   constructor(private host: HTMLElement, private state: GameState, private onChange: () => void) {
     const n = state.size;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true }); // трафарет — для силуетів бійців за стінами
     this.dpr = Math.min(devicePixelRatio, 2);
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.shadowMap.enabled = true;
@@ -349,6 +350,11 @@ export class GameView {
       if (this.state.biome === 'ruins') for (let i = 0; i < this.lampLights.length; i += 2) { const L = this.lampLights[i], b = L.userData.b ?? 0; if (b) L.intensity = b * (Math.random() < 0.025 ? 0.2 : 0.88 + 0.12 * Math.sin(this.clock.elapsedTime * 17 + i * 3)); } // лампи в руїнах мерехтять
       if (this.flashA > 0.005) { this.flashA *= Math.exp(-rawDt * 7); this.flashEl.style.opacity = String(this.flashA); } else if (this.flashA) { this.flashA = 0; this.flashEl.style.opacity = '0'; }
       this.updateFlies();
+      if (this.frameNo % 8 === 0) { const cp = this.camera.position, s = this.state; // силует вмикаємо, лише коли між бійцем і камерою висока перешкода (без самоперекриття)
+        for (const v of s.units) { if (v.team !== 'human') continue; const r = this.rigs.get(v.id); if (!r) continue;
+          let occ = false; if (v.hp > 0 && !this.dying.has(v.id)) { const dx = cp.x - (v.x + 0.5), dz = cp.z - (v.y + 0.5), L = Math.hypot(dx, dz) || 1; for (let k = 0.7; k <= 3.2 && !occ; k += 0.5) { const tx = Math.floor(v.x + 0.5 + dx / L * k), tz = Math.floor(v.y + 0.5 + dz / L * k); if (tx === v.x && tz === v.y) continue; occ = s.cover[tz]?.[tx] === 'full' && s.look[tz]?.[tx] !== 'bush'; } }
+          if (r.obj.userData.silOn !== occ) { r.obj.userData.silOn = occ; r.obj.traverse(c => { if (c.userData.sil) c.visible = occ; }); } } }
+      DEW.value += ((this.quality === 'low' ? 0 : this.mistAmt) - DEW.value) * Math.min(1, rawDt);
       if (this.hoverSq.visible) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 5); this.hoverSq.scale.setScalar(1 + k * 0.12); (this.hoverSq.material as THREE.MeshBasicMaterial).opacity = 0.45 + k * 0.4; }
       WIND.uGust.value += ((this.weatherOn && this.getWeather() === 'rain' ? 1.7 : 1) - WIND.uGust.value) * Math.min(1, rawDt * 0.5);
       if (this.frameNo % 30 === 0) { const k = 2 + 3 * this.nightAmt; for (const em of EYE_MATS) em.emissiveIntensity = k; } // очі прибульців яскравіші вночі
@@ -1190,6 +1196,11 @@ void main(){
     }
     if (spots.length) {
       const bladeMat = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true, side: THREE.DoubleSide }); sway(bladeMat, { amp: 0.09, h: 0.4, base: 0.02, oh: 0.4, push: true });
+      { const prev = bladeMat.onBeforeCompile, pk = bladeMat.customProgramCacheKey(); // роса на світанку: дрібні іскри на кінчиках стебел
+        bladeMat.onBeforeCompile = (sh, r) => { prev.call(bladeMat, sh, r); sh.uniforms.uDew = DEW; sh.uniforms.uDewT = WIND.uTime;
+          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDew, uDewT;')
+            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uDew > 0.01) { vec2 q = floor(gl_FragCoord.xy / 2.0); float h = fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453); float tw = 0.5 + 0.5 * sin(uDewT * 3.0 + h * 40.0); totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * step(0.985, h) * tw * uDew * 2.2; }'); };
+        bladeMat.customProgramCacheKey = () => pk + '|dew'; }
       const geo = grassClumpGeo(), m4 = new THREE.Matrix4(), col = new THREE.Color(), byChunk = new Map<string, [number, number][]>(); // шматками 12×12: відсікаються поза кадром і далеко від камери
       for (const sp of spots) { const k = `${Math.floor(sp[0] / 12)},${Math.floor(sp[1] / 12)}`; let a = byChunk.get(k); if (!a) byChunk.set(k, a = []); a.push(sp); }
       let gi = 0;
@@ -1493,6 +1504,12 @@ void main(){
     this.rigs.set(u.id, sp);
     this.play(u.id, 'Idle');
     this.addRim(sp.obj, u.team === 'human' ? 0xcfe6ff : 0xa8ffb0);
+    if (u.team === 'human') { // силует крізь стіни: малюється лише там, де бійця щось закриває
+      const sil: THREE.SkinnedMesh[] = [];
+      sp.obj.traverse(c => { const sm = c as THREE.SkinnedMesh; if (!(sm as THREE.Mesh).isMesh) return; if (sm.isSkinnedMesh) sil.push(sm);
+        for (const mm of ([] as THREE.Material[]).concat(sm.material)) { mm.stencilWrite = true; mm.stencilRef = 1; mm.stencilZPass = THREE.ReplaceStencilOp; } }); // видимий боєць позначає свої пікселі
+      for (const sm of sil) { const s2 = new THREE.SkinnedMesh(sm.geometry, this.silMat); s2.bind(sm.skeleton, sm.bindMatrix); s2.renderOrder = 5; s2.frustumCulled = false; s2.castShadow = false; s2.userData.sil = true; s2.visible = false; sm.parent!.add(s2); s2.position.copy(sm.position); s2.quaternion.copy(sm.quaternion); s2.scale.copy(sm.scale); }
+    }
     this.addBlob(sp.obj);
     if (u.team === 'alien') this.addBadge(sp.obj, u.kind, height);
     return sp.obj;
@@ -1837,6 +1854,7 @@ void main(){
   private followV = new THREE.Vector3(); private dragging = false;
   private shake = 0; private shakeV = new THREE.Vector3();
   private reloadAt = new Map<number, number>();
+  private silMat = new THREE.MeshBasicMaterial({ color: 0x5fd0ff, transparent: true, opacity: 0.38, depthFunc: THREE.GreaterDepth, depthWrite: false, fog: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc }); // лише там, де самого бійця не видно
   private cheered = false; private waved = new Set<number>();
   private hoverSq = (() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.46, 4, 1, Math.PI / 4), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.7, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 2; return m; })();
   private embers: { x: number; y: number; z: number; t0: number; life: number }[] = [];
@@ -2225,7 +2243,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     this.disposeComposer();
     if (q === 'high') {
       const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
-      const rt = new THREE.WebGLRenderTarget(w * this.dpr, h * this.dpr, { type: THREE.HalfFloatType, samples: 4 });
+      const rt = new THREE.WebGLRenderTarget(w * this.dpr, h * this.dpr, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true });
       const c = new EffectComposer(this.renderer, rt);
       c.setPixelRatio(this.dpr);
       c.setSize(w, h);
@@ -3020,7 +3038,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   private disposed = false;
   /** Повне звільнення: інакше кожна місія лишала в пам'яті сцену й WebGL-контекст (~3,7 МБ, після ~16 місій браузер скидає контексти). */
   dispose() {
-    this.flashEl.remove(); EYE_MATS.clear(); this.hoverSq.geometry.dispose(); (this.hoverSq.material as THREE.Material).dispose();
+    this.flashEl.remove(); EYE_MATS.clear(); this.silMat.dispose(); this.hoverSq.geometry.dispose(); (this.hoverSq.material as THREE.Material).dispose();
     this.dropGeo.dispose(); this.birdGeo?.dispose(); this.birdMat?.dispose();
     if (this.flies) { this.flies.geometry.dispose(); (this.flies.material as THREE.Material).dispose(); }
     this.disposed = true;
