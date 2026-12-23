@@ -117,3 +117,75 @@ export function buildArmor(id: string): THREE.Group {
   }
   return g;
 }
+
+/** Окремі 3D-моделі обвісу для значків. */
+export function buildGear(id: string): THREE.Group {
+  const g = new THREE.Group();
+  const put: Put = (geo, m, x, y, z, rot) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); if (rot) o.rotation.set(...rot); g.add(o); return o; };
+  const web = std(0x1e2218, 0.95), buckle = std(0x15171a, 0.5, 0.2), metal = std(0x9aa4ae, 0.35, 0.7), black = std(0x1d2024, 0.6, 0.2);
+  const pouch = cloth(0x3a4430), flap = cloth(0x46503a), red = std(0xc42a2a, 0.7);
+  const cyl = (r: number, h: number, n = 20) => new THREE.CylinderGeometry(r, r, h, n);
+  switch (id) {
+    case 'kneepads': for (const sx of [-1, 1]) { // пара: тверда чашка, м'яка основа, ремінці
+      put(rb(0.16, 0.24, 0.08, 0.4), web, sx * 0.13, 0, 0);
+      const cup = put(new THREE.SphereGeometry(0.1, 20, 14), black, sx * 0.13, 0.01, 0.04); cup.scale.set(0.9, 1.1, 0.55);
+      for (const y of [-0.08, 0.08]) put(rb(0.2, 0.025, 0.1), buckle, sx * 0.13, y, -0.01);
+    } break;
+    case 'pouches': for (let i = 0; i < 3; i++) { const x = (i - 1) * 0.15; // три магазинні підсумки на смузі
+      put(rb(0.13, 0.22, 0.1), pouch, x, 0, 0); put(rb(0.14, 0.07, 0.11), flap, x, 0.1, 0.005); put(rb(0.08, 0.03, 0.07), std(0xb0a27a, 0.6), x, 0.145, -0.01);
+      put(rb(0.04, 0.03, 0.02), black, x, 0.08, 0.06);
+    } put(rb(0.5, 0.04, 0.03), web, 0, -0.05, -0.06); break;
+    case 'backpack': { const c = cloth(0x4a5538), c2 = cloth(0x3e4630); // рюкзак 3/4 спереду: корпус, клапан, кишені, стяжки, каремат
+      put(rb(0.4, 0.5, 0.26, 0.3), c, 0, 0, 0); put(rb(0.38, 0.14, 0.28, 0.35), c2, 0, 0.22, 0.01);
+      put(rb(0.28, 0.2, 0.08, 0.35), c2, 0, -0.08, 0.16); for (const sx of [-1, 1]) put(rb(0.08, 0.26, 0.16, 0.35), c2, sx * 0.23, -0.06, 0);
+      for (const y of [0.05, -0.15]) put(new THREE.BoxGeometry(0.42, 0.02, 0.28), web, 0, y, 0);
+      put(cyl(0.07, 0.42), std(0x5a6a7a, 0.5), 0, 0.33, 0, [0, 0, Math.PI / 2]); break; }
+    case 'grenrig': { put(rb(0.5, 0.06, 0.06), web, 0, -0.1, -0.02); // пояс із чотирма гранатами
+      for (let i = 0; i < 4; i++) { const x = (i - 1.5) * 0.12, gm = std(0x2f4a23, 0.55);
+        const b2 = put(new THREE.SphereGeometry(0.05, 16, 12), gm, x, 0, 0.02); b2.scale.y = 1.25;
+        put(cyl(0.02, 0.04, 10), metal, x, 0.07, 0.02); put(new THREE.TorusGeometry(0.018, 0.005, 6, 12), metal, x + 0.025, 0.085, 0.02);
+        put(new THREE.BoxGeometry(0.015, 0.07, 0.012), metal, x + 0.02, 0.04, 0.05); } break; }
+    case 'smokerig': for (let i = 0; i < 3; i++) { const x = (i - 1) * 0.11; // три димові шашки з кольоровими кришками
+      put(cyl(0.045, 0.26), std(0xcfd3d6, 0.5, 0.3), x, 0, 0); put(cyl(0.047, 0.05), std(i === 2 ? 0xe03a3a : i === 1 ? 0xe0c03a : 0x8a929a, 0.6), x, 0.15, 0);
+      put(new THREE.TorusGeometry(0.014, 0.004, 6, 12), metal, x, 0.185, 0); put(new THREE.BoxGeometry(0.06, 0.12, 0.012), std(0x3a3d42, 0.8), x, -0.02, 0.047);
+    } put(rb(0.36, 0.05, 0.04), web, 0, -0.06, -0.05); break;
+    case 'ifak': { put(rb(0.3, 0.22, 0.12, 0.35), cloth(0x3a4430), 0, 0, 0); // аптечка: сумка з хрестом і застібкою
+      put(rb(0.3, 0.06, 0.13, 0.4), cloth(0x46503a), 0, 0.09, 0.002);
+      put(new THREE.BoxGeometry(0.12, 0.035, 0.01), red, 0, -0.02, 0.062); put(new THREE.BoxGeometry(0.035, 0.12, 0.01), red, 0, -0.02, 0.062);
+      put(rb(0.06, 0.04, 0.02), black, 0, 0.085, 0.07); break; }
+    case 'tourniquet': { const band = std(0x2a2e32, 0.85); // турнікет: петля стрічки, червоний закрут, фіксатор
+      const loop = put(new THREE.TorusGeometry(0.13, 0.03, 10, 32), band, 0, 0, 0); loop.scale.set(1, 0.7, 1.6);
+      put(cyl(0.012, 0.24, 10), red, 0, 0.1, 0.06, [0, 0, Math.PI / 2]); put(rb(0.1, 0.05, 0.04), red, 0, 0.09, 0.03);
+      put(rb(0.08, 0.04, 0.03), black, 0.1, 0.06, 0.04, [0, 0, 0.4]); break; }
+    case 'gloves': for (const sx of [-1, 1]) { const gm = std(0x1b1d1a, 0.85), pad = std(0x3a3d42, 0.7); // пара рукавичок: долоня, пальці, захист кісточок
+      const gx = sx * 0.12, rz = sx * -0.15;
+      put(rb(0.14, 0.15, 0.05, 0.4), gm, gx, 0, 0, [0, 0, rz]);
+      for (let f = 0; f < 4; f++) put(rb(0.03, 0.09, 0.035, 0.45), gm, gx + (f - 1.5) * 0.034 + sx * 0.012, 0.11, 0, [0, 0, rz]);
+      put(rb(0.03, 0.08, 0.035, 0.45), gm, gx - sx * 0.085, 0.02, 0.01, [0, 0, sx * 0.9]);
+      put(rb(0.13, 0.035, 0.02, 0.4), pad, gx, 0.055, 0.03, [0, 0, rz]); put(rb(0.15, 0.05, 0.055, 0.3), std(0x2f3338, 0.8), gx + sx * 0.01, -0.09, 0, [0, 0, rz]);
+    } break;
+    case 'goggles': { const lens = new THREE.MeshStandardMaterial({ color: 0x4a9ad0, roughness: 0.08, metalness: 0.5, transparent: true, opacity: 0.75 });
+      for (const sx of [-1, 1]) { const f = put(rb(0.14, 0.1, 0.05, 0.45), black, sx * 0.08, 0, 0); f.rotation.y = sx * -0.2; const l = put(rb(0.12, 0.08, 0.02, 0.45), lens, sx * 0.08, 0, 0.022); l.rotation.y = sx * -0.2; }
+      put(new THREE.BoxGeometry(0.03, 0.03, 0.03), black, 0, 0.01, 0.01);
+      const strap = put(new THREE.TorusGeometry(0.19, 0.012, 6, 32, Math.PI), web, 0, 0, -0.03, [-Math.PI / 2, 0, 0]); strap.scale.set(1.05, 1, 1); break; }
+    case 'laser': { put(rb(0.28, 0.08, 0.1, 0.3), std(0x2a2e32, 0.5, 0.3), 0, 0, 0); // ЛЦВ: корпус, лінза, кнопки, кріплення на планку
+      put(cyl(0.03, 0.03), std(0xff3b3b, 0.2, 0, 0xff3b3b), 0.15, 0.01, 0, [0, 0, Math.PI / 2]);
+      put(new THREE.BoxGeometry(0.14, 0.008, 0.008), std(0xff3b3b, 0.2, 0, 0xff3b3b), 0.23, 0.01, 0);
+      for (const x of [-0.06, 0.0]) put(rb(0.035, 0.02, 0.035), std(0x5a6068, 0.5), x, 0.05, 0);
+      put(rb(0.18, 0.04, 0.06), black, -0.02, -0.06, 0); break; }
+    case 'headset': { const ear = std(0x33373d, 0.6, 0.2); // гарнітура: дужка, амбушури, мікрофон
+      put(new THREE.TorusGeometry(0.16, 0.022, 8, 32, Math.PI), black, 0, 0.02, 0);
+      for (const sx of [-1, 1]) { put(cyl(0.065, 0.06), ear, sx * 0.16, -0.02, 0, [0, 0, Math.PI / 2]); put(cyl(0.055, 0.02), std(0x1b1d1a, 0.9), sx * 0.125, -0.02, 0, [0, 0, Math.PI / 2]); }
+      const p0 = new THREE.Vector3(0.18, -0.05, 0.02), p1 = new THREE.Vector3(0.07, -0.16, 0.15), dir = p1.clone().sub(p0); // мікрофон від правої чашки до рота
+      const boom = put(cyl(0.009, dir.length(), 8), black, (p0.x + p1.x) / 2, (p0.y + p1.y) / 2, (p0.z + p1.z) / 2); boom.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      put(new THREE.SphereGeometry(0.022, 10, 8), std(0x5a6068, 0.6), p1.x, p1.y, p1.z); break; }
+    case 'flask': { put(rb(0.14, 0.24, 0.1, 0.45), std(0x5a6a3a, 0.6), 0, 0, 0); put(cyl(0.03, 0.05), black, 0, 0.14, 0); // фляга в чохлі + пайок
+      put(rb(0.15, 0.12, 0.11, 0.4), cloth(0x3a4430), 0, -0.05, 0.002);
+      put(rb(0.16, 0.1, 0.05, 0.3), std(0xa88f5a, 0.85), 0.17, -0.07, 0.03, [0, -0.3, 0.1]); break; }
+    case 'sling': { // ремінь: стрічка дугою, пряжка-регулятор, швидкознімна антабка
+      for (let i = 0; i < 14; i++) { const a = -0.9 + i * 0.14; put(new THREE.BoxGeometry(0.06, 0.05, 0.012), web, Math.sin(a) * 0.22, Math.cos(a) * 0.22 - 0.1, 0, [0, 0, -a]); }
+      put(rb(0.06, 0.05, 0.03), metal, 0.05, 0.12, 0.01); put(cyl(0.022, 0.03, 14), metal, -0.17, -0.08, 0, [Math.PI / 2, 0, 0]); put(new THREE.TorusGeometry(0.025, 0.008, 6, 14), metal, -0.17, -0.12, 0); break; }
+    default: break;
+  }
+  return g;
+}
