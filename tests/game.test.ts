@@ -5,7 +5,7 @@ import { createMission } from '../src/game/mission';
 import { canFire, hitChance, hitParts, immobile, living, moveRange, placeTraps, shoot, trapStep } from '../src/game/combat';
 import { CATALOG } from '../src/game/catalog';
 import { bagOf } from '../src/game/inventory';
-import { finishMission, newCampaign } from '../src/game/campaign';
+import { finishMission, nameCommander, newCampaign } from '../src/game/campaign';
 import { actOf, FINAL_MISSION } from '../src/game/story';
 
 const soldier = (i: number, extra: Record<string, unknown> = {}) => ({ id: i + 1, name: 'S' + i, weapon: 'a06', armor: 'vest', cls: 'assault', traits: [], perks: [], bio: '', hpLoss: 0, fracture: false, att: [], ...extra });
@@ -133,4 +133,15 @@ test('пастки прибульців: далеко від загону, по�
   assert.equal(trapStep(s, h), null); assert.ok(m.seen);
   h.x = m.x; h.y = m.y;
   assert.ok(trapStep(s, h)); assert.ok(!s.mines.includes(m));
+});
+
+test('командир, що втік, повертається з тим самим ім’ям і сильнішим', () => {
+  const c = newCampaign('normal', 5); c.missionNo = 3;
+  const s = mission({ objective: 'assassinate' });
+  const cmd = s.units.find(u => u.kind === 'commander')!; cmd.name = 'Командир';
+  nameCommander(c, s); const nm = cmd.name; assert.ok(nm.startsWith('Командир '));
+  s.status = 'lost'; finishMission(c, s, []);
+  assert.equal(c.nemesis?.name, nm);
+  const s2 = mission({ objective: 'assassinate' }); const c2 = s2.units.find(u => u.kind === 'commander')!; c2.name = 'Командир'; const hp0 = c2.maxHp;
+  nameCommander(c, s2); assert.equal(c2.name, nm); assert.ok(c2.maxHp > hp0);
 });

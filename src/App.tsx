@@ -1,7 +1,7 @@
 import { placeTraps } from './game/combat';
 import { useMemo, useState } from 'react';
 import { Camp } from './Camp';
-import { clearMission, clearSave, finishMission, load, loadMission, newCampaign, save, saveMission, type Campaign } from './game/campaign';
+import { clearMission, clearSave, finishMission, load, loadMission, nameCommander, newCampaign, save, saveMission, type Campaign } from './game/campaign';
 import { DIFF } from './game/difficulty';
 import { createMission } from './game/mission';
 import { rtInit } from './game/rt';
@@ -32,6 +32,7 @@ export function App() {
     });
     if (c0.rt || st.huge) rtInit(st); // квартали и огромные карты — только реальное время
     if (c0.sandbox && c0.survival && st.objective === 'defend') { st.survival = true; st.holdTurns = 9999; st.log.push('Виживання: хвилі не скінчаться — протримайся якнайдовше.'); }
+    nameCommander(c0, st);
     if (st.rt && !c0.sandbox) placeTraps(st); // пастки прибульців — лише в реальному часі (там їх перевіряє крок)
     setMission({ deployed, before: structuredClone(c0), run: Date.now(), state: st });
     setScreen('mission');

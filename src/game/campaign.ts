@@ -42,6 +42,7 @@ export interface Campaign {
   sandbox?: boolean; // песочница: всё открыто и бесплатно, любая миссия, отряд не кончается
   event?: string; // подія в таборі після місії (показується, доки не закрили)
   survival?: boolean; // пісочниця: оборона без кінця
+  nemesis?: { name: string; lvl: number }; // командир прибульців, що втік: повернеться сильнішим
   bestSurv?: number; // рекорд виживання (ходів)
 }
 
@@ -234,6 +235,11 @@ export function finishMission(c: Campaign, s: GameState, deployed: number[]) {
   c.event = undefined;
   if (s.survival) c.bestSurv = Math.max(c.bestSurv ?? 0, s.turnNo - 1);
   if (!c.sandbox && !c.over && rand(c) < 0.4) campEvent(c);
+  const cmd = s.units.find(u => u.team === 'alien' && u.kind === 'commander' && u.name.startsWith('Командир '));
+  if (cmd && !c.sandbox) {
+    if (cmd.hp <= 0) { if (c.nemesis) c.event = `${c.event ? c.event + ' ' : ''}${cmd.name} нарешті загинув — більше не повернеться.`; c.nemesis = undefined; }
+    else { c.nemesis = { name: cmd.name, lvl: Math.min(4, (c.nemesis?.name === cmd.name ? c.nemesis.lvl : 0) + 1) }; c.event = `${c.event ? c.event + ' ' : ''}${cmd.name} утік — він повернеться сильнішим.`; }
+  }
   if (c.sandbox) { fillSandbox(c); sandboxMission(c, keep); } // песочница: миссия и отряд сохраняются
 }
 
@@ -245,6 +251,17 @@ function campEvent(c: Campaign) {
   else if (r < 0.6 && c.roster.length < 8) { const s = mkSoldier(c, `Рекрут ${c.nextId}`, 'Прибився до табору сам — каже, бачив, що коїться.'); c.roster.push(s); c.event = `До табору прибився доброволець: ${s.name}.`; }
   else if (r < 0.78) { const n = Math.min(c.scrap, 2); c.scrap -= n; c.event = n ? `Злива затопила склад: −${n} брухту.` : 'Злива затопила порожній склад — втрат немає.'; }
   else if (c.roster.length) { const s = pick(c.roster); s.hpLoss += 2; c.event = `${s.name} травмувався на тренуванні (−2 HP на наступну місію).`; }
+}
+
+const CMD_NAMES = ['Ксет', 'Ворр', 'Тал-Ікс', 'Морг', 'Шрак', 'Зіал', 'Ург-Тан', 'Нікс'];
+/** Командир прибульців отримує ім’я; той, що втік раніше, повертається сильнішим. */
+export function nameCommander(c: Campaign, s: GameState) {
+  const u = s.units.find(v => v.team === 'alien' && v.kind === 'commander' && v.name === 'Командир');
+  if (!u || c.sandbox) return;
+  if (c.nemesis) {
+    const k = c.nemesis.lvl; u.name = c.nemesis.name; u.maxHp += 2 * k; u.hp = u.maxHp; u.aim += 3 * k;
+    s.log.push(`Розвідка: тут знову ${u.name} — той, що втік від нас (${k === 1 ? 'вдруге' : `уже ${k + 1}-й раз`}). Він сильніший.`);
+  } else u.name = `Командир ${CMD_NAMES[(c.missionNo * 7 + c.rng) % CMD_NAMES.length]}`;
 }
 
 export function save(c: Campaign) {
