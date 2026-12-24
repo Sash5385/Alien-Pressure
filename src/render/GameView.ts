@@ -24,6 +24,7 @@ import { containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo } from './pro
 import { lodMeshes, lowGeo, shrubGeo, stoneGeo, treeGeo, updateLod } from './foliage';
 import { ruinWalls } from './ruins';
 import { cottage, cottageMaterial, rubbleGeo, WINDOW_GLOW } from './cottage';
+import { bareMaterial, clods, craterGeo, craterMaterial, groundLitter, pathStones, yard } from './yard';
 import { COLLAPSE_SECS, type Fall } from './collapse';
 import { buildOutskirts, OUT_Y, VIEW } from './outskirts';
 import { compactGroups, mergeStatic } from './merge';
@@ -653,9 +654,42 @@ export class GameView {
       }
       mergeStatic(g); // десятки стін/уламків → кілька мешів
       this.scene.add(g);
+      if (!ruined) this.buildYard(hs, g, w, d, seed, mat);
       const h = { g, hs: { ...hs }, hp: 6, m: body, split }; this.houseMeshes.set(hs.id, h);
       if (hs.hp < 6) this.hurtHouse(h, hs.hp, false); // збережений бій: будинок уже побитий
     });
+  }
+
+  /** Двір: декор попід стінами (падає разом із будинком) і стежка від дверей. */
+  private buildYard(hs: { x: number; y: number; w: number; h: number }, g: THREE.Object3D, w: number, d: number, seed: number, mat: THREE.Material) {
+    const s = this.state, o = g.position, open = (x: number, z: number) => { const i = Math.floor(x), j = Math.floor(z); return s.cover[j]?.[i] === 'none' && s.terrain[j][i] !== 'water' && !s.barrels.some(b => b.x === i && b.y === j); };
+    if (this.quality !== 'low') { const m = yard(w, d, seed, mat, (x, z) => open(o.x + x, o.z + z), (x, z) => this.hs(o.x + x, o.z + z) - o.y); if (m) g.add(m); }
+    const pts: [number, number, number][] = [], turn = d > w, n = 14 + seed % 6, sand = this.ground.geometry.attributes.sand as THREE.BufferAttribute | undefined, gp = this.ground.geometry.attributes.position;
+    for (let i = 0; i < n; i++) { const t = (turn ? hs.w : hs.h) / 2 + 0.36 + i * 0.24, c = Math.sin(i * 0.33 + seed) * 0.3 - Math.sin(seed) * 0.3, x = o.x + (turn ? t : c), z = o.z + (turn ? -c : t); if (!open(x, z)) break; pts.push([x, this.hs(x, z), z]); }
+    if (pts.length < 3) return;
+    for (const [x, , z] of pts) this.clearPlants(x, z, 0.32);
+    if (sand) { for (let i = 0; i < gp.count; i++) { const x = gp.getX(i), z = gp.getZ(i); if (Math.abs(x - o.x) > 7 || Math.abs(z - o.z) > 7) continue; let q = 9; for (const p of pts) q = Math.min(q, Math.hypot(p[0] - x, p[2] - z)); if (q < 0.75) sand.setX(i, Math.max(sand.getX(i), 0.85 * (1 - Math.max(0, q - 0.25) / 0.5))); } sand.needsUpdate = true; } // витоптана земля
+    const m = pathStones(pts, this.sharedMat('bare', bareMaterial), seed); m.receiveShadow = true; this.scene.add(m);
+  }
+
+  /** Прибрати траву й кущики в колі (вирва, стежка). */
+  private clearPlants(x: number, z: number, r: number) {
+    const m4 = new THREE.Matrix4(), list: THREE.Object3D[] = [...this.grassChunks, ...this.shrubMeshes];
+    for (const ch of this.chunks.values()) if (ch.grass) list.push(...ch.grass.children);
+    for (const o of list) { const im = o as THREE.InstancedMesh; if (!im.isInstancedMesh) continue; const bs = im.boundingSphere; if (bs && Math.hypot(bs.center.x - x, bs.center.z - z) > bs.radius + r) continue;
+      const a = im.instanceMatrix.array; let hit = false; for (let i = 0; i < im.count; i++) if (Math.hypot(a[i * 16 + 12] - x, a[i * 16 + 14] - z) < r) { im.getMatrixAt(i, m4); m4.scale(new THREE.Vector3(0.0001, 0.0001, 0.0001)); im.setMatrixAt(i, m4); hit = true; }
+      if (hit) im.instanceMatrix.needsUpdate = true; }
+  }
+  private shrubMeshes: THREE.Object3D[] = [];
+  private craters: THREE.Mesh[] = [];
+  /** Вирва від вибуху: чаша з валом землі, кіптява променями; старі поступаються новим. */
+  private crater(x: number, z: number, r: number) {
+    const s = this.state, i = Math.floor(x), j = Math.floor(z); if (s.terrain[j]?.[i] === 'water' || s.bridges.some(b => b.x === i && b.y === j)) return;
+    const hard = !!s.roadm?.[j * s.size + i] || !!s.bidx?.[j * s.size + i]; if (hard) { this.decal(x, z, 0x121210, r * 0.7, 0.55); return; } // асфальт і підлога — лише кіптява
+    const seed = i * 7 + j * 13 + this.craters.length, y = (a: number, b: number) => this.hs(a, b), m = new THREE.Mesh(craterGeo(x, z, r, y, seed), this.sharedMat('crater', craterMaterial)); m.position.set(x, 0, z); m.receiveShadow = true; m.renderOrder = -1;
+    if (this.quality !== 'low') { const c = clods(x, z, r, y, seed, this.sharedMat('bare', bareMaterial)); c.castShadow = false; m.add(c); }
+    this.scene.add(m); this.craters.push(m); this.clearPlants(x, z, r * 0.62);
+    if (this.craters.length > (this.quality === 'low' ? 10 : 24)) { const o = this.craters.shift()!; this.scene.remove(o); o.traverse(q => (q as THREE.Mesh).geometry?.dispose()); }
   }
 
   /** Купа уламків у клітинці зруйнованого будинку. */
@@ -1405,7 +1439,13 @@ void main(){
         this.scene.add(blades); this.grassChunks.push(blades);
       }
     }
-    for (const o of this.shrubs(0, n, 0, n)) this.scene.add(o); // декоративні кущі
+    for (const o of this.shrubs(0, n, 0, n)) { this.scene.add(o); this.shrubMeshes.push(o); } // декоративні кущі
+    if (biome === 'ruins' && !this.state.huge) { // сміття: густо біля стін і укриттів, рідко на відкритому
+      const cells: [number, number, number][] = [], k = this.quality === 'low' ? 0.5 : 1;
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { if (cover[y][x] !== 'none' || terrain[y][x] === 'water') continue; let wall = 0, near = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { if (this.state.look[y + j]?.[x + i] === 'house') wall++; else if ((cover[y + j]?.[x + i] ?? 'none') !== 'none') near++; }
+        const r = nhash(x * 7 + 3, y * 11 + 5); if (wall ? r < 0.95 : near ? r < 0.35 : r < 0.16) cells.push([x, y, (wall ? 1.3 : near ? 0.7 : 0.5) * k]); }
+      for (const m of groundLitter(cells, (x, z) => this.hs(x, z), this.sharedMat('litter', () => new THREE.MeshStandardMaterial({ roughness: 0.95 })))) this.scene.add(m);
+    }
 
     // вода
     const tiles: [number, number][] = [];
@@ -3046,7 +3086,7 @@ void main(){ vec2 off = vec2(0.0);
       void this.tween(420, k => { ring.scale.setScalar(0.3 + k * (res.r ?? BLAST) * 1.6); (ring.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k) * (1 - k); }).then(() => { this.scene.remove(ring); ring.geometry.dispose(); }); }
     for (const b of res.broken) { this.decals = this.decals.filter(d => { if (d.userData.tile !== `${b.x},${b.y}`) return true; this.scene.remove(d); d.traverse(c => { const cm = c as THREE.Mesh; cm.geometry?.dispose(); (cm.material as THREE.Material | undefined)?.dispose(); }); return false; }); const bp = new THREE.Vector3(b.x + 0.5, 0.3 + this.hy(b.x, b.y), b.y + 0.5); this.burst(bp, 0x8a7a62, 10, 2.5, 600); this.debris(bp, 0x8a7a62, 8, 3); this.burst(bp.clone().setY(bp.y + 0.4), 0xcfe8ff, 8, 3, 700); this.burst(bp, 0x666055, 14, 1.2, 1400); }
     this.debris(new THREE.Vector3(to.x, to.y + 0.3, to.z), 0x5a4a38, 14, 5);
-    this.decal(to.x, to.z, 0x121210, 1.1, 0.55); this.decal(to.x, to.z, 0x2a2420, 1.5, 0.3);
+    this.crater(to.x, to.z, 1.55 * Math.max(0.7, Math.min(1.5, (res.r ?? BLAST) / BLAST)));
     if (res.ignited.length) setTimeout(() => sfx('fire'), 250);
     if (res.alerted.length) this.alertFx(res.alerted);
     this.release(res.hits.map(h => h.id)); this.syncUnits(); // снаряд упал: теперь показываем гибель

@@ -1,8 +1,8 @@
 // Цілі будинки села: біла хата, зруб і цегляний дім. Одна геометрія й один матеріал на всіх (один виклик на будинок);
-// вигляд поверхні задає атрибут kind: 0 — гладке, 1 — тиньк, 2 — черепиця, 3 — дошки, 4 — камінь, 5 — скло, 6 — скло зі світлом, 7 — колоди, 8 — цегла.
+// вигляд поверхні задає атрибут kind: 0 — гладке, 1 — тиньк, 2 — черепиця, 3 — дошки, 4 — камінь, 5 — скло, 6 — скло зі світлом, 7 — колоди, 8 — цегла, 9 — квіти (узимку їх немає).
 import * as THREE from 'three';
 import { falling } from './collapse';
-import { fireLit, snowTop } from './wind';
+import { fireLit, snowTop, SNOW } from './wind';
 
 /** 0 — день, 1 — ніч: у частині вікон жевріє світло. */
 export const WINDOW_GLOW = { value: 0 };
@@ -12,9 +12,9 @@ function material() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   m.customProgramCacheKey = () => 'cottage';
   m.onBeforeCompile = sh => {
-    sh.uniforms.uGlow = WINDOW_GLOW;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 surf; varying vec3 vS; varying float vHy; varying vec2 vHo;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = surf; vHy = position.y; vHo = modelMatrix[3].xz;');
+    sh.uniforms.uGlow = WINDOW_GLOW; sh.uniforms.uSnowTop = SNOW;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 surf; uniform float uSnowTop; varying vec3 vS; varying float vHy; varying vec2 vHo;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = surf; vHy = position.y; vHo = modelMatrix[3].xz; if (surf.z > 8.5 && uSnowTop > 0.5) transformed = vec3(0.0, -9.0, 0.0);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vS; varying float vHy; varying vec2 vHo; uniform float uGlow; float cH = 0.0, cGlass = 0.0, cLit = 0.0;
 float ch(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -56,7 +56,7 @@ vec3 bricks(vec2 q, vec3 a, vec3 b2, out float mo) {
 }
 
 const UNIT = new THREE.BoxGeometry(1, 1, 1).toNonIndexed(); // одна заготовка на всі бруси — будинок збирається за лічені мілісекунди
-class Bld {
+export class Bld {
   pos: number[] = []; nor: number[] = []; col: number[] = []; surf: number[] = []; pc: number[] = []; private k = 0;
   private v = new THREE.Vector3(); private n = new THREE.Vector3(); private c = new THREE.Color();
   /** Брус w×h×d з центром у (x,y,z). turn — малюнок поперек; v0 — номер ряду черепиці (тоді v рахується рядами). */
@@ -80,7 +80,7 @@ class Bld {
   }
 }
 
-const finish = (b: Bld, mat: THREE.Material, turn: boolean) => {
+export const finish = (b: Bld, mat: THREE.Material, turn: boolean) => {
   const g = new THREE.BufferGeometry(); if (turn) for (let i = 0; i < b.pc.length; i += 4) { const x = b.pc[i]; b.pc[i] = b.pc[i + 2]; b.pc[i + 2] = -x; }
   for (const [n, a, k] of [['position', b.pos, 3], ['normal', b.nor, 3], ['color', b.col, 3], ['surf', b.surf, 3], ['pc', b.pc, 4]] as [string, number[], number][]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
   if (turn) for (const n of ['position', 'normal']) { const a = g.attributes[n]; for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getZ(i), a.getY(i), -a.getX(i)); }
