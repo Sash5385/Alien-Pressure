@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMission } from '../src/game/mission';
 import { findPath } from '../src/game/pathfinding';
-import { canFire, hitChance, hitParts, immobile, living, moveRange, placeTraps, shoot, trapStep } from '../src/game/combat';
+import { canFire, hitChance, hitParts, immobile, living, moveRange, blast, coverSource, CRATER_COVER, CRATER_MAX, craterAt, isFlanked, placeTraps, shoot, trapStep } from '../src/game/combat';
 import { CATALOG } from '../src/game/catalog';
 import { bagOf } from '../src/game/inventory';
 import { dailyCampaign, finishMission, nameCommander, newCampaign } from '../src/game/campaign';
@@ -164,4 +164,27 @@ test('руїни: розбитий корабель стоїть на карті
     for (const u of living(s, 'human')) assert.notEqual(s.look[u.y][u.x], 'ship');
   }
   assert.ok(withShip >= 4, `корабель лише на ${withShip}/5 картах`);
+});
+
+test('вирва: слабке укриття з усіх боків, окіп сильніший, кількість обмежена', () => {
+  const { s, h, a } = pair(); const c0 = hitChance(s, a, h)!;
+  const hp = [h.hp, a.hp]; blast(s, null, h.x, h.y, 'тест'); [h.hp, a.hp] = hp; h.bleeding = false; h.stance = a.stance = 'stand'; s.status = 'playing';
+  assert.ok(craterAt(s, h.x, h.y));
+  assert.equal(coverSource(s, a, h)?.bonus, CRATER_COVER); assert.equal(isFlanked(s, a, h), false); assert.ok(hitChance(s, a, h)! < c0);
+  s.trenches.push({ x: h.x, y: h.y }); assert.equal(coverSource(s, a, h)?.bonus, 30);
+  s.units = []; for (let y = 2; y < s.size - 2; y += 3) for (let x = 2; x < s.size - 2; x += 3) blast(s, null, x, y, 'тест');
+  assert.equal(s.craters!.length, CRATER_MAX);
+  assert.ok(s.craters!.every(c => s.cover[c.y][c.x] === 'none' && s.terrain[c.y][c.x] === 'ground'));
+});
+
+test('криниця: стоїть біля хати, пів-укриття, мапа лишається прохідною', () => {
+  let wells = 0;
+  for (let i = 0; i < 24; i++) for (const biome of ['forest', 'river']) {
+    const s = mission({ rng: 1000 + i, biome, objective: ['clear', 'defend', 'extract'][i % 3] });
+    for (let y = 0; y < s.size; y++) for (let x = 0; x < s.size; x++) if (s.look[y][x] === 'well') {
+      wells++; assert.equal(s.cover[y][x], 'half'); assert.ok(!s.units.some(u => u.x === x && u.y === y));
+      const h = living(s, 'human')[0], spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (h.x === x + dx && h.y === y + dy) || findPath(s, h.x, h.y, x + dx, y + dy, 300).length > 0); assert.ok(spot);
+    }
+  }
+  assert.ok(wells > 10, `криниць: ${wells}`);
 });

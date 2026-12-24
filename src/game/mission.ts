@@ -326,6 +326,19 @@ export function createMission(o: MissionOpts): GameState {
     barrels.push({ x, y });
   }
 
+  // криниця у дворі: кам'яне півукриття; місце — від хешу, щоб решта мапи не змінилась
+  if (o.biome !== 'ruins') for (const hs of houses) {
+    const side = hs.h > hs.w, spots: [number, number, number][] = [], cx = hs.x + (hs.w - 1) / 2, cy = hs.y + (hs.h - 1) / 2;
+    for (let y = Math.max(4, hs.y - 2); y <= Math.min(n - 10, hs.y + hs.h + 2); y++) for (let x = Math.max(2, hs.x - 3); x <= Math.min(n - 3, hs.x + hs.w + 2); x++) {
+      let ok = !(zone && x >= zone.x - 1 && x <= zone.x + zone.w && y >= zone.y - 1 && y <= zone.y + zone.h);
+      for (let j = -1; j <= 1 && ok; j++) for (let i = -1; i <= 1 && ok; i++) ok = cover[y + j][x + i] === 'none' && terrain[y + j][x + i] === 'ground' && height[y + j][x + i] === height[y][x] && !preTrenches.some(t => t.x === x + i && t.y === y + j) && !bridges.some(b => b.x === x + i && b.y === y + j);
+      if (!ok || (side ? x > cx && Math.abs(y - cy) < 1.4 : y > cy && Math.abs(x - cx) < 1.4)) continue; // стежка від дверей вільна
+      spots.push([x, y, hhash(x, y, hs.id + n) + ((side ? x > cx : y > cy) ? 0 : 1)]);
+    }
+    spots.sort((a, b) => a[2] - b[2]);
+    for (const [x, y] of spots.slice(0, 4)) { cover[y][x] = 'half'; if (connected({ cover, terrain, height }, n, zone)) { look[y][x] = 'well'; break; } cover[y][x] = 'none'; }
+  }
+
   // оборона: бойцы стоят на свободных клетках вокруг центра
   const starts: [number, number][] = [];
   if (defend) {

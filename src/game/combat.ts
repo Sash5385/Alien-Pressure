@@ -86,6 +86,7 @@ export function coverSource(s: GameState, shooter: Unit, target: Unit): { bonus:
   }
   // окоп даёт укрытие со всех сторон (как среднее между половинным и полным)
   if (s.trenches.some(tr => tr.x === target.x && tr.y === target.y) && (!best || best.bonus < 30)) best = { bonus: 30, x: target.x, y: target.y, trench: true };
+  if (!best && flOf(target) === 0 && craterAt(s, target.x, target.y)) best = { bonus: CRATER_COVER, x: target.x, y: target.y, trench: true }; // вирва — слабке, зате з усіх боків
   return best;
 }
 
@@ -226,7 +227,7 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
   let broken: ShotResult['broken'];
   if (a.kind === 'heavy') {
     const cs = coverSource(s, a, t);
-    if (cs && !cs.trench && s.look[cs.y][cs.x] !== 'rock' && s.look[cs.y][cs.x] !== 'house' && s.look[cs.y][cs.x] !== 'ship') { s.cover[cs.y][cs.x] = 'none'; broken = { x: cs.x, y: cs.y }; }
+    if (cs && !cs.trench && s.look[cs.y][cs.x] !== 'rock' && s.look[cs.y][cs.x] !== 'well' && s.look[cs.y][cs.x] !== 'house' && s.look[cs.y][cs.x] !== 'ship') { s.cover[cs.y][cs.x] = 'none'; broken = { x: cs.x, y: cs.y }; }
   }
   const ptxt = part ? ` [${PART_NAME[part]}${part === 'head' && headSave ? ' — важке поранення' : part === 'head' && killed ? ' — смерть' : part !== 'head' && part !== 'torso' ? (part.startsWith('arm') ? ' — рука виведена' : ' — нога виведена') : part === 'torso' ? ' — уповільнення' : ''}]` : '';
   const wtxt = ptxt + (wound === 'bleed' ? ', кровотеча' : wound === 'fracture' ? ', перелом' : '');
@@ -690,6 +691,7 @@ export function blast(s: GameState, owner: Unit | null, x: number, y: number, la
       log(s, 'Будинок обвалився!');
     }
   }
+  if (fl === 0 && R >= 1.5) digCrater(s, Math.round(x), Math.round(y), R);
   const fallen = s.bridges.filter(b => Math.hypot(b.x - x, b.y - y) <= Math.min(1.3, R));
   if (fallen.length) {
     s.bridges = s.bridges.filter(b => !fallen.includes(b));
@@ -978,6 +980,14 @@ export function heightBonus(s: GameState, a: Unit, t: Unit): number {
   return dh > 0 ? Math.min(20, dh * 10) : dh < 0 ? -10 : 0;
 }
 
+/** Вирва: −15% влучності по тому, хто в ній. На асфальті, підлозі, у воді й на місці окопу не з'являється; стара засипається, коли їх забагато. */
+export const CRATER_COVER = 15, CRATER_MAX = 24;
+export const craterAt = (s: GameState, x: number, y: number) => !!s.craters?.some(c => c.x === x && c.y === y);
+function digCrater(s: GameState, x: number, y: number, r: number) {
+  const i = y * s.size + x;
+  if (s.cover[y]?.[x] !== 'none' || s.terrain[y][x] !== 'ground' || s.roadm?.[i] || s.bidx?.[i] || trenchAt(s, x, y) || s.bridges.some(b => b.x === x && b.y === y)) return;
+  s.craters = [...(s.craters ?? []).filter(c => c.x !== x || c.y !== y), { x, y, r }].slice(-CRATER_MAX);
+}
 export const trenchAt = (s: GameState, x: number, y: number) => s.trenches.some(t => t.x === x && t.y === y);
 
 /** Окопаться: 1 AP; на клетке появляется окоп (укрытие со всех сторон, −1 урон от взрывов). */

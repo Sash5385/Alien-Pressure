@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { STEP, houseType, type GameState, type Unit } from '../game/types';
-import { hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
+import { craterAt, CRATER_MAX, hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
 import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
 import { Particles, collapseDust, explosionFx, fireEmit } from './fx';
 import { DROP_AT, endReload, RELOAD_SECS } from './hold';
@@ -24,7 +24,8 @@ import { containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo } from './pro
 import { lodMeshes, lowGeo, shrubGeo, stoneGeo, treeGeo, updateLod } from './foliage';
 import { ruinWalls } from './ruins';
 import { cottage, cottageMaterial, rubbleGeo, WINDOW_GLOW } from './cottage';
-import { bareMaterial, clods, craterGeo, craterMaterial, groundLitter, pathStones, yard } from './yard';
+import { addFacade, facadeOn } from './facade';
+import { bareMaterial, clods, craterGeo, craterMaterial, groundLitter, pathStones, wellGeo, yard } from './yard';
 import { COLLAPSE_SECS, type Fall } from './collapse';
 import { buildOutskirts, OUT_Y, VIEW } from './outskirts';
 import { compactGroups, mergeStatic } from './merge';
@@ -46,6 +47,7 @@ const SPEED = 3.6; // клеток в секунду (было 6,5 — медл�
 const BULLET_SPEED = 18; // клеток/с: пулю видно в полёте (было 60)
 const BURST_GAP = 190; // мс между патронами очереди (было 75)
 const ALIEN_SPEED = 2.2; // пришельцы идут медленнее, чтобы их ход было видно
+const craterR = (r: number) => 1.55 * Math.max(0.7, Math.min(1.5, r / BLAST));
 const nhash = (a: number, b: number) => { let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 const vnoise = (x: number, y: number) => {
   const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
@@ -328,6 +330,7 @@ export class GameView {
     this.buildCover();
     this.leaves = new Leaves(this.scene, (x, z) => this.hs(x, z));
     this.buildHouses();
+    for (const c of this.state.craters ?? []) this.crater(c.x + 0.5, c.y + 0.5, craterR(c.r)); // збережений бій
     this.buildZone();
     this.buildBeacons();
     this.buildBarrels();
@@ -438,7 +441,7 @@ export class GameView {
       RIM.value = 0.22 + 0.6 * this.nightAmt; if (!this.state.huge) this.updateMist();
       GROUND_CLOUD.value = (this.skyU?.cloud.value ?? 0) * (1 - this.nightAmt) * (this.getWeather() === 'rain' || this.getWeather() === 'fog' ? 0.3 : 1);
       this.dustLight.set(0xffffff).lerp(this.sun.color, 0.35).multiplyScalar(1 - 0.62 * this.nightAmt); this.fxN.light.copy(this.dustLight); // дим і пил: темніші вночі, теплі на заході
-      if (this.state.huge) { if (this.skyMesh) this.skyMesh.position.set(this.controls.target.x, 0, this.controls.target.z); this.hugeT += rawDt; if (this.hugeT > 0.15) { this.hugeT = 0; this.updateHuge(); } }
+      if (this.state.huge) { if (this.skyMesh) this.skyMesh.position.set(this.controls.target.x, 0, this.controls.target.z); this.hugeT += rawDt; if (this.hugeT > 0.15) { this.hugeT = 0; this.updateHuge(); this.updateFacades(); } }
       if (this.prints.length) { const now = this.clock.elapsedTime; this.prints = this.prints.filter(p => { const k = (now - p.t0) / (GROUND_SNOW.value ? 130 : 40); if (k >= 1) { this.scene.remove(p.m); (p.m.material as THREE.Material).dispose(); return false; } (p.m.material as THREE.MeshLambertMaterial).opacity = (GROUND_SNOW.value ? 0.55 : 0.38) * (1 - k); return true; }); }
       if (this.leaves) { const tr = this.treeSpots.filter(t => this.coverMeshes.has(t.k)); this.leaves.ambient(dt, this.controls.target.x, this.controls.target.z, tr); this.leaves.update(dt); }
       const byId = new Map<number, Unit>(); for (const v of this.state.units) byId.set(v.id, v); // один прохід замість пошуку для кожного юніта
@@ -688,8 +691,10 @@ export class GameView {
     const hard = !!s.roadm?.[j * s.size + i] || !!s.bidx?.[j * s.size + i]; if (hard) { this.decal(x, z, 0x121210, r * 0.7, 0.55); return; } // асфальт і підлога — лише кіптява
     const seed = i * 7 + j * 13 + this.craters.length, y = (a: number, b: number) => this.hs(a, b), m = new THREE.Mesh(craterGeo(x, z, r, y, seed), this.sharedMat('crater', craterMaterial)); m.position.set(x, 0, z); m.receiveShadow = true; m.renderOrder = -1;
     if (this.quality !== 'low') { const c = clods(x, z, r, y, seed, this.sharedMat('bare', bareMaterial)); c.castShadow = false; m.add(c); }
+    const drop = (k: number) => { if (k < 0) return; const o = this.craters.splice(k, 1)[0]; this.scene.remove(o); o.traverse(q => (q as THREE.Mesh).geometry?.dispose()); }, cell = (o: THREE.Object3D) => craterAt(s, Math.floor(o.position.x), Math.floor(o.position.z));
+    drop(this.craters.findIndex(o => o.position.distanceTo(m.position) < 0.1));
     this.scene.add(m); this.craters.push(m); this.clearPlants(x, z, r * 0.62);
-    if (this.craters.length > (this.quality === 'low' ? 10 : 24)) { const o = this.craters.shift()!; this.scene.remove(o); o.traverse(q => (q as THREE.Mesh).geometry?.dispose()); }
+    if (this.craters.length > CRATER_MAX) { const k = this.craters.findIndex(o => !cell(o)); drop(k < 0 ? 0 : k); } // зникає та, що вже не укриття
   }
 
   /** Купа уламків у клітинці зруйнованого будинку. */
@@ -943,7 +948,7 @@ export class GameView {
   // ---------- огромная карта: земля, лес и трава кусками вокруг камеры ----------
   private static readonly CH = 32;
   private groundGroup = new THREE.Group();
-  private chunks = new Map<string, { terrain: THREE.Mesh; objs: THREE.Object3D[]; grass: THREE.Object3D | null; sig: number; roads: THREE.Mesh[]; blds: { b: BuildingObj; x: number; y: number; w: number; d: number; sp: NonNullable<GameState['bldgs']>[number]; rev: number }[] }>();
+  private chunks = new Map<string, { terrain: THREE.Mesh; objs: THREE.Object3D[]; grass: THREE.Object3D | null; sig: number; roads: THREE.Mesh[]; blds: { b: BuildingObj; x: number; y: number; w: number; d: number; sp: NonNullable<GameState['bldgs']>[number]; rev: number; fac?: Generator<void> }[] }>();
   private bldgByChunk = new Map<string, NonNullable<GameState['bldgs']>>();
   private roadByChunk = new Map<string, { x: number; y: number; w: number; h: number }[]>();
   private carGeo!: THREE.BufferGeometry;
@@ -999,6 +1004,7 @@ export class GameView {
       }
     }
     this.updateHuge(true);
+    for (let i = 0; i < 90; i++) this.updateFacades(); // перший кадр — уже з деталями
   }
 
   private chunkKey = (cx: number, cz: number) => `${cx},${cz}`;
@@ -1128,7 +1134,7 @@ export class GameView {
     for (const ch of this.chunks.values()) for (const e of ch.blds) {
       if ((e.sp.rev ?? 0) !== e.rev) { // стену пробили: перестраиваем модель
         this.scene.remove(e.b); e.b.traverse(o => (o as THREE.Mesh).geometry?.dispose());
-        const nb = buildBuilding(e.sp); nb.position.copy(e.b.position); this.scene.add(nb); e.b = nb; e.rev = e.sp.rev ?? 0;
+        const nb = buildBuilding(e.sp); nb.position.copy(e.b.position); this.scene.add(nb); e.b = nb; e.rev = e.sp.rev ?? 0; if (e.fac) { for (const _ of e.fac = this.facade(e)) void _; nb.userData.on = true; }
       }
       const inb = (u: Unit) => u.x >= e.x && u.x < e.x + e.w && u.y >= e.y && u.y < e.y + e.d;
       const occ = who.filter(inb);
@@ -1136,6 +1142,16 @@ export class GameView {
       const lvl = sel && inb(sel) ? flOf(sel) : Math.max(...occ.map(flOf));
       showFloors(e.b, lvl, lvl >= e.b.userData.floors.length);
     }
+  }
+
+  /** Деталі фасадів: лише ближчі будинки, по одному за раз — найближчий першим. */
+  private facade(e: { b: BuildingObj; sp: NonNullable<GameState['bldgs']>[number] }) { return addFacade(e.b, e.sp, this.sharedMat('rubble', cottageMaterial)); }
+  private updateFacades() {
+    const ct = this.controls.target, near = (e: { x: number; y: number; w: number; d: number }) => Math.hypot(e.x + e.w / 2 - ct.x, e.y + e.d / 2 - ct.z), FD = this.quality === 'low' ? 18 : this.quality === 'mid' ? 30 : 42;
+    const list = [...this.chunks.values()].flatMap(c => c.blds); let todo: (typeof list)[number] | undefined, td = FD;
+    for (const e of list) if (e.fac && !e.b.userData.done) { if (e.fac.next().done) e.b.userData.done = true; return; }
+    for (const e of list) { const nd = near(e); if (e.fac) { const on = nd < FD + 3; if (on !== e.b.userData.on) { e.b.userData.on = on; facadeOn(e.b, on); } } else if (nd < td) { td = nd; todo = e; } }
+    if (todo) { todo.fac = this.facade(todo); todo.b.userData.on = true; }
   }
 
   /** Подгрузка и выгрузка кусков вокруг камеры; перестройка кусков, где разрушили укрытия. */
@@ -1502,6 +1518,7 @@ void main(){
       if (l === 'tree') m = this.makePlant('full', x, y, hash);
       else if (l === 'bush') m = this.makePlant('half', x, y, hash);
       else if (l === 'rock') m = (t === 'half' && this.makeRubble(x, y)) || this.makeRock(t, x, y, hash);
+      else if (l === 'well') { m = new THREE.Mesh(this.sharedGeo('well', wellGeo), this.sharedMat('rubble', cottageMaterial)); m.castShadow = m.receiveShadow = true; m.position.set(x + 0.5, this.hy(x, y), y + 0.5); m.rotation.y = nhash(x, y) * 6.28; this.clearPlants(x + 0.5, y + 0.5, 0.75); }
       else if (l === 'crate') m = placed(spawnCover('crate', hash)) ?? boxOf('half', x, y);
       else if (l === 'container') m = placed(spawnCover('container', hash)) ?? boxOf('full', x, y);
       else m = boxOf(t, x, y);
@@ -2684,7 +2701,7 @@ void main(){ vec2 off = vec2(0.0);
       bar.scale.z = c === 'full' ? 1.6 : 1;
       this.highlight.add(bar);
     }
-    if (s.trenches.some(t => t.x === x && t.y === y)) {
+    if (s.trenches.some(t => t.x === x && t.y === y) || craterAt(s, x, y)) {
       const r = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.4, 4, 1, Math.PI / 4), this.barTrench);
       r.rotation.x = -Math.PI / 2; r.position.set(x + 0.5, y0, y + 0.5); this.highlight.add(r);
     }
@@ -2777,7 +2794,7 @@ void main(){ vec2 off = vec2(0.0);
     for (const k of reachable(s, u.x, u.y, moveRange(u)).keys()) {
       const [x, y] = k.split(',').map(Number);
       if (x === u.x && y === u.y) continue;
-      const covered = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (s.cover[y + dy]?.[x + dx] ?? 'none') !== 'none') || s.trenches.some(t => t.x === x && t.y === y);
+      const covered = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (s.cover[y + dy]?.[x + dx] ?? 'none') !== 'none') || s.trenches.some(t => t.x === x && t.y === y) || craterAt(s, x, y);
       if (covered) this.coverBars(x, y);
       this.highlight.add(new THREE.Mesh(this.tileGeo(x, y), covered ? matCover : mat));
     }
@@ -3086,7 +3103,7 @@ void main(){ vec2 off = vec2(0.0);
       void this.tween(420, k => { ring.scale.setScalar(0.3 + k * (res.r ?? BLAST) * 1.6); (ring.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k) * (1 - k); }).then(() => { this.scene.remove(ring); ring.geometry.dispose(); }); }
     for (const b of res.broken) { this.decals = this.decals.filter(d => { if (d.userData.tile !== `${b.x},${b.y}`) return true; this.scene.remove(d); d.traverse(c => { const cm = c as THREE.Mesh; cm.geometry?.dispose(); (cm.material as THREE.Material | undefined)?.dispose(); }); return false; }); const bp = new THREE.Vector3(b.x + 0.5, 0.3 + this.hy(b.x, b.y), b.y + 0.5); this.burst(bp, 0x8a7a62, 10, 2.5, 600); this.debris(bp, 0x8a7a62, 8, 3); this.burst(bp.clone().setY(bp.y + 0.4), 0xcfe8ff, 8, 3, 700); this.burst(bp, 0x666055, 14, 1.2, 1400); }
     this.debris(new THREE.Vector3(to.x, to.y + 0.3, to.z), 0x5a4a38, 14, 5);
-    this.crater(to.x, to.z, 1.55 * Math.max(0.7, Math.min(1.5, (res.r ?? BLAST) / BLAST)));
+    this.crater(to.x, to.z, craterR(res.r ?? BLAST));
     if (res.ignited.length) setTimeout(() => sfx('fire'), 250);
     if (res.alerted.length) this.alertFx(res.alerted);
     this.release(res.hits.map(h => h.id)); this.syncUnits(); // снаряд упал: теперь показываем гибель

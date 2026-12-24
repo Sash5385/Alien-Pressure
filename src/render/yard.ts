@@ -105,3 +105,14 @@ export function clods(cx: number, cz: number, r: number, y: (x: number, z: numbe
   for (let i = 0; i < 22; i++) { const a = R() * 6.283, t = i < 14 ? 0.42 + R() * 0.14 : 0.6 + R() * 0.35, s = (i < 14 ? 0.05 + R() * 0.07 : 0.03 + R() * 0.04) * Math.min(1.3, r), x = Math.cos(a) * t * r, z = Math.sin(a) * t * r; b.box(s * 1.3, s * 0.8, s, x, y(cx + x, cz + z) + (i < 14 ? 0.05 : 0.01), z, [0x4a3624, 0x5e4630, 0x38291c][i % 3], 0, { ry: R() * 6, rx: R(), rz: R() }); }
   return finish(b, mat, false);
 }
+
+/** Криниця-зруб із дашком: пів-укриття на одну клітинку. */
+export function wellGeo(): THREE.BufferGeometry {
+  const b = new Bld(), N = 10;
+  for (let i = 0; i < N; i++) { const a = i / N * 6.283; b.box(0.25, 0.46, 0.12, Math.sin(a) * 0.34, 0.23, Math.cos(a) * 0.34, i % 2 ? 0x9a9284 : 0x867e72, 4, { ry: a }); b.box(0.28, 0.05, 0.17, Math.sin(a) * 0.345, 0.485, Math.cos(a) * 0.345, 0xa8a090, 0, { ry: a }); }
+  b.box(0.52, 0.02, 0.52, 0, 0.3, 0, 0x0c1418);
+  for (const s of [-1, 1]) { b.box(0.07, 1.05, 0.07, s * 0.36, 0.55, 0, 0x6e5236); b.box(0.98, 0.03, 0.46, 0, 1.16, s * 0.19, 0x8a4a34, 2, { rx: s * 0.62, row: s }); b.box(0.98, 0.03, 0.2, 0, 1.03, s * 0.36, 0x94523a, 2, { rx: s * 0.56, row: s + 4 }); }
+  b.box(0.98, 0.05, 0.07, 0, 1.3, 0, 0x7a4230); b.box(0.66, 0.1, 0.1, 0, 0.84, 0, 0x8a6a46, 0, { rx: 0.4 }); b.box(0.12, 0.115, 0.115, 0.02, 0.84, 0, 0xb8a27c, 0, { rx: 0.2 });
+  b.box(0.12, 0.025, 0.025, 0.45, 0.84, 0, 0x3a3a3a); b.box(0.025, 0.17, 0.025, 0.5, 0.77, 0, 0x3a3a3a); b.box(0.012, 0.3, 0.012, 0.02, 0.65, 0.05, 0xc0ac86); b.box(0.13, 0.13, 0.13, -0.18, 0.575, 0.33, 0x7a5c3c, 3); b.box(0.14, 0.02, 0.14, -0.18, 0.6, 0.33, 0x3c3c3c);
+  return finish(b, new THREE.Material(), false).geometry;
+}

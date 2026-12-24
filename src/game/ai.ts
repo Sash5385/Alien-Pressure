@@ -1,6 +1,6 @@
 import { bldgAt, flOf } from './floors';
 import { openDoorAt } from './doors';
-import { alienSees, blast, BLAST, los, moveRange, canFire, hurtN, canPsi, faceToward, GRENADE_RANGE, digIn, hitChance, isFlanked, log, peekShot, peekTile, suppress, trenchAt, triggerMine, living, psiAttack, raiseAlert, rand, reactions, reload, shoot, type ShotResult } from './combat';
+import { craterAt, alienSees, blast, BLAST, los, moveRange, canFire, hurtN, canPsi, faceToward, GRENADE_RANGE, digIn, hitChance, isFlanked, log, peekShot, peekTile, suppress, trenchAt, triggerMine, living, psiAttack, raiseAlert, rand, reactions, reload, shoot, type ShotResult } from './combat';
 import { findPath, reachable } from './pathfinding';
 import type { GameState, Unit } from './types';
 import type { GrenadeResult } from './combat';
@@ -201,12 +201,12 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
     let bestC: [number, number] | null = null, bc = Infinity;
     for (const k of reachable(s, u.x, u.y, Math.min(moveRange(u), 4)).keys()) {
       const [x, y] = k.split(',').map(Number);
-      if ((x === u.x && y === u.y) || !hasCover(s, x, y)) continue;
+      if ((x === u.x && y === u.y) || (!hasCover(s, x, y) && !craterAt(s, x, y))) continue;
       const ghost = { ...u, x, y };
       const seen = humans.filter(t => score(s, ghost, t) !== null).length;
       if (!seen) continue; // з укриття має лишатися лінія вогню
       const expo = humans.reduce((n, t) => n + (!t.down && hitChance(s, t, ghost) !== null ? 1 : 0), 0);
-      const d = Math.hypot(x - u.x, y - u.y) * 0.4 + expo * 1.5 - seen * 0.5;
+      const d = Math.hypot(x - u.x, y - u.y) * 0.4 + expo * 1.5 - seen * 0.5 + (hasCover(s, x, y) ? 0 : 0.8); // вирва гірша за справжнє укриття
       if (d < bc) { bc = d; bestC = [x, y]; }
     }
     if (bestC) { st.covered = true; u.ap -= 1; u.stance = 'stand'; await walk(bestC); return 'next'; }
@@ -261,7 +261,7 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
     const seen = H.some(t => score(s, ghost, t) !== null);
     const flank = H.some(t => hitChance(s, ghost, t) !== null && isFlanked(s, ghost, t));
     const cov = hasCover(s, x, y);
-    const sc = ideal(u, nearT) - (seen ? 3 : 0) - (cov ? (bound ? 3.5 : 1.5) : 0) - (flank && idx % 2 === 1 ? 2.5 : 0) - s.height[y][x] * (u.kind === 'sniper' ? 1.5 : 0.7) - (trenchAt(s, x, y) ? 2 : 0) - (near < 16 && (u.kind === 'trooper' || u.kind === 'heavy') && bldgAt(s, x, y) >= 0 ? 2 : 0); // здания — укрытие и позиция у окон
+    const sc = ideal(u, nearT) - (seen ? 3 : 0) - (cov ? (bound ? 3.5 : 1.5) : 0) - (flank && idx % 2 === 1 ? 2.5 : 0) - s.height[y][x] * (u.kind === 'sniper' ? 1.5 : 0.7) - (trenchAt(s, x, y) ? 2 : !cov && craterAt(s, x, y) ? 1 : 0) - (near < 16 && (u.kind === 'trooper' || u.kind === 'heavy') && bldgAt(s, x, y) >= 0 ? 2 : 0); // здания — укрытие и позиция у окон
     const sc2 = sc + (foc && n >= 2 ? 0.25 * Math.hypot(x - px, y - py) : 0);
     cands.push({ p: [x, y], sc: sc2 });
   }

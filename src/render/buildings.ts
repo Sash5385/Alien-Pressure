@@ -1,6 +1,7 @@
 // Модульные здания с этажами: стены с оконными проёмами, перекрытия, лестницы, крыши, повреждения.
 import * as THREE from 'three';
 import { fireLit, snowTop } from './wind';
+import { roofColor } from './facade';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type BuildingSpec = {
@@ -22,10 +23,10 @@ const SLAB = 0.1;
 type MK = 'wall' | 'trim' | 'floor' | 'roof' | 'tar' | 'frame' | 'glass' | 'lit';
 class Mesher {
   pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = [];
-  tint = 1; // множитель цвета для следующих деталей
+  tint = [1, 1, 1]; // множитель цвета для следующих деталей
   constructor(public sc: number) {}
   /** Грязь у земли и лёгкая пестрота: цвет вершины по высоте. */
-  private shade(y: number) { const g = 0.6 + 0.4 * Math.min(1, Math.max(0, y / 0.9)); return g * this.tint; }
+  private shade(y: number) { const g = 0.6 + 0.4 * Math.min(1, Math.max(0, y / 0.9)); return g; }
   quad(a: number[], b: number[], c: number[], d: number[], n: number[]) {
     const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const cr = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
@@ -36,13 +37,13 @@ class Mesher {
       if (ax >= az) return [p[2] / this.sc, p[1] / this.sc];
       return [p[0] / this.sc, p[1] / this.sc];
     };
-    for (const i of [a, b, c, a, c, d]) { this.pos.push(i[0], i[1], i[2]); this.nor.push(n[0], n[1], n[2]); this.uv.push(...uvOf(i)); const k = this.shade(i[1]); this.col.push(k, k, k); }
+    for (const i of [a, b, c, a, c, d]) { this.pos.push(i[0], i[1], i[2]); this.nor.push(n[0], n[1], n[2]); this.uv.push(...uvOf(i)); const k = this.shade(i[1]); this.col.push(k * this.tint[0], k * this.tint[1], k * this.tint[2]); }
   }
   tri(a: number[], b: number[], c: number[], n: number[]) {
     const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const cr = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
     if (cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] < 0) [b, c] = [c, b];
-    for (const i of [a, b, c]) { this.pos.push(i[0], i[1], i[2]); this.nor.push(n[0], n[1], n[2]); this.uv.push(i[0] / this.sc + i[2] / this.sc, i[1] / this.sc); const k = this.shade(i[1]); this.col.push(k, k, k); }
+    for (const i of [a, b, c]) { this.pos.push(i[0], i[1], i[2]); this.nor.push(n[0], n[1], n[2]); this.uv.push(i[0] / this.sc + i[2] / this.sc, i[1] / this.sc); const k = this.shade(i[1]); this.col.push(k * this.tint[0], k * this.tint[1], k * this.tint[2]); }
   }
   box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) {
     if (x1 - x0 < 1e-4 || y1 - y0 < 1e-4 || z1 - z0 < 1e-4) return;
@@ -76,7 +77,7 @@ function materials() {
   const pbr = (n: string, tint = 0xffffff, vc = true) => new THREE.MeshStandardMaterial({ map: tex(n), normalMap: tex(n + '_n'), roughness: 0.92, metalness: 0, color: tint, vertexColors: vc });
   mats = {
     brick: pbr('brick'), plaster: pbr('plaster', 0xe6dcc8), concrete: pbr('concrete', 0xd0d0cc),
-    wood: pbr('wood', 0xc9a37a), roof: snowTop(pbr('roof', 0xffffff), 0.7), steel: pbr('steel'),
+    wood: pbr('wood', 0xc9a37a), roof: snowTop(new THREE.MeshStandardMaterial({ roughness: 0.95, vertexColors: true }), 0.7), steel: pbr('steel'),
     tar: snowTop(new THREE.MeshStandardMaterial({ color: 0x4a4a48, roughness: 1, vertexColors: true })),
     lit: new THREE.MeshStandardMaterial({ color: 0x2a2620, roughness: 0.3, emissive: 0xffc060, emissiveIntensity: 0, side: THREE.DoubleSide }),
     lampHead: new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xffd89a, emissiveIntensity: 0 }),
@@ -90,7 +91,7 @@ function materials() {
 }
 
 
-const hh = (a: number, b: number, c: number) => { let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 1597334677)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+export const hh = (a: number, b: number, c: number) => { let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 1597334677)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 export type Side = 'F' | 'B' | 'L' | 'R'; // F: фасад (y=d-1, вход), B: тыл, L/R: боковые
 export type CellKind = 'solid' | 'window' | 'door' | 'breach';
 
@@ -156,10 +157,13 @@ export function buildBuilding(spec: BuildingSpec): BuildingObj {
       const mat = k === 'wall' ? m[style] : k === 'trim' ? m.concrete : k === 'floor' ? m.wood : k === 'roof' ? m.roof : k === 'tar' ? m.tar : k === 'frame' ? m.frame : k === 'lit' ? m.lit : m.glass;
       const mesh = new THREE.Mesh(ms.geo(), mat);
       mesh.castShadow = k !== 'glass' && k !== 'lit'; mesh.receiveShadow = k !== 'glass' && k !== 'lit';
+      if (k === 'roof') mesh.userData.tiles = true;
       into.add(mesh);
     }
   };
-  const mk = () => ({ wall: new Mesher(1.6), trim: new Mesher(1.6), floor: new Mesher(1.2), roof: new Mesher(1.5), tar: new Mesher(2), frame: new Mesher(1), glass: new Mesher(1), lit: new Mesher(1) } as Record<MK, Mesher>);
+  const shadeK = 0.86 + hh(spec.seed ?? 7, 9, 40) * 0.26, warm = (hh(spec.seed ?? 7, 8, 40) - 0.5) * 0.16; // стіни сусідніх будинків трохи різні
+  const mk = () => { const P = mk0(); P.wall.tint = [shadeK * (1 + warm), shadeK, shadeK * (1 - warm)]; return P; };
+  const mk0 = () => ({ wall: new Mesher(1.05), trim: new Mesher(1.6), floor: new Mesher(1.2), roof: new Mesher(1.5), tar: new Mesher(2), frame: new Mesher(1), glass: new Mesher(1), lit: new Mesher(1) } as Record<MK, Mesher>);
 
   // стена вдоль оси; cells: [номер клетки, от, до]; cc = центр клетки (для проёма)
   const wallRun = (P: Record<MK, Mesher>, f: number, side: Side, cells: [number, number, number][]) => {
@@ -176,7 +180,7 @@ export function buildBuilding(spec: BuildingSpec): BuildingObj {
       B(P.wall, a0, y0, ox0, y1); B(P.wall, ox1, y0, a1, y1);
       if (oy0 > y0) B(P.wall, ox0, y0, ox1, oy0);
       B(P.wall, ox0, oy1, ox1, y1);
-      const fr = 0.05, mid = (t0 + t1) / 2;
+      const fr = 0.05, mid = (t0 + t1) / 2, F = (p0: number, q0: number, p1: number, q1: number) => axis === 'x' ? P.frame.box(p0, q0, mid - 0.02, p1, q1, mid + 0.02) : P.frame.box(mid - 0.02, q0, p0, mid + 0.02, q1, p1); // рама тонка, у глибині прорізу
       if (side === 'F') {
         if (isDoor) P.trim.box(cc - 0.46, y0 + H * 0.8 + 0.02, d, cc + 0.46, y0 + H * 0.8 + 0.07, d + 0.32); // козырёк над входом
         else if (f >= 1 && (idx + f) % 3 === 1) { // балкон: плита и перила
@@ -194,9 +198,9 @@ export function buildBuilding(spec: BuildingSpec): BuildingObj {
         else { P.frame.box(ox0, oy0, d + 0.05, ox1, oy0 + 0.05, d + dw * 0.9); P.frame.box(ox0, oy0, t0, ox0 + 0.07, oy0 + (oy1 - oy0) * 0.6, t1 - 0.12); } // выбитая дверь лежит, на петле остаток
       }
       else {
-        B(P.frame, ox0, oy0, ox1, oy0 + fr); B(P.frame, ox0, oy1 - fr, ox1, oy1); B(P.frame, ox0, oy0, ox0 + fr, oy1); B(P.frame, ox1 - fr, oy0, ox1, oy1);
+        F(ox0, oy0, ox1, oy0 + fr); F(ox0, oy1 - fr, ox1, oy1); F(ox0, oy0, ox0 + fr, oy1); F(ox1 - fr, oy0, ox1, oy1);
         const cx = cc, cy = (oy0 + oy1) / 2;
-        B(P.frame, cx - fr / 2, oy0, cx + fr / 2, oy1); B(P.frame, ox0, cy - fr / 2, ox1, cy + fr / 2);
+        F(cx - fr / 2, oy0, cx + fr / 2, oy1); void cy;
         const q = (p: number, y: number) => axis === 'x' ? [p, y, mid] : [mid, y, p];
         const litNow = hh(spec.seed ?? 7, idx + f * 7, side.charCodeAt(0) + 3) > 0.55; // часть окон светится ночью
         (litNow ? P.lit : P.glass).quad(q(ox0, oy0), q(ox1, oy0), q(ox1, oy1), q(ox0, oy1), axis === 'x' ? [0, 0, 1] : [1, 0, 0]);
@@ -259,6 +263,7 @@ export function buildBuilding(spec: BuildingSpec): BuildingObj {
       const L = alongX ? w : d, Wd = alongX ? d : w, mid = Wd / 2;
       const pt = (l: number, c: number, h: number) => alongX ? [l, ry + h, c] : [c, ry + h, l];
       const a = Math.atan2(rh, mid + ov), ca = Math.cos(a), sa = Math.sin(a);
+      { const c = new THREE.Color(roofColor(spec)); R.roof.tint = [c.r, c.g, c.b]; }
       R.roof.quad(pt(-ov, -ov, 0), pt(L + ov, -ov, 0), pt(L + ov, mid, rh), pt(-ov, mid, rh), alongX ? [0, ca, -sa] : [-sa, ca, 0]);
       R.roof.quad(pt(-ov, Wd + ov, 0), pt(L + ov, Wd + ov, 0), pt(L + ov, mid, rh), pt(-ov, mid, rh), alongX ? [0, ca, sa] : [sa, ca, 0]);
       for (const l of [0, L]) R.wall.tri(pt(l, 0, 0), pt(l, Wd, 0), pt(l, mid, rh), alongX ? [l === 0 ? -1 : 1, 0, 0] : [0, 0, l === 0 ? -1 : 1]);
