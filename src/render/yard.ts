@@ -67,14 +67,15 @@ export function groundLitter(cells: [number, number, number][], y: (x: number, z
 
 /** Земля й каміння, з яких сніг зметено. */
 export const bareMaterial = () => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }); m.userData.snowTop = true; return m; };
-export function craterMaterial() {
+export function craterMaterial(env: Record<'uTime' | 'uWet' | 'uSkyRef', THREE.IUniform>) {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.userData.snowTop = true; // свіжа земля — без снігового шару
   m.customProgramCacheKey = () => 'crater';
   m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, env);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vC;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvC = vec3(uv, position.x + position.z);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vC; float kh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+varying vec3 vC; uniform float uTime, uWet; uniform vec3 uSkyRef; float pud = 0.0; vec2 rip = vec2(0.0); float kh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float kn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(kh(i), kh(i + vec2(1, 0)), f.x), mix(kh(i + vec2(0, 1)), kh(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 { vec2 q = vC.xy; float r = length(q), a = atan(q.y, q.x), sd = floor(vColor.g * 100.0 + 0.5);
@@ -82,18 +83,26 @@ float kn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   vec3 soot = vec3(0.012, 0.011, 0.01), dirt = mix(vec3(0.075, 0.05, 0.03), vec3(0.17, 0.12, 0.075), g);
   diffuseColor.rgb = mix(mix(soot, dirt * 0.55, smoothstep(0.08, 0.4, r + (g - 0.5) * 0.12)), dirt, smoothstep(0.34, 0.46, r)); // дно закіптюжене, вал — свіжа земля
   diffuseColor.rgb = mix(diffuseColor.rgb, soot * 2.0, smoothstep(0.5, 0.62, r) * 0.75);
-  diffuseColor.a = max(1.0 - smoothstep(0.5, 0.62, r + (g - 0.5) * 0.16), smoothstep(1.0, 0.45, r + (1.0 - ray) * 0.42) * 0.85) * smoothstep(1.0, 0.9, r) * vColor.r;
-  if (vColor.b > 0.5) { diffuseColor.rgb = soot * (1.0 + g); diffuseColor.a = smoothstep(0.95, 0.15, r + (1.0 - ray) * 0.42) * (0.75 + 0.25 * g) * 0.88; } }`);
+  diffuseColor.a = max(1.0 - smoothstep(0.5, 0.62, r + (g - 0.5) * 0.16), smoothstep(1.0, 0.45, r + (1.0 - ray) * 0.42) * 0.85) * smoothstep(1.0, 0.9, r);
+  if (uWet > 0.0 && vColor.b < 0.5) { // дощ: вода збирається на дні й за пів хвилини піднімається до валу
+    float lv = 0.36 * sqrt(clamp((uTime - vColor.r) / 30.0, 0.0, 1.0)) * uWet, e = r + (kn(q * 5.0 + sd) - 0.5) * 0.07; pud = smoothstep(lv, lv - 0.035, e) * step(0.02, lv);
+    diffuseColor.rgb *= 1.0 - 0.35 * uWet; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.042, 0.03), pud * 0.85); diffuseColor.a = max(diffuseColor.a, pud);
+    for (int i = 0; i < 2; i++) { vec2 c = q * (5.0 + float(i) * 2.3) + float(i) * 3.7, f = fract(c) - 0.5; float ph = kh(floor(c) + sd), t = fract(uTime * 0.9 + ph), l = length(f), w = (1.0 - smoothstep(0.0, 0.07, abs(l - t * 0.45))) * (1.0 - t); rip += f / max(l, 0.01) * w; diffuseColor.rgb += vec3(0.5, 0.55, 0.6) * w * pud * 0.14; }
+  }
+  if (vColor.b > 0.5) { diffuseColor.rgb = soot * (1.0 + g); diffuseColor.a = smoothstep(0.95, 0.15, r + (1.0 - ray) * 0.42) * (0.75 + 0.25 * g) * 0.88; } }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, pud);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (pud > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(rip.x * 0.35, 1.0, rip.y * 0.35, 0.0)).xyz), pud));')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (pud > 0.0) totalEmissiveRadiance += uSkyRef * pud * 0.2 * (0.25 + 0.75 * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0));');
   };
   return fireLit(m);
 }
 /** Вирва радіуса r: диск за рельєфом із піднятим валом; нормалі чаші — глибину видно без ями в землі. */
-export function craterGeo(cx: number, cz: number, r: number, y: (x: number, z: number) => number, seed: number, flat = false): THREE.BufferGeometry { // flat — лише кіптява на твердому
+export function craterGeo(cx: number, cz: number, r: number, y: (x: number, z: number) => number, seed: number, flat = false, born = -999): THREE.BufferGeometry { // flat — лише кіптява на твердому
   const RN = 12, SN = 30, pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [], n = new THREE.Vector3();
   const lip = (t: number, a: number) => flat ? 0 : 0.085 * r * Math.exp(-(((t - 0.46) / 0.075) ** 2)) * (0.75 + 0.45 * Math.sin(a * 3 + seed) * Math.sin(a * 5 + seed * 2));
   for (let i = 0; i <= RN; i++) for (let j = 0; j <= SN; j++) {
     const t = i / RN, a = j / SN * Math.PI * 2, wob = 1 + 0.08 * Math.sin(a * 2 + seed) + 0.05 * Math.sin(a * 5 + seed * 3), x = Math.cos(a) * t * r * wob, z = Math.sin(a) * t * r * wob;
-    pos.push(x, y(cx + x, cz + z) + 0.018 + lip(t, a), z); uv.push(Math.cos(a) * t, Math.sin(a) * t); col.push(1, (seed % 97) / 100, flat ? 1 : 0);
+    pos.push(x, y(cx + x, cz + z) + 0.018 + lip(t, a), z); uv.push(Math.cos(a) * t, Math.sin(a) * t); col.push(born, (seed % 97) / 100, flat ? 1 : 0);
     const sl = flat ? 0 : t < 0.44 ? -1.25 * Math.sin(t / 0.44 * Math.PI) : 1.0 * Math.max(0, 1 - Math.abs(t - 0.53) / 0.1); // нахил: усередину чаші, далі — назовні валу
     n.set(Math.cos(a) * sl, 1, Math.sin(a) * sl).normalize(); nor.push(n.x, n.y, n.z);
     if (i < RN && j < SN) { const p = i * (SN + 1) + j, q = p + SN + 1; idx.push(p, p + 1, q, p + 1, q + 1, q); }

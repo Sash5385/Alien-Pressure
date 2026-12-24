@@ -1,6 +1,8 @@
 // Автотести бойової й кампанійної логіки: `npm test` (node:test + tsx).
 import { runAlienTurn } from '../src/game/ai';
 import { carRoll, isWreck } from '../src/game/types';
+import { bldgAt, coverAt, sagBuilding, sagLimit } from '../src/game/floors';
+import { footprint, maxLevel, tileCover } from '../src/render/buildings';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMission } from '../src/game/mission';
@@ -211,4 +213,29 @@ test('авто: прибулець тікає із зони вибуху, пок
   s.turn = 'human'; igniteCar(s, x, y, h.id); assert.ok(carDanger(s, a.x, a.y)); assert.equal(tickCars(s).length, 0);
   s.turn = 'alien'; await runAlienTurn(s, { moved: async () => {}, shot: async () => {}, blast: async () => {}, alerted: () => {} } as never);
   assert.ok(!carDanger(s, a.x, a.y)); s.turnNo += 1; const hp = a.hp; assert.equal(tickCars(s).length, 1); assert.equal(a.hp, hp);
+});
+
+test('обвал: після межі пробоїн верхній поверх осідає, бійці нижче, поранені й живі', () => {
+  const s = mission({ objective: 'storm', size: 96 });
+  const bi = s.bldgs!.findIndex(b => b.floors >= 3 && !b.sunk && b.w * b.d >= 20), sp = s.bldgs![bi], F = sp.floors, lim = sagLimit(sp); assert.ok(bi >= 0);
+  const free: [number, number][] = []; for (let y = 1; y < sp.d - 1; y++) for (let x = 1; x < sp.w - 1; x++) if (tileCover(sp, x, y, F - 1) === 'none') free.push([sp.x! + x, sp.y! + y]);
+  s.units = s.units.filter(u => bldgAt(s, u.x, u.y) !== bi); const [a, b] = living(s, 'human'); a.x = b.x = free[0][0]; a.y = b.y = free[0][1]; a.fl = F - 1; b.fl = F - 2; a.hp = 1; b.hp = 5; a.dest = { x: a.x, y: a.y, fl: F - 1 };
+  s.captives = [{ x: free[1][0], y: free[1][1], fl: F - 1, saved: false }];
+  const low = JSON.stringify(footprint({ ...sp, broken: undefined }));
+  sp.broken = Array.from({ length: lim - 1 }, (_, i) => `0Z${i}`); assert.equal(sagBuilding(s, bi), null); assert.equal(sp.floors, F);
+  sp.broken.push('0Z99'); const hurt = sagBuilding(s, bi)!; assert.equal(sp.floors, F - 1); assert.equal(sp.sunk, 1);
+  assert.equal(a.fl, F - 2); assert.equal(a.hp, 1); assert.equal(a.dest, undefined); assert.ok(b.hp < 5 && b.hp > 0); assert.ok(hurt.some(h => h.id === b.id));
+  assert.ok(a.x !== b.x || a.y !== b.y); assert.equal(s.captives[0].fl, F - 2); assert.equal(coverAt(s, a.x, a.y, F - 2), 'none');
+  assert.equal(sagBuilding(s, bi), null); // другий поверх — лише після нових пробоїн
+  assert.equal(JSON.stringify(footprint({ ...sp, broken: undefined })), low); // укриття першого поверху ті самі
+  assert.ok(maxLevel(sp) <= sp.floors - 1);
+});
+
+test('обвал: справжні вибухи під стіною валять поверх, гра не ламається', () => {
+  const s = mission({ objective: 'storm', size: 96 }), bi = s.bldgs!.findIndex(b => b.floors >= 2), sp = s.bldgs![bi], F = sp.floors; let n = 0;
+  s.units = s.units.filter(u => u.team === 'alien' || bldgAt(s, u.x, u.y) !== bi);
+  const ring: [number, number][] = []; for (let x = 0; x < sp.w; x += 2) ring.push([sp.x! + x, sp.y! - 1], [sp.x! + x, sp.y! + sp.d]); for (let y = 0; y < sp.d; y += 2) ring.push([sp.x! - 1, sp.y! + y], [sp.x! + sp.w, sp.y! + y]);
+  for (const [x, y] of ring) if (sp.floors === F) { blast(s, null, x, y, 'тест'); n++; }
+  assert.equal(sp.floors, F - 1); assert.ok(n >= 2, `замало вибухів: ${n}`); for (const u of living(s)) assert.ok((u.fl ?? 0) <= (bldgAt(s, u.x, u.y) === bi ? maxLevel(sp) : 99));
+  JSON.parse(JSON.stringify(s));
 });

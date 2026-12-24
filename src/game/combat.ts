@@ -1,5 +1,5 @@
 import { weatherNow } from './weather';
-import { bldgAt, coverAt, flOf } from './floors';
+import { bldgAt, coverAt, flOf, sagBuilding } from './floors';
 import { nightAmount } from './tod';
 import { openDoorAt } from './doors';
 import { autoPickup, encumbrance, randomWeapon } from './inventory';
@@ -672,14 +672,20 @@ export function blast(s: GameState, owner: Unit | null, x: number, y: number, la
     }
   }
   // взрыв пробивает окна и стены первого этажа (кроме углов)
+  const holed = new Set<number>();
   if (fl === 0 && s.bldgs) for (let cy = Math.max(0, Math.floor(y - R)); cy <= Math.min(s.size - 1, Math.ceil(y + R)); cy++) for (let cx = Math.max(0, Math.floor(x - R)); cx <= Math.min(s.size - 1, Math.ceil(x + R)); cx++) {
     const lk = s.look[cy][cx], d = Math.hypot(cx - x, cy - y);
     if (lk === 'door' && d <= Math.min(R, 1.9)) { if (openDoorAt(s, cx, cy, true)) broken.push({ x: cx, y: cy }); continue; } // взрыв выносит дверь
     if ((lk !== 'wall' && lk !== 'window') || d > Math.min(R, lk === 'window' ? 1.9 : 1.3)) continue;
     const bi = bldgAt(s, cx, cy); if (bi < 0) continue;
     const sp = s.bldgs[bi], k = wallKey(sp, cx - sp.x!, cy - sp.y!); if (!k) continue;
-    s.breaches = (s.breaches ?? 0) + 1; (sp.broken ??= []).push(`0${k.side}${k.idx}`); sp.rev = (sp.rev ?? 0) + 1;
+    holed.add(bi); s.breaches = (s.breaches ?? 0) + 1; (sp.broken ??= []).push(`0${k.side}${k.idx}`); sp.rev = (sp.rev ?? 0) + 1;
     s.cover[cy][cx] = 'none'; s.look[cy][cx] = ''; broken.push({ x: cx, y: cy });
+  }
+  for (const bi of holed) { // забагато пробоїн — верхній поверх осідає
+    const hurt = sagBuilding(s, bi); if (!hurt) continue;
+    for (const h of hurt) { const p = hits.find(q => q.id === h.id); if (p) p.dmg += h.dmg; else hits.push({ ...h, killed: false }); }
+    log(s, `Верхній поверх обвалився!${hurt.length ? ` Поранено: ${hurt.length}.` : ''}`);
   }
   // дома рядом со взрывом получают урон и обрушиваются; мосты рушатся
   for (const hs of [...s.houses]) {

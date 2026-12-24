@@ -12,6 +12,7 @@ export type BuildingSpec = {
   seed?: number;
   door?: 'closed' | 'open' | 'broken'; // состояние входной двери
   broken?: string[]; rev?: number; // пробитые стены ('этаж+сторона+номер') и счётчик перестройки
+  sunk?: number; // скільки верхніх поверхів уже обвалилося
   id?: number; x?: number; y?: number; // положение на карте (клетки)
 };
 export type BuildingObj = THREE.Group & { userData: { floors: THREE.Group[]; roof: THREE.Group | null; storey: number } };
@@ -103,15 +104,16 @@ export function cellKind(sp: BuildingSpec, side: Side, idx: number, f: number): 
   if (corner) return 'solid';
   if (sp.broken?.includes(`${f}${side}${idx}`)) return 'breach';
   const r = hh(seed, f * 31 + idx, side.charCodeAt(0));
-  if (dmg > 0 && f === sp.floors - 1 && r < dmg * 0.55) return 'breach';
-  if (dmg > 0 && f < sp.floors - 1 && r < dmg * 0.22) return 'breach';
+  const top = sp.floors - 1 + (sp.sunk ?? 0); // за початковою висотою: після обвалу вцілілі стіни не міняються
+  if (dmg > 0 && f === top && r < dmg * 0.55) return 'breach';
+  if (dmg > 0 && f < top && r < dmg * 0.22) return 'breach';
   if (side === 'F' && f === 0 && idx === Math.floor(w / 2)) return 'door';
   void n;
   return r > 0.93 && f === 0 && side !== 'F' ? 'solid' : 'window';
 }
 
 /** Плоская целая крыша: на неё можно подняться по лестнице; парапет — полуукрытие. */
-export const roofAccess = (sp: BuildingSpec) => sp.roof === 'flat' && (sp.damage ?? 0) < 0.6;
+export const roofAccess = (sp: BuildingSpec) => sp.roof === 'flat' && (sp.damage ?? 0) < 0.6 && !sp.sunk;
 /** Наивысший уровень: этаж (floors-1) или крыша (floors). */
 export const maxLevel = (sp: BuildingSpec) => sp.floors - 1 + (roofAccess(sp) ? 1 : 0);
 const kindCover = (k: CellKind) => (k === 'solid' ? 'full' : k === 'window' ? 'half' : 'none') as 'none' | 'half' | 'full';
@@ -257,7 +259,12 @@ export function buildBuilding(spec: BuildingSpec): BuildingObj {
 
   const R = mk(), rg = new THREE.Group(), ry = floors * H;
   const allBreach = dmg > 0.6; // сильно разрушенный — без крыши
-  if (!allBreach) {
+  if (spec.sunk) { // верхній поверх обвалився: плита, рвані рештки стін і завал
+    const sd = (spec.seed ?? 7) + spec.sunk * 13;
+    R.trim.box(0, ry, 0, w, ry + 0.08, d);
+    for (let i = 0; i < (w + d) * 4; i++) { const q = i / 2, r = hh(sd, i, 60), h = 0.08 + r * r * 0.85, [x0, z0, x1, z1] = q < w ? [q, 0, q + 0.5, T] : q < 2 * w ? [q - w, d - T, q - w + 0.5, d] : q < 2 * w + d ? [0, q - 2 * w, T, q - 2 * w + 0.5] : [w - T, q - 2 * w - d, w, q - 2 * w - d + 0.5]; R.wall.box(x0, ry + 0.08, z0, x1, ry + 0.08 + h, z1); }
+    for (let i = 0; i < w * d * 0.8; i++) { const a = 0.15 + hh(sd, i, 61) * 0.4, b = 0.15 + hh(sd, i, 62) * 0.4, x = T + hh(sd, i, 63) * (w - 2 * T - a), z = T + hh(sd, i, 64) * (d - 2 * T - b); (i % 3 ? R.wall : R.trim).box(x, ry + 0.08, z, x + a, ry + 0.14 + hh(sd, i, 65) * 0.22, z + b); }
+  } else if (!allBreach) {
     if (spec.roof === 'gable') {
       const ov = 0.18, rh = Math.min(w, d) * 0.4, alongX = w >= d;
       const L = alongX ? w : d, Wd = alongX ? d : w, mid = Wd / 2;

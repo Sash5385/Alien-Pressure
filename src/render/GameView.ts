@@ -331,6 +331,7 @@ export class GameView {
     this.leaves = new Leaves(this.scene, (x, z) => this.hs(x, z));
     this.buildHouses();
     for (const c of this.state.craters ?? []) this.crater(c.x + 0.5, c.y + 0.5, craterR(c.r)); // збережений бій
+    this.craterBorn = true;
     this.buildZone();
     this.buildBeacons();
     this.buildBarrels();
@@ -689,10 +690,11 @@ export class GameView {
   private shrubMeshes: THREE.Object3D[] = [];
   private craters: THREE.Mesh[] = [];
   /** Вирва від вибуху: чаша з валом землі, кіптява променями; старі поступаються новим. */
+  private craterBorn = false; // нові вирви наповнюються дощем поступово, збережені — вже з водою
   private crater(x: number, z: number, r: number) {
     const s = this.state, i = Math.floor(x), j = Math.floor(z); if (s.terrain[j]?.[i] === 'water' || s.bridges.some(b => b.x === i && b.y === j)) return;
     const hard = !!s.roadm?.[j * s.size + i] || !!s.bidx?.[j * s.size + i]; // асфальт і підлога — лише кіптява
-    const up = !hard ? 0 : s.bidx?.[j * s.size + i] ? 0.11 : ROAD_Y, seed = i * 7 + j * 13 + this.craters.length, y = (a: number, b: number) => this.hs(a, b) + up, m = new THREE.Mesh(craterGeo(x, z, r, y, seed, hard), this.sharedMat('crater', craterMaterial)); m.position.set(x, 0, z); m.receiveShadow = true; m.renderOrder = -1;
+    const up = !hard ? 0 : s.bidx?.[j * s.size + i] ? 0.11 : ROAD_Y, seed = i * 7 + j * 13 + this.craters.length, y = (a: number, b: number) => this.hs(a, b) + up, m = new THREE.Mesh(craterGeo(x, z, r, y, seed, hard, this.craterBorn ? WIND.uTime.value : -999), this.sharedMat('crater', () => craterMaterial({ uTime: WIND.uTime, uWet: GROUND_WET, uSkyRef: GROUND_SKY }))); m.position.set(x, 0, z); m.receiveShadow = true; m.renderOrder = -1;
     if (this.quality !== 'low' && !hard) { const c = clods(x, z, r, y, seed, this.sharedMat('bare', bareMaterial)); c.castShadow = false; m.add(c); }
     const drop = (k: number) => { if (k < 0) return; const o = this.craters.splice(k, 1)[0]; this.scene.remove(o); o.traverse(q => (q as THREE.Mesh).geometry?.dispose()); }, cell = (o: THREE.Object3D) => craterAt(s, Math.floor(o.position.x), Math.floor(o.position.z));
     drop(this.craters.findIndex(o => o.position.distanceTo(m.position) < 0.1));
@@ -1133,7 +1135,8 @@ export class GameView {
     const s = this.state, who = s.units.filter(u => u.hp > 0 && (u.team === 'human' || isVisible(s, u)));
     const sel = s.units.find(u => u.id === s.selectedId && u.hp > 0);
     for (const ch of this.chunks.values()) for (const e of ch.blds) {
-      if ((e.sp.rev ?? 0) !== e.rev) { // стену пробили: перестраиваем модель
+      if ((e.sp.rev ?? 0) !== e.rev && (performance.now() - this.boomT < 2500 || performance.now() - (this.revT.get(e.sp) ?? (this.revT.set(e.sp, performance.now()), Infinity)) > 2500)) { // стену пробили: перестраиваем модель (коли снаряд уже долетів)
+        this.revT.delete(e.sp); if (e.sp.floors < e.b.userData.floors.length) this.sinkFloor(e.b, e.w, e.d);
         this.scene.remove(e.b); e.b.traverse(o => (o as THREE.Mesh).geometry?.dispose());
         const nb = buildBuilding(e.sp); nb.position.copy(e.b.position); this.scene.add(nb); e.b = nb; e.rev = e.sp.rev ?? 0; if (e.fac) { for (const _ of e.fac = this.facade(e)) void _; nb.userData.on = true; }
       }
@@ -1143,6 +1146,21 @@ export class GameView {
       const lvl = sel && inb(sel) ? flOf(sel) : Math.max(...occ.map(flOf));
       showFloors(e.b, lvl, lvl >= e.b.userData.floors.length);
     }
+  }
+
+  private boomT = -1e9;
+  private revT = new Map<object, number>();
+  /** Верхній поверх із дахом осідає: стіни зминаються, дах провалюється слідом, валить пил. */
+  private sinkFloor(b: BuildingObj, w: number, d: number) {
+    const H = STOREY, n = b.userData.floors.length, top = b.userData.floors[n - 1], roof = b.userData.roof, g = new THREE.Group(), p = b.position, y0 = (n - 1) * H, tilt = p.x % 2 ? 0.035 : -0.035;
+    g.position.copy(p); g.add(top); if (roof) g.add(roof); this.scene.add(g);
+    if (!this.fxN.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
+    const low = this.quality === 'low', cx = p.x + w / 2, cz = p.z + d / 2; sfx('collapse'); this.shake = Math.max(this.shake, 0.8 * (1 - Math.hypot(cx - this.controls.target.x, cz - this.controls.target.z) / 26));
+    collapseDust(this.fxN, cx, p.y + y0, cz, w, d, low); this.debris(new THREE.Vector3(cx, p.y + y0 + 0.6, p.z + d + 0.2), 0x7a6a5a, low ? 6 : 14, 4);
+    void this.tween(1000, k => { const q = k * k, r = 1 - 0.85 * Math.max(0, k - 0.45) / 0.55, s = 1 - 0.93 * q; top.scale.y = s; top.position.y = y0 * (1 - s); if (roof) { roof.scale.y = r; roof.position.y = (y0 + H) * (1 - r) - H * 0.93 * q; roof.rotation.z = tilt * q; } })
+      .then(() => { this.scene.remove(g); g.traverse(o => (o as THREE.Mesh).geometry?.dispose()); collapseDust(this.fxN, cx, p.y + y0, cz, w, d, true); });
+    for (const m of this.capMeshes.values()) this.scene.remove(m); this.capMeshes.clear(); this.syncCaptives(); // полонені й маяки могли опуститися
+    for (const m of this.beaconMeshes.values()) this.scene.remove(m); this.beaconMeshes.clear(); this.buildBeacons();
   }
 
   /** Деталі фасадів: лише ближчі будинки, по одному за раз — найближчий першим. */
@@ -1655,6 +1673,7 @@ void main(){
   /** Маяки диверсии: высокие светящиеся столбы (выше слоя тумана, видны всегда). */
   private buildBeacons() {
     for (const b of this.state.beacons) {
+      if (b.done) continue;
       const g = new THREE.Group();
       g.position.set(b.x + 0.5, this.hy(b.x, b.y) + (b.fl ? b.fl * STOREY + 0.1 : 0), b.y + 0.5);
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.45, 0.5, 8), new THREE.MeshStandardMaterial({ color: 0x3a3f46 }));
@@ -3082,7 +3101,7 @@ void main(){ vec2 off = vec2(0.0);
   private async explode(res: GrenadeResult) {
     const s = this.state;
     const to = new THREE.Vector3(res.x + 0.5, 0.1 + this.hy(res.x, res.y), res.y + 0.5);
-    sfx('grenade'); this.boom.copy(to);
+    sfx('grenade'); this.boom.copy(to); this.boomT = performance.now();
     { const pw = Math.min(2, 0.7 + (res.r ?? 1.5) * 0.4); windBlast(to.x, to.z, pw); this.leaves?.burst(to.x, to.z, this.treeSpots.filter(t => this.coverMeshes.has(t.k)), pw); }
     if (s.terrain[res.y]?.[res.x] === 'water') this.ripples(to.x, to.z, (res.r ?? BLAST) + 1); // взрыв в воде: брызги и круги
     const light = this.flashLight(new THREE.Vector3(to.x, to.y + 0.9, to.z), 0xffc070, 16); light.intensity = 70;

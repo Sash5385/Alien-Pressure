@@ -46,7 +46,7 @@ export function* addFacade(b: BuildingObj, sp: BuildingSpec, mat: THREE.Material
       if (f === 0) { // цоколь; біля дверей — розрив
         const seg = (a0: number, a1: number) => p(a1 - a0, 0.3, 0.05, (a0 + a1) / 2, 0, 0.03, 0x86807a, 4); if (side === 'F') { seg(-0.05, door + 0.12); seg(door + 0.88, w + 0.05); } else seg(-0.05, len + 0.05);
       } else { p(len + 0.08, 0.07, 0.05, len / 2, y0 - 0.035, 0.02, stone); if (st !== 'concrete') p(len + 0.14, 0.025, 0.085, len / 2, y0 + 0.035, 0.03, stone); }
-      if (f === floors - 1 && whole && dmg < 0.6) { // карниз
+      if (f === floors - 1 && whole && dmg < 0.6 && !sp.sunk) { // карниз
         p(len + 0.1, 0.1, 0.07, len / 2, y0 + H - 0.16, 0.03, stone); p(len + 0.24, 0.06, 0.15, len / 2, y0 + H - 0.06, 0.06, stone);
         if (st === 'brick') for (let a = 0.12; a < len; a += 0.24) p(0.09, 0.07, 0.07, a, y0 + H - 0.12, 0.085, stone);
       }
@@ -55,6 +55,14 @@ export function* addFacade(b: BuildingObj, sp: BuildingSpec, mat: THREE.Material
       if (side !== 'F' && st !== 'concrete' && f < 2 && hh(sd, sc, 44) < 0.3) for (let j = 0, n = f ? 45 : 90; j < n; j++) { const R = (q: number) => hh(sd + q, j, sc + f), sz = 0.07 + R(3) * 0.07; p(sz, sz * 0.8, 0.03, 0.05 + R(1) * R(4) * (f ? 1.1 : 1.9), y0 + R(2) * (f ? 0.9 : H), 0.04 + R(5) * 0.05, [0x3c6428, 0x4e7a30, 0x2f5222][j % 3], 9, (R(6) - 0.5) * 1.2, R(7) * 3); } // плющ
     }
     const m = finish(e, mat, false); m.castShadow = false; m.userData.facade = true; b.userData.floors[f].add(m); yield;
+  }
+  if (sp.sunk && b.userData.roof) { // завал: похилі плити, балки, цегла й черепиця нагорі та попід стінами
+    const e = new Bld(), g = new Bld(), r = (i: number, k: number) => hh(sd + sp.sunk! * 13, i, k), wall = st === 'brick' ? 0x8a4a38 : st === 'plaster' ? 0xcabfa6 : 0x8e8e8a, wk = st === 'brick' ? 8 : 1;
+    const piece = (o: Bld, i: number, x: number, y: number, z: number, m: number) => { const t = i % 5, s = m * (0.7 + r(i, 70) * 0.7), R = { rx: (r(i, 71) - 0.5) * 0.9, ry: r(i, 72) * 6.28, rz: (r(i, 73) - 0.5) * 0.9 };
+      if (t === 0) o.box(1.5 * s, 0.09 * s, 0.11 * s, x, y + 0.14 * s, z, 0x5a4230, 3, R); else if (t === 1) o.box(0.5 * s, 0.3 * s, 0.14 * s, x, y + 0.09 * s, z, wall, wk, R); else if (t === 2) o.box(0.7 * s, 0.07 * s, 0.5 * s, x, y + 0.12 * s, z, 0x9a968c, 0, R); else if (t === 3) o.box(0.42 * s, 0.04 * s, 0.3 * s, x, y + 0.1 * s, z, gable ? roofColor(sp) : 0x4a4a48, gable ? 2 : 0, R); else o.box(0.2 * s, 0.12 * s, 0.12 * s, x, y + 0.05 * s, z, wall, wk, R); };
+    for (let i = 0, n = Math.round(w * d * 1.8); i < n; i++) { const x = (r(i, 74) - 0.5) * (w - 1), z = (r(i, 75) - 0.5) * (d - 1), c = 1 - Math.max(Math.abs(x) / w, Math.abs(z) / d) * 2; piece(e, i, x, 0.1 + c * 0.35 * r(i, 76), z, 1); }
+    for (let i = 0, n = (w + d) * 3; i < n; i++) { const o = 0.15 + r(i, 77) ** 2 * 0.8, a = r(i, 78), s = i % 4, x = s < 2 ? a * w : s === 2 ? -o : w + o, z = s < 2 ? (s ? d + o : -o) : a * d; if (s === 1 && Math.abs(x - w / 2) < 1) continue; piece(g, i * 5 + 1 + i % 4, x, 0, z, 0.6); } // вхід лишається вільним
+    const m = finish(e, mat, false), k = finish(g, mat, false); m.position.set(w / 2, floors * H, d / 2); for (const q of [m, k]) { q.castShadow = false; q.userData.facade = true; } b.userData.roof.add(m); b.userData.floors[0].add(k); return;
   }
   if (dmg > 0.6 || !b.userData.roof) return;
   const e = new Bld(), ry = floors * H, turn = gable && d > w;
