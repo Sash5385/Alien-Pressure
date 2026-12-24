@@ -110,3 +110,11 @@ export function fireEmit(add: Particles, norm: Particles, x: number, y: number, 
   if (Math.random() < dt * 1.2) norm.spawn({ x: x + rnd(-0.3, 0.3), y: y + 1.6, z: z + rnd(-0.3, 0.3), vx: 0, vy: rnd(0.9, 1.4), vz: 0, size: 0.7, grow: 3, life: rnd(3.5, 5), c0: 0x26231f, c1: 0x8a8682, a: 0.55, drag: 0.5, wind: 0.8 }); // високий стовп диму видно здалеку
   if (Math.random() < dt * 6) norm.spawn({ x: x + rnd(-0.2, 0.2), y: y + 0.9, z: z + rnd(-0.2, 0.2), vx: 0, vy: rnd(0.6, 1.1), vz: 0, size: 0.4, grow: 2.2, life: rnd(2.2, 3.2), c0: 0x2e2a26, c1: 0x7a7672, drag: 0.6, wind: 1.2, a: 0.35 });
 }
+
+/** Обвал будинку: важкий пил валить із-під стін на всі боки, над ним повільно осідає світла хмара. */
+export function collapseDust(norm: Particles, x: number, y: number, z: number, w: number, d: number, lite: boolean) {
+  const q = lite ? 0.5 : 1;
+  for (let i = 0; i < 44 * q; i++) { const a = Math.random() * 6.283, c = Math.cos(a), s = Math.sin(a), sp = rnd(1.6, 4.2);
+    norm.spawn({ x: x + c * w * 0.42, y: y + rnd(0.1, 0.5), z: z + s * d * 0.42, vx: c * sp, vy: rnd(0.1, 0.9), vz: s * sp, size: rnd(0.6, 1.1), grow: 1.8, life: rnd(1.6, 3), c0: 0x8c8070, c1: 0xb8ae9c, drag: 2.6, a: 0.5 }); }
+  for (let i = 0; i < 26 * q; i++) norm.spawn({ x: x + rnd(-0.5, 0.5) * w, y: y + rnd(0.4, 2), z: z + rnd(-0.5, 0.5) * d, vx: rnd(-0.4, 0.4), vy: rnd(0.2, 1.1), vz: rnd(-0.4, 0.4), size: rnd(0.9, 1.5), grow: 1.5, life: rnd(2.4, 4), c0: 0x857a6a, c1: 0xc0b8a8, drag: 0.8, wind: 0.6, a: 0.4 });
+}

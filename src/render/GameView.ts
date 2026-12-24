@@ -9,10 +9,10 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { STEP, type GameState, type Unit } from '../game/types';
+import { STEP, houseType, type GameState, type Unit } from '../game/types';
 import { hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
 import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
-import { Particles, explosionFx, fireEmit } from './fx';
+import { Particles, collapseDust, explosionFx, fireEmit } from './fx';
 import { DROP_AT, endReload, RELOAD_SECS } from './hold';
 import { Litter } from './litter';
 import { applyTwoHands, EYE_MATS, gunForWeapon, setWinter, spawnCover, spawnModel, type Spawned } from './models';
@@ -23,7 +23,8 @@ import { Leaves } from './leaves';
 import { containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo } from './props';
 import { lodMeshes, lowGeo, shrubGeo, stoneGeo, treeGeo, updateLod } from './foliage';
 import { ruinWalls } from './ruins';
-import { cottage, cottageMaterial, WINDOW_GLOW } from './cottage';
+import { cottage, cottageMaterial, rubbleGeo, WINDOW_GLOW } from './cottage';
+import { COLLAPSE_SECS, type Fall } from './collapse';
 import { buildOutskirts, OUT_Y, VIEW } from './outskirts';
 import { compactGroups, mergeStatic } from './merge';
 import { buildBuilding, lampParts, roadMaterial, setWeatherVisuals, showFloors, STOREY, type BuildingObj } from './buildings';
@@ -212,7 +213,8 @@ export class GameView {
   private trenchMeshes = new Map<string, THREE.Object3D>();
   private trenchSig = '';
   private bridgeMeshes = new Map<string, THREE.Object3D>();
-  private houseMeshes = new Map<number, { g: THREE.Object3D; hs: { x: number; y: number; w: number; h: number } }>();
+  private houseMeshes = new Map<number, { g: THREE.Object3D; hs: { x: number; y: number; w: number; h: number }; hp: number; m: THREE.Mesh; split?: () => THREE.Mesh }>();
+  private boom = new THREE.Vector3(); // останній вибух: звідти летять уламки будинків
   private waterMat?: THREE.MeshStandardMaterial;
   // состояние для звуков: по изменениям определяем перезарядку, лечение, стойку и т.д. (в т.ч. у ИИ)
   private sndReady = false;
@@ -640,18 +642,49 @@ export class GameView {
       const dark = new THREE.MeshStandardMaterial({ color: 0x2a2520, roughness: 1 });
       for (const q of [wallAlt, dark]) fireLit(snowTop(q, 0.7));
       const add = (m: THREE.Mesh, px: number, py: number, pz: number) => { m.position.set(px, py, pz); m.castShadow = m.receiveShadow = true; g.add(m); };
-      if (!ruined) g.add(cottage(w, d, i + hs.x * 3 + hs.y, i + this.state.houses[0].x, this.sharedMat('cottage', cottageMaterial)));
+      const seed = hs.id + hs.x * 3 + hs.y, type = houseType(this.state, hs.id), mat = cottageMaterial(); let body: THREE.Mesh, split: (() => THREE.Mesh) | undefined;
+      if (!ruined) { g.add(body = cottage(w, d, seed, type, mat)); const parts = cottage(w, d, seed, type, mat, true); split = () => parts; } // розбірна копія готується разом із мапою, щоб вибух не смикав кадр
       else {
         // разрушенные стены разной высоты и обломки внутри
         const rw = ruinWalls(w, d, walls[i % 4], hs.x * 31 + hs.y * 17 + 1);
-        rw.userData.keep = true; g.add(rw);
+        rw.userData.keep = true; g.add(body = rw);
         for (let k = 0; k < 9; k++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.16 + Math.random() * 0.34, 0.1 + Math.random() * 0.25, 0.16 + Math.random() * 0.34), [dark, stone, brick, wallAlt][k % 4]); m.rotation.set((Math.random() - 0.5) * 0.6, Math.random() * 3, (Math.random() - 0.5) * 0.6); add(m, (Math.random() - 0.5) * (w - 0.4), 0.08, (Math.random() - 0.5) * (d - 0.4)); } // уламки: цегла, камінь, тиньк
         for (let k = 0; k < 2; k++) { const bm = new THREE.Mesh(new THREE.BoxGeometry(Math.min(w, d) * 0.8, 0.09, 0.09), beam); bm.rotation.set(0, Math.random() * 3, 0.25 + Math.random() * 0.35); add(bm, (Math.random() - 0.5) * w * 0.4, 0.3, (Math.random() - 0.5) * d * 0.4); } // обгорілі балки перекриття
       }
       mergeStatic(g); // десятки стін/уламків → кілька мешів
       this.scene.add(g);
-      this.houseMeshes.set(hs.id, { g, hs });
+      const h = { g, hs: { ...hs }, hp: 6, m: body, split }; this.houseMeshes.set(hs.id, h);
+      if (hs.hp < 6) this.hurtHouse(h, hs.hp, false); // збережений бій: будинок уже побитий
     });
+  }
+
+  /** Купа уламків у клітинці зруйнованого будинку. */
+  private makeRubble(x: number, y: number): THREE.Object3D | null {
+    const r = this.state.rubble?.find(q => q.x === x && q.y === y); if (!r) return null;
+    const v = (x * 3 + y * 5) % 3, m = new THREE.Mesh(this.sharedGeo(`rubble${r.t}_${v}`, () => rubbleGeo(r.t, v)), this.sharedMat('rubble', cottageMaterial)), g = new THREE.Group();
+    m.castShadow = m.receiveShadow = true; m.scale.set(1.12, 1.1, 1.12); g.add(m); g.position.set(x + 0.5, this.hy(x, y), y + 0.5); g.rotation.y = nhash(x, y * 3) * 6.28; return g;
+  }
+
+  /** Будинок пошкоджено: біля вибуху відлітають шматки стін і черепиця, усередині видно порожнечу. */
+  private hurtHouse(h: { g: THREE.Object3D; m: THREE.Mesh; hp: number; split?: () => THREE.Mesh }, hp: number, live: boolean) {
+    const f = (h.m.material as THREE.Material).userData.fall as Fall, u = f.uFall.value;
+    if (h.split) { const old = h.m; h.m = h.split(); h.split = undefined; h.g.remove(old); old.geometry.dispose(); h.g.add(h.m); }
+    if (u.y === 0) { if (live) f.uFrom.value.copy(this.boom).sub(h.g.position).setY(0.9); else f.uFrom.value.set(0, 0.9, 1.5); }
+    h.hp = hp; u.x = u.y; u.y = hp <= 2 ? 0.46 : 0.36; u.z = live ? 0 : 99;
+    if (live) void this.tween(COLLAPSE_SECS * 1000, k => { u.z = Math.max(u.z, k * COLLAPSE_SECS); });
+  }
+
+  /** Обвал: будинок розсипається на бруси, цеглу й черепицю (рахує відеокарта), хмара пилу, лишаються купи. */
+  private collapseHouse(h: { g: THREE.Object3D; m: THREE.Mesh; hs: { x: number; y: number; w: number; h: number }; split?: () => THREE.Mesh }) {
+    const { x, y, w, h: d } = h.hs, c = h.g.position, f = (h.m.material as THREE.Material).userData.fall as Fall;
+    if (h.split) { h.g.remove(h.m); h.m.geometry.dispose(); h.g.add(h.m = h.split()); }
+    f.uFrom2.value.copy(this.boom).sub(c).setY(0.3); f.uFall.value.w = 0; h.m.frustumCulled = false;
+    const cells = new Set<string>(); for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) cells.add(`${i},${j}`);
+    this.decals = this.decals.filter(q => { if (!cells.has(q.userData.tile)) return true; this.scene.remove(q); q.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); return false; });
+    sfx('collapse'); { const l = Math.hypot(c.x - this.controls.target.x, c.z - this.controls.target.z); this.shake = Math.max(this.shake, 0.9 * (1 - l / 26)); }
+    if (!this.fxN.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
+    collapseDust(this.fxN, c.x, c.y, c.z, w, d, this.quality === 'low');
+    void this.tween(COLLAPSE_SECS * 1000, k => { const t = f.uFall.value.w = k * COLLAPSE_SECS; if (t > 0.12) h.m.castShadow = false; }).then(() => { this.scene.remove(h.g); h.g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); });
   }
 
   /** Окопы: траншея. Соседние клетки сливаются в одну линию; вдоль закрытых сторон лежат мешки с песком в два ряда
@@ -1428,7 +1461,7 @@ void main(){
       let m: THREE.Object3D;
       if (l === 'tree') m = this.makePlant('full', x, y, hash);
       else if (l === 'bush') m = this.makePlant('half', x, y, hash);
-      else if (l === 'rock') m = this.makeRock(t, x, y, hash);
+      else if (l === 'rock') m = (t === 'half' && this.makeRubble(x, y)) || this.makeRock(t, x, y, hash);
       else if (l === 'crate') m = placed(spawnCover('crate', hash)) ?? boxOf('half', x, y);
       else if (l === 'container') m = placed(spawnCover('container', hash)) ?? boxOf('full', x, y);
       else m = boxOf(t, x, y);
@@ -1862,14 +1895,13 @@ void main(){
       }
     }
     // разрушенные дома (обломки) и мосты (вода)
+    for (const hs of this.state.houses) { const h = this.houseMeshes.get(hs.id); if (h && hs.hp < h.hp && hs.hp < 6) this.hurtHouse(h, hs.hp, true); }
     for (const [id, h] of this.houseMeshes) {
       if (this.state.houses.some(x => x.id === id)) continue;
-      this.scene.remove(h.g);
       this.houseMeshes.delete(id);
-      this.burst(new THREE.Vector3(h.hs.x + h.hs.w / 2, this.hy(h.hs.x, h.hs.y) + 0.6, h.hs.y + h.hs.h / 2), 0xb8a98a, 40, 4, 900);
-      sfx('collapse');
+      this.collapseHouse(h);
       for (let yy = h.hs.y; yy < h.hs.y + h.hs.h; yy++) for (let xx = h.hs.x; xx < h.hs.x + h.hs.w; xx++) {
-        const rk = this.makeRock('half', xx, yy, xx * 3 + yy);
+        const rk = this.makeRubble(xx, yy) ?? this.makeRock('half', xx, yy, xx * 3 + yy);
         this.scene.add(rk);
         this.coverMeshes.set(`${xx},${yy}`, rk); this.batchDirty = true;
       }
@@ -2983,7 +3015,7 @@ void main(){ vec2 off = vec2(0.0);
   private async explode(res: GrenadeResult) {
     const s = this.state;
     const to = new THREE.Vector3(res.x + 0.5, 0.1 + this.hy(res.x, res.y), res.y + 0.5);
-    sfx('grenade');
+    sfx('grenade'); this.boom.copy(to);
     { const pw = Math.min(2, 0.7 + (res.r ?? 1.5) * 0.4); windBlast(to.x, to.z, pw); this.leaves?.burst(to.x, to.z, this.treeSpots.filter(t => this.coverMeshes.has(t.k)), pw); }
     if (s.terrain[res.y]?.[res.x] === 'water') this.ripples(to.x, to.z, (res.r ?? BLAST) + 1); // взрыв в воде: брызги и круги
     const light = this.flashLight(new THREE.Vector3(to.x, to.y + 0.9, to.z), 0xffc070, 16); light.intensity = 70;

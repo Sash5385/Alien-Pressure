@@ -11,6 +11,8 @@ export type LootKind = 'mag' | 'gren' | 'mat' | 'kit' | 'wpn' | 'smoke' | 'gear'
 export interface Loot { x: number; y: number; kind: LootKind; n: number; sm?: string; raid?: boolean; w?: WeaponId; ammo?: number; warn?: boolean }
 export interface Stash { x: number; y: number; opened: boolean; items: { kind: LootKind; n: number; w?: WeaponId; ammo?: number; sm?: string }[]; big?: boolean }
 export interface House { x: number; y: number; w: number; h: number; id: number; hp: number }
+/** Вид будинку: 0 — хата, 1 — зруб, 2 — цегляний, 3 — руїна. */
+export const houseType = (s: { biome: Biome; missionNo: number }, id: number) => s.biome === 'ruins' ? 3 : (id + s.missionNo) % 3;
 export type Stance = 'stand' | 'kneel' | 'prone';
 export type Biome = 'ruins' | 'forest' | 'lake';
 export type Terrain = 'ground' | 'water';
@@ -138,6 +140,7 @@ export interface GameState {
   height: number[][]; // уровень рельефа 0–3: подъём на 1 проходим, обрыв (2+) — нет
   look: Look[][]; // вид укрытия (дерево, камень, дом…)
   houses: House[];
+  rubble?: { x: number; y: number; t: number }[]; // клітинки на місці зруйнованих будинків: купа уламків (t — вид будинку)
   scn?: 'storm' | 'holdbld' | 'hostage' | 'bomb' | 'counter' | 'escort' | 'ambush' | 'raid';
   fuse?: { x: number; y: number; fl: number; at: number }; // запал заряда («Підрив»)
   exitPt?: { x: number; y: number }; // точка выхода колонны («Засідка»)

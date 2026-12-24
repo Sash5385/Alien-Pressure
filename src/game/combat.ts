@@ -5,6 +5,7 @@ import { openDoorAt } from './doors';
 import { autoPickup, encumbrance, randomWeapon } from './inventory';
 import { wallKey } from '../render/buildings';
 import type { GameState, LaunchKind, Stance, Unit } from './types';
+import { houseType } from './types';
 import { catOf } from './catalog';
 import { smokeTick, thermalAt } from './smoke';
 import { WEAPONS } from './weapons';
@@ -684,7 +685,7 @@ export function blast(s: GameState, owner: Unit | null, x: number, y: number, la
     if (dmin > R - 0.2) continue;
     hs.hp -= dmin <= 1.0 ? 3 : 2;
     if (hs.hp <= 0) {
-      for (let yy = hs.y; yy < hs.y + hs.h; yy++) for (let xx = hs.x; xx < hs.x + hs.w; xx++) { s.cover[yy][xx] = 'half'; s.look[yy][xx] = 'rock'; }
+      for (let yy = hs.y; yy < hs.y + hs.h; yy++) for (let xx = hs.x; xx < hs.x + hs.w; xx++) { s.cover[yy][xx] = 'half'; s.look[yy][xx] = 'rock'; (s.rubble ??= []).push({ x: xx, y: yy, t: houseType(s, hs.id) }); }
       s.houses = s.houses.filter(v => v.id !== hs.id);
       log(s, 'Будинок обвалився!');
     }

@@ -1,6 +1,7 @@
 // Цілі будинки села: біла хата, зруб і цегляний дім. Одна геометрія й один матеріал на всіх (один виклик на будинок);
 // вигляд поверхні задає атрибут kind: 0 — гладке, 1 — тиньк, 2 — черепиця, 3 — дошки, 4 — камінь, 5 — скло, 6 — скло зі світлом, 7 — колоди, 8 — цегла.
 import * as THREE from 'three';
+import { falling } from './collapse';
 import { fireLit, snowTop } from './wind';
 
 /** 0 — день, 1 — ніч: у частині вікон жевріє світло. */
@@ -51,30 +52,50 @@ vec3 bricks(vec2 q, vec3 a, vec3 b2, out float mo) {
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), r1 = cross(dy, normal), r2 = cross(normal, dx); float dt = dot(dx, r1); normal = normalize(abs(dt) * normal - sign(dt) * (dFdx(cH) * r1 + dFdy(cH) * r2) * 0.8); }')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.4, 0.09) * cLit * uGlow * (0.55 + 0.35 * smoothstep(0.35, 0.0, length(vS.xy)));');
   };
-  return fireLit(snowTop(m, 0.7));
+  return fireLit(snowTop(falling(m), 0.7));
 }
 
+const UNIT = new THREE.BoxGeometry(1, 1, 1).toNonIndexed(); // одна заготовка на всі бруси — будинок збирається за лічені мілісекунди
 class Bld {
-  pos: number[] = []; nor: number[] = []; col: number[] = []; surf: number[] = [];
+  pos: number[] = []; nor: number[] = []; col: number[] = []; surf: number[] = []; pc: number[] = []; private k = 0;
   private v = new THREE.Vector3(); private n = new THREE.Vector3(); private c = new THREE.Color();
   /** Брус w×h×d з центром у (x,y,z). turn — малюнок поперек; v0 — номер ряду черепиці (тоді v рахується рядами). */
-  box(w: number, h: number, d: number, x: number, y: number, z: number, color: number, kind = 0, o: { rx?: number; ry?: number; rz?: number; turn?: boolean; row?: number } = {}) {
-    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(), p = g.attributes.position, q = g.attributes.normal, m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(o.rx ?? 0, o.ry ?? 0, o.rz ?? 0)).setPosition(x, y, z);
-    this.c.set(color);
+  box(w: number, h: number, d: number, x: number, y: number, z: number, color: number, kind = 0, o: { rx?: number; ry?: number; rz?: number; turn?: boolean; row?: number; du?: number } = {}) {
+    const p = UNIT.attributes.position, q = UNIT.attributes.normal, m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(o.rx ?? 0, o.ry ?? 0, o.rz ?? 0)).setPosition(x, y, z);
+    this.c.set(color); const rn = h1(++this.k * 0.731);
     for (let i = 0; i < p.count; i++) {
-      const px = p.getX(i), py = p.getY(i), pz = p.getZ(i), nx = Math.abs(q.getX(i)), ny = Math.abs(q.getY(i));
+      const px = p.getX(i) * w, py = p.getY(i) * h, pz = p.getZ(i) * d, nx = Math.abs(q.getX(i)), ny = Math.abs(q.getY(i));
       let u = nx > 0.5 ? pz : px, v = ny > 0.5 ? pz : py; if (kind === 1 || kind === 4 || kind === 7 || kind === 8) { v += y; u += nx > 0.5 ? z + 7.3 : x; }
+      if (o.du) u += o.du;
       if (o.turn) [u, v] = [v, u]; if (o.row !== undefined) v = o.row + 0.5;
       this.v.set(px, py, pz).applyMatrix4(m); this.n.fromBufferAttribute(q, i).transformDirection(m);
-      this.pos.push(this.v.x, this.v.y, this.v.z); this.nor.push(this.n.x, this.n.y, this.n.z); this.col.push(this.c.r, this.c.g, this.c.b); this.surf.push(u, v, kind);
+      this.pos.push(this.v.x, this.v.y, this.v.z); this.nor.push(this.n.x, this.n.y, this.n.z); this.col.push(this.c.r, this.c.g, this.c.b); this.surf.push(u, v, kind); this.pc.push(x, y, z, rn);
     }
-    g.dispose();
   }
   /** Трикутник фронтону в площині x = const. */
   gable(x: number, y0: number, half: number, rise: number, color: number, kind: number) {
     this.c.set(color); const s = Math.sign(x), t: [number, number][] = s > 0 ? [[half, y0], [-half, y0], [0, y0 + rise]] : [[-half, y0], [half, y0], [0, y0 + rise]];
-    for (const [z, y] of t) { this.pos.push(x, y, z); this.nor.push(s, 0, 0); this.col.push(this.c.r, this.c.g, this.c.b); this.surf.push(kind === 3 ? y : z + 7.3, kind === 3 ? z : y, kind); }
+    const rn = h1(++this.k * 0.731);
+    for (const [z, y] of t) { this.pc.push(x, y0 + rise / 3, 0, rn); this.pos.push(x, y, z); this.nor.push(s, 0, 0); this.col.push(this.c.r, this.c.g, this.c.b); this.surf.push(kind === 3 ? y : z + 7.3, kind === 3 ? z : y, kind); }
   }
+}
+
+const finish = (b: Bld, mat: THREE.Material, turn: boolean) => {
+  const g = new THREE.BufferGeometry(); if (turn) for (let i = 0; i < b.pc.length; i += 4) { const x = b.pc[i]; b.pc[i] = b.pc[i + 2]; b.pc[i + 2] = -x; }
+  for (const [n, a, k] of [['position', b.pos, 3], ['normal', b.nor, 3], ['color', b.col, 3], ['surf', b.surf, 3], ['pc', b.pc, 4]] as [string, number[], number][]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
+  if (turn) for (const n of ['position', 'normal']) { const a = g.attributes[n]; for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getZ(i), a.getY(i), -a.getX(i)); }
+  const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.userData.keep = true; return m;
+};
+
+/** Купа на місці будинку (одна клітинка, пів-укриття): цегла чи колоди, шматки стін, балки, черепиця. type 3 — стара цегляна руїна. */
+export function rubbleGeo(type: number, v: number): THREE.BufferGeometry {
+  const b = new Bld(), T = type === 3 ? { wall: 8, col: 0x8a4a36, roof: 0x5e4a3e, trim: 0x4a3826 } : TYPES[type % 3], R = (i: number) => h1(i * 1.37 + v * 71 + type * 13), log = T.wall === 7;
+  for (let i = 0; i < 7; i++) b.box(0.62 - i * 0.055, 0.1, 0.62 - i * 0.05, (R(i) - 0.5) * 0.14, 0.03 + i * 0.045, (R(i + 9) - 0.5) * 0.14, log ? 0x4e4032 : 0x7d7060, 4, { ry: R(i + 20) * 6, rx: (R(i + 30) - 0.5) * 0.25, rz: (R(i + 40) - 0.5) * 0.25 }); // щебінь
+  for (let i = 0; i < 30; i++) { const a = R(i + 50) * 6.283, r = Math.sqrt(R(i + 90)) * 0.5, y = 0.05 + (0.5 - r) * 0.72 * (0.7 + 0.3 * R(i + 130)), o = { ry: R(i + 170) * 6, rx: (R(i + 210) - 0.5) * 1.2, rz: (R(i + 250) - 0.5) * 1.2 };
+    if (i % 4 === 3) b.box(0.13, 0.025, 0.18, Math.cos(a) * r, y, Math.sin(a) * r, new THREE.Color(T.roof).multiplyScalar(0.7 + R(i) * 0.5).getHex()); else b.box(0.17, 0.075, 0.09, Math.cos(a) * r, y, Math.sin(a) * r, new THREE.Color(log ? 0x7a5636 : 0x8a4632).multiplyScalar(0.7 + R(i + 7) * 0.6).getHex(), 0, o); }
+  for (let i = 0; i < 2; i++) { const a = R(i + 300) * 6.283; if (log) b.box(0.75, 0.13, 0.13, Math.cos(a) * 0.12, 0.3 + i * 0.12, Math.sin(a) * 0.12, T.col, 7, { ry: a, rz: (R(i + 310) - 0.5) * 0.7 }); else b.box(0.34, 0.3, 0.1, Math.cos(a) * 0.17, 0.32, Math.sin(a) * 0.17, T.col, T.wall, { ry: a, rx: 0.5 + R(i + 320) * 0.5 }); }
+  for (let i = 0; i < 2; i++) b.box(0.95, 0.06, 0.06, (R(i + 330) - 0.5) * 0.2, 0.36 + i * 0.08, (R(i + 340) - 0.5) * 0.2, T.trim, 3, { ry: R(i + 350) * 6, rz: 0.25 + R(i + 360) * 0.35 });
+  const m = finish(b, null as unknown as THREE.Material, false); return m.geometry;
 }
 
 const TYPES = [
@@ -84,10 +105,15 @@ const TYPES = [
 ];
 
 /** Будинок w×d (по осях x, z) з двосхилим дахом; type — хата/зруб/цегла; центр на землі. */
-export function cottage(w: number, d: number, seed: number, type: number, mat: THREE.Material): THREE.Mesh {
+export function cottage(w: number, d: number, seed: number, type: number, mat: THREE.Material, split = false): THREE.Mesh {
   const b = new Bld(), T = TYPES[type % 3], turn = d > w, L = turn ? d : w, P = turn ? w : d, H = 1.5, tan = Math.min(0.85, 1.15 / (P / 2)), A = Math.atan(tan), rise = P / 2 * tan;
   const wl = L - 0.08, wp = P - 0.08, frame = type % 3 === 1 ? 0xb39a74 : 0xe6dfcd;
-  b.box(wl, H, wp, 0, H / 2, 0, T.col, T.wall);
+  if (!split) b.box(wl, H, wp, 0, H / 2, 0, T.col, T.wall);
+  else { // пошкоджений: порожнисті стіни зі шматків, підлога
+    const ny = T.wall === 7 ? 9 : 6, hy = H / ny, t = 0.1;
+    for (const [len, al, off] of [[wl, true, wp / 2 - t / 2], [wl, true, t / 2 - wp / 2], [wp - 2 * t, false, wl / 2 - t / 2], [wp - 2 * t, false, t / 2 - wl / 2]] as [number, boolean, number][]) { const n = Math.round(len / 0.3), s = len / n; for (let j = 0; j < ny; j++) for (let i = 0; i < n; i++) { const a = -len / 2 + (i + 0.5) * s, y = (j + 0.5) * hy; if (al) b.box(s, hy, t, a, y, off, T.col, T.wall); else b.box(t, hy, s, off, y, a, T.col, T.wall); } }
+    b.box(wl - 0.1, 0.02, wp - 0.1, 0, 0.26, 0, 0x3a2c20, 3);
+  }
   b.box(wl + 0.08, 0.84, wp + 0.08, 0, -0.18, 0, 0x7a7368, T.base);
   for (const s of [-1, 1]) b.gable(s * wl / 2, H, wp / 2, wp / 2 * tan, T.wall === 7 ? 0x7a5636 : T.col, T.gable);
   if (T.wall === 7) { // кінці колод на кутах
@@ -98,8 +124,8 @@ export function cottage(w: number, d: number, seed: number, type: number, mat: T
   const ov = 0.15, run = P / 2 + ov, sl = run / Math.cos(A), rows = Math.max(6, Math.round(sl / 0.165)), rl = sl / rows, RL = L + 0.2, top = H + P / 2 * tan + 0.05;
   for (const s of [-1, 1]) {
     const at = (t: number, up: number): [number, number] => [top - Math.sin(A) * t + Math.cos(A) * up, s * (Math.cos(A) * t + Math.sin(A) * up)];
-    for (let i = 0; i < rows; i++) { const [y, z] = at((i + 0.5) * rl, 0.012); b.box(RL + (h1(i + seed) - 0.5) * 0.025, 0.036, rl * 1.22, 0, y, z, T.roof, 2, { rx: s * (A - 0.1), row: i + (s > 0 ? 40 : 0) }); }
-    { const [y, z] = at(sl / 2, -0.035); b.box(RL - 0.04, 0.03, sl - 0.04, 0, y, z, T.trim, 3, { rx: s * A, turn: true }); }
+    for (let i = 0; i < rows; i++) { const [y, z] = at((i + 0.5) * rl, 0.012); const W = RL + (h1(i + seed) - 0.5) * 0.025, n = split ? 6 : 1; for (let k = 0; k < n; k++) { const x = (k + 0.5) / n * W - W / 2; b.box(W / n, 0.036, rl * 1.22, x, y, z, T.roof, 2, { rx: s * (A - 0.1), row: i + (s > 0 ? 40 : 0), du: x }); } }
+    { const [y, z] = at(sl / 2, -0.035); const W = RL - 0.04, n = split ? 9 : 1; for (let k = 0; k < n; k++) { const x = (k + 0.5) / n * W - W / 2; b.box(W / n, 0.03, sl - 0.04, x, y, z, T.trim, 3, { rx: s * A, turn: true, du: x }); } }
     for (const e of [-1, 1]) { const [y, z] = at(sl / 2, -0.015); b.box(0.035, 0.12, sl + 0.02, e * (RL / 2 - 0.015), y, z, T.trim, 3, { rx: s * A, turn: true }); }
     for (let x = -wl / 2 + 0.12; x < wl / 2; x += 0.34) { const [y, z] = at(sl - 0.1, -0.085); b.box(0.05, 0.06, 0.26, x, y, z, T.trim, 0, { rx: s * A }); } // кінці крокв
   }
@@ -126,9 +152,6 @@ export function cottage(w: number, d: number, seed: number, type: number, mat: T
   // димар: цегла, вінець, труба
   const cx = L * (h1(seed + 5) < 0.5 ? -0.24 : 0.24), cz = -P * 0.14, ty = top + 0.3, by = H + 0.2;
   b.box(0.26, ty - by, 0.26, cx, (ty + by) / 2, cz, 0x8a4632, 8); b.box(0.34, 0.06, 0.34, cx, ty, cz, 0x8d857a); b.box(0.29, 0.05, 0.29, cx, ty - 0.08, cz, 0x8a4632, 8); b.box(0.15, 0.1, 0.15, cx, ty + 0.07, cz, 0x2a2522);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3)); g.setAttribute('surf', new THREE.Float32BufferAttribute(b.surf, 3));
-  if (turn) g.rotateY(Math.PI / 2);
-  const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.userData.keep = true; return m;
+  return finish(b, mat, turn);
 }
 export const cottageMaterial = material;
