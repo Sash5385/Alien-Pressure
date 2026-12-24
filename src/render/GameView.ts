@@ -13,6 +13,7 @@ import { STEP, type GameState, type Unit } from '../game/types';
 import { hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
 import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
 import { Particles, explosionFx, fireEmit } from './fx';
+import { endReload, RELOAD_SECS } from './hold';
 import { applyTwoHands, EYE_MATS, gunForWeapon, setWinter, spawnCover, spawnModel, type Spawned } from './models';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildShip } from './ship';
@@ -467,8 +468,8 @@ export class GameView {
           const cur = this.anim.get(id);
           if ((cur === 'Idle' || cur === 'Duck' || cur === 'Kneel') && cur !== wantIdle && sp.actions.has(wantIdle)) this.play(id, wantIdle, wantIdle === 'Duck');
           const mv = this.vel.get(id) ?? 0;
-          const rl0 = this.reloadAt.get(id), rk = rl0 !== undefined ? (this.clock.elapsedTime - rl0) / 0.9 : 1; if (rk >= 1 && rl0 !== undefined) this.reloadAt.delete(id); // перезаряджання: схиляється до магазину
-          const tp = (u.stance === 'prone' ? 1.45 : Math.min(0.1, mv * 0.022)) + (rk < 1 && u.stance !== 'prone' ? Math.sin(Math.PI * rk) * 0.16 : 0); // бегущий боец слегка наклоняется вперёд
+          const rl0 = this.reloadAt.get(id), rk = rl0 !== undefined ? rl0 + dt * TS / RELOAD_SECS : 1; if (rl0 !== undefined) { if (rk >= 1) this.reloadAt.delete(id); else this.reloadAt.set(id, rk); } // перезаряджання: схиляється до магазину
+          const tp = (u.stance === 'prone' ? 1.45 : Math.min(0.1, mv * 0.022)) + (rk < 1 && u.stance !== 'prone' ? Math.sin(Math.PI * rk) * 0.1 : 0); // бегущий боец слегка наклоняется вперёд
           sp.inner.rotation.x += (tp - sp.inner.rotation.x) * (1 - Math.exp(-9 * dt));
           const k = Math.max(0, sp.inner.rotation.x - 0.1) / 1.35;
           const tt0 = this.clock.elapsedTime, idle = mv < 0.05;
@@ -499,9 +500,10 @@ export class GameView {
             const cur2 = this.anim.get(id), busy = cur2 === 'Punch' || cur2 === 'Wave' || cur2 === 'Yes' || !!u.down, shot = cur2 === 'Idle_Shoot' || cur2 === 'KneelShoot';
             const run = (this.vel.get(id) ?? 0) > 0.4, aim = shot || !run && (sp.aims || u.stance === 'kneel' || !!u.overwatch), q = sp.pose;
             q.raise += (+aim - q.raise) * (1 - Math.exp(-(shot ? 22 : 7) * dt)); q.free += (+busy - q.free) * (1 - Math.exp(-14 * dt));
-            q.yaw = Math.max(-0.55, Math.min(0.55, sp.body * 0.75)); q.kick = this.recoil.get(id) ?? 0; q.prone = Math.min(1, pk);
+            q.yaw = Math.max(-0.55, Math.min(0.55, sp.body * 0.75)); q.kick = this.recoil.get(id) ?? 0; q.prone = Math.min(1, pk); q.reload = this.reloadAt.get(id) ?? 0;
           }
           if (m.visible) applyTwoHands(sp); }
+        else if (sp?.hold) { endReload(sp.hold); this.reloadAt.delete(id); }
       }
       const tt = this.clock.elapsedTime;
       for (const g of this.fireMeshes.values()) { // полум'я частинками (без окремих ламп: зміна кількості світла гальмує телефон)
@@ -1810,14 +1812,14 @@ void main(){
       this.lastPos.set(u.id, key);
       const q: Sfx[] = [];
       const pa = this.lastAmmo.get(u.id), ph = this.lastHp.get(u.id), ps = this.lastStance.get(u.id);
-      if (pa !== undefined && u.ammo > pa) { q.push('reload'); this.reloadAt.set(u.id, this.clock.elapsedTime); this.say(u, ['Перезаряджаю!', 'Прикрийте, міняю магазин!', 'Магазин!'], 0.5); }
+      if (pa !== undefined && u.ammo > pa) { q.push('reload'); this.reloadAt.set(u.id, 0); this.say(u, ['Перезаряджаю!', 'Прикрийте, міняю магазин!', 'Магазин!'], 0.5); }
       if (this.lastBleed.get(u.id) && !u.bleeding) q.push('bandage');
       if (ph !== undefined && u.hp > ph) { q.push('heal'); const md = this.state.units.find(v => v.team === 'human' && v.cls === 'medic' && v.hp > 0 && v.id !== u.id && Math.max(Math.abs(v.x - u.x), Math.abs(v.y - u.y)) <= 1); if (md) { this.reloadAt.set(md.id, this.clock.elapsedTime); } } // той, хто лікує, схиляється до пораненого
       if (ps !== undefined && ps !== u.stance) q.push(u.stance === 'prone' ? 'stanceProne' : 'stance');
       if (this.lastOw.get(u.id) === false && u.overwatch) q.push('overwatch');
       this.lastAmmo.set(u.id, u.ammo); this.lastHp.set(u.id, u.hp); this.lastBleed.set(u.id, u.bleeding);
       this.lastStance.set(u.id, u.stance); this.lastOw.set(u.id, u.overwatch);
-      if (this.sndReady && q.length && isVisible(this.state, u)) { const pan = this.panOf(u.x + 0.5, u.y + 0.5); q.forEach((k, i) => setTimeout(() => sfx(k, { pan, variant: k === 'reload' ? catOf(u.weapon) ?? undefined : undefined }), i * 170)); }
+      if (this.sndReady && q.length && isVisible(this.state, u)) { const pan = this.panOf(u.x + 0.5, u.y + 0.5); q.forEach((k, i) => setTimeout(() => sfx(k, { pan, variant: k === 'reload' ? catOf(u.weapon) ?? undefined : undefined, slow: 1 / TS }), i * 170)); }
       if (!m) { m = this.makeUnit(u); m.rotation.order = 'YXZ'; m.position.copy(goal); m.rotation.y = u.facing; this.unitMeshes.set(u.id, m); this.scene.add(m); if (fromPit) { this.emerges.set(u.id, this.clock.elapsedTime); sfx('emerge'); this.burst(new THREE.Vector3(u.x + 0.5, this.uy(u) + 0.1, u.y + 0.5), 0x7a6a4a, 18, 2.2, 700); } }
       this.goals.set(u.id, goal);
       m.visible = isVisible(this.state, u);
@@ -1825,7 +1827,7 @@ void main(){
     }
     for (const [id, m] of this.unitMeshes) {
       if (alive.has(id) || this.dying.has(id)) continue;
-      const sp0 = this.rigs.get(id);
+      const sp0 = this.rigs.get(id); if (sp0?.hold) endReload(sp0.hold); this.reloadAt.delete(id);
       if (sp0?.inner && sp0.inner.rotation.x > 0.6) { // загинув лежачи: лишається лежати як є (кліп падіння поверх пози «лежачи» ставив тіло сторч)
         for (const a of sp0.actions.values()) a.paused = true; this.anim.set(id, 'Death'); // не stop: зупинка повертає кістки в позу прив’язки (T-поза)
         this.corpses.set(id, m); this.unitMeshes.delete(id); this.goals.delete(id);

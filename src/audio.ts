@@ -5,7 +5,7 @@ export type Sfx =
   | 'reload' | 'click' | 'select' | 'step' | 'dig' | 'heal' | 'bandage' | 'stance' | 'stanceProne' | 'roll' | 'emerge' | 'mine' | 'charge'
   | 'kick' | 'radio' | 'launcher' | 'mortar' | 'overwatch' | 'fire' | 'collapse' | 'splash' | 'crumble' | 'wound' | 'turnPlayer' | 'turnEnemy' | 'win' | 'lose' | 'ring' | 'thunder';
 
-export interface SfxOpts { vol?: number; pitch?: number; variant?: string; pan?: number }
+export interface SfxOpts { vol?: number; pitch?: number; variant?: string; pan?: number; slow?: number }
 
 const KEY = 'alien-pressure:mute';
 let ctx: AudioContext | null = null;
@@ -192,11 +192,13 @@ function sfxRaw(kind: Sfx, o: SfxOpts = {}) {
     case 'ring': tone(c, t + 0.15, 2.4, 3900, 3750, 0.03); break; // дзвін у вухах після близького вибуху
     case 'select': tone(c, t, 0.05, 900, 1100, 0.07); break;
     // перезарядка: магазин вынут — затвор — магазин вставлен
-    case 'reload': // за типом зброї: пістолет — коротко й дзвінко, гвинтівка — затвор, кулемет — стрічка
-      if (o.variant === 'pistol') { noise(c, t, 0.03, 0.28, 'highpass', 2800); tone(c, t + 0.12, 0.04, 2200, 1700, 0.1, 'square'); noise(c, t + 0.18, 0.04, 0.3, 'highpass', 2200); break; }
-      if (o.variant === 'rifle') { noise(c, t, 0.06, 0.3, 'bandpass', 1100); tone(c, t, 0.07, 700, 500, 0.12, 'square'); noise(c, t + 0.28, 0.07, 0.32, 'bandpass', 1400); tone(c, t + 0.28, 0.06, 900, 650, 0.12, 'square'); break; }
-      if (o.variant === 'mg') { pops(c, t, 7, 0.45, 0.22, 900, 2200); noise(c, t + 0.55, 0.08, 0.35, 'bandpass', 1000); tone(c, t + 0.55, 0.08, 500, 320, 0.14, 'square'); break; }
-      noise(c, t, 0.04, 0.3, 'highpass', 2000); tone(c, t, 0.05, 1800, 1400, 0.1, 'square'); noise(c, t + 0.2, 0.14, 0.2, 'bandpass', 1500); tone(c, t + 0.2, 0.1, 400, 300, 0.1, 'sawtooth'); noise(c, t + 0.42, 0.05, 0.35, 'highpass', 1500); tone(c, t + 0.42, 0.06, 1500, 1100, 0.12, 'square'); break;
+    case 'reload': { // у такт анімації (2 с): магазин виймають, вставляють, затвор; пістолет — дзвінко, кулемет — ще й стрічка
+      const k = o.slow ?? 1, a = t + 0.38 * k, b = t + 1.32 * k, d = t + 1.64 * k, hi = o.variant === 'pistol' ? 1.35 : o.variant === 'rifle' ? 0.6 : o.variant === 'mg' ? 0.5 : 1;
+      noise(c, a, 0.05, 0.28, 'highpass', 2000 * hi); tone(c, a, 0.05, 1500 * hi, 1100 * hi, 0.08, 'square');
+      if (o.variant === 'mg') pops(c, t + 0.8 * k, 6, 0.35, 0.2, 900, 2200);
+      noise(c, b, 0.06, 0.34, 'bandpass', 1500 * hi); tone(c, b, 0.07, 480 * hi, 300 * hi, 0.13, 'square');
+      noise(c, d, 0.05, 0.3, 'highpass', 1700 * hi); tone(c, d, 0.05, 1600 * hi, 1200 * hi, 0.1, 'square'); noise(c, d + 0.1 * k, 0.05, 0.34, 'highpass', 1500 * hi); tone(c, d + 0.1 * k, 0.06, 1100 * hi, 800 * hi, 0.12, 'square'); break;
+    }
     // шаги: мягкий глухой удар
     case 'step':
       if (o.variant === 'road') { noise(c, t, 0.05, 0.28, 'bandpass', 1500 + Math.random() * 600); tone(c, t, 0.04, 220, 120, 0.1); }

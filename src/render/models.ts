@@ -693,5 +693,5 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
   const arms: THREE.Object3D[] = [];
   inner.traverse(o => { if (/^UpperArm[._]?[LR]$/.test(o.name)) arms.push(o); });
   const neck = inner.getObjectByName('Neck') ?? undefined, torso = inner.getObjectByName('Torso') ?? undefined;
-  return { obj, inner, mixer, actions, arms, mod: [...arms, ...(rigL ? [rigL.lower] : []), ...(rigR && (agsRig || hold) ? [rigR.lower] : []), ...(neck ? [neck] : []), ...(torso ? [torso] : [])], neck, torso, look: 0, body: 0, rigL, rigR, hold, pose: { raise: 1, yaw: 0, kick: 0, free: 0, prone: 0 }, ags: agsRig, baseScale: inner.scale.x, armed: !!weapon };
+  return { obj, inner, mixer, actions, arms, mod: [...arms, ...(rigL ? [rigL.lower] : []), ...(rigR && (agsRig || hold) ? [rigR.lower] : []), ...(neck ? [neck] : []), ...(torso ? [torso] : [])], neck, torso, look: 0, body: 0, rigL, rigR, hold, pose: { raise: 1, yaw: 0, kick: 0, free: 0, prone: 0, reload: 0 }, ags: agsRig, baseScale: inner.scale.x, armed: !!weapon };
 }
