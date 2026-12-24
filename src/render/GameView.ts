@@ -23,6 +23,7 @@ import { Leaves } from './leaves';
 import { containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo } from './props';
 import { lodMeshes, lowGeo, shrubGeo, stoneGeo, treeGeo, updateLod } from './foliage';
 import { ruinWalls } from './ruins';
+import { cottage, cottageMaterial, WINDOW_GLOW } from './cottage';
 import { buildOutskirts, OUT_Y, VIEW } from './outskirts';
 import { compactGroups, mergeStatic } from './merge';
 import { buildBuilding, lampParts, roadMaterial, setWeatherVisuals, showFloors, STOREY, type BuildingObj } from './buildings';
@@ -628,44 +629,19 @@ export class GameView {
   private buildHouses() {
     const ruined = this.state.biome === 'ruins' || !!this.state.huge;
     const walls = [0xcfc3a8, 0xb8a58a, 0xd9cdb4, 0xa79883];
-    const frame = new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 0.9, flatShading: true }), trim = new THREE.MeshStandardMaterial({ color: 0x6e5a42, roughness: 1, flatShading: true });
     const stone = new THREE.MeshStandardMaterial({ color: 0x6a645a, roughness: 1, flatShading: true }), brick = new THREE.MeshStandardMaterial({ color: 0x7a4636, roughness: 1, flatShading: true });
-    const glassM = new THREE.MeshStandardMaterial({ color: 0x24303a, roughness: 0.25, metalness: 0.3 }), beam = new THREE.MeshStandardMaterial({ color: 0x2e2218, roughness: 1, flatShading: true });
-    const shutter = [0x3e5a3a, 0x5a3e2a, 0x3a4a62].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true }));
-    for (const q of [frame, trim, stone, brick, glassM, beam, ...shutter]) fireLit(snowTop(q, 0.7)); // однакові позначки — усе склеюється, як і раніше
+    const beam = new THREE.MeshStandardMaterial({ color: 0x2e2218, roughness: 1, flatShading: true });
+    for (const q of [stone, brick, beam]) fireLit(snowTop(q, 0.7)); // однакові позначки — усе склеюється, як і раніше
     this.state.houses.forEach((hs, i) => {
       const g = new THREE.Group();
-      const w = hs.w * 0.94, d = hs.h * 0.94, H = 1.7;
+      const w = hs.w * 0.94, d = hs.h * 0.94;
       g.position.set(hs.x + hs.w / 2, this.hy(hs.x, hs.y), hs.y + hs.h / 2);
-      const wall = new THREE.MeshStandardMaterial({ color: walls[i % 4], roughness: 1, flatShading: true }), wallAlt = new THREE.MeshStandardMaterial({ color: new THREE.Color(walls[i % 4]).multiplyScalar(0.82), roughness: 1, flatShading: true });
+      const wallAlt = new THREE.MeshStandardMaterial({ color: new THREE.Color(walls[i % 4]).multiplyScalar(0.82), roughness: 1, flatShading: true });
       const dark = new THREE.MeshStandardMaterial({ color: 0x2a2520, roughness: 1 });
-      for (const q of [wall, wallAlt, dark]) fireLit(snowTop(q, 0.7));
+      for (const q of [wallAlt, dark]) fireLit(snowTop(q, 0.7));
       const add = (m: THREE.Mesh, px: number, py: number, pz: number) => { m.position.set(px, py, pz); m.castShadow = m.receiveShadow = true; g.add(m); };
-      if (!ruined) {
-        add(new THREE.Mesh(new THREE.BoxGeometry(w, H, d), wall), 0, H / 2, 0);
-        const r = Math.hypot(w, d) / 2;
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(r * 1.12, 1.0, 4), fireLit(snowTop(new THREE.MeshStandardMaterial({ color: 0x8a3b2a, roughness: 1, flatShading: true }), 0.7)));
-        roof.rotation.y = Math.PI / 4;
-        roof.scale.set(w / (r * Math.SQRT2) * 1.08, 1, d / (r * Math.SQRT2) * 1.08);
-        add(roof, 0, H + 0.5, 0);
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.8, 0.06), dark), 0, 0.4, d / 2 + 0.02);
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.9, 0.05), frame), 0, 0.45, d / 2 + 0.005); // одвірок
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.22), stone), 0, 0.04, d / 2 + 0.1); // ґанок
-        add(new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.2, d + 0.06), stone), 0, 0.1, 0); // цоколь
-        for (const cx of [-1, 1]) for (const cz of [-1, 1]) add(new THREE.Mesh(new THREE.BoxGeometry(0.1, H, 0.1), trim), cx * (w / 2), H / 2, cz * (d / 2)); // кутові стовпи
-        const win = (px: number, pz: number, nx: number, nz: number) => { // вікно: скло, рама, підвіконня, віконниці
-          const ax = nz !== 0; // вікно вздовж осі x (на передній/задній стіні)
-          const bx = (sx: number, sy: number, sz: number) => new THREE.BoxGeometry(ax ? sx : sz, sy, ax ? sz : sx);
-          add(new THREE.Mesh(bx(0.42, 0.42, 0.04), frame), px + nx * 0.005, 1.0, pz + nz * 0.005);
-          add(new THREE.Mesh(bx(0.32, 0.32, 0.06), glassM), px + nx * 0.02, 1.0, pz + nz * 0.02);
-          add(new THREE.Mesh(bx(0.5, 0.05, 0.12), frame), px + nx * 0.05, 0.77, pz + nz * 0.05);
-          for (const s of [-1, 1]) add(new THREE.Mesh(bx(0.13, 0.4, 0.03), shutter[i % 3]), px + nx * 0.03 + (ax ? s * 0.3 : 0), 1.0, pz + nz * 0.03 + (ax ? 0 : s * 0.3));
-        };
-        for (const sx of [-w * 0.3, w * 0.3]) { win(sx, d / 2, 0, 1); win(sx, -d / 2, 0, -1); }
-        for (const sz of [-d * 0.28, d * 0.28]) { win(w / 2, sz, 1, 0); win(-w / 2, sz, -1, 0); }
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.7, 0.24), brick), w * 0.22, H + 0.6, -d * 0.18); // димар
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.3), stone), w * 0.22, H + 0.97, -d * 0.18);
-      } else {
+      if (!ruined) g.add(cottage(w, d, i + hs.x * 3 + hs.y, i + this.state.houses[0].x, this.sharedMat('cottage', cottageMaterial)));
+      else {
         // разрушенные стены разной высоты и обломки внутри
         const rw = ruinWalls(w, d, walls[i % 4], hs.x * 31 + hs.y * 17 + 1);
         rw.userData.keep = true; g.add(rw);
@@ -1033,7 +1009,7 @@ export class GameView {
       fl.forEach(([px, pz], i) => { fm.setMatrixAt(i, m4.compose(v.set(px, this.hs(px, pz), pz), q.identity(), sc.set(1, 0.8 + nhash(i, 5) * 0.6, 1))); fm.setColorAt(i, c.set(fc[i % 5])); });
       fm.computeBoundingSphere(); grp.add(fm);
     }
-    grp.add(...this.shrubs(x0, x1, z0, z1));
+    for (const o of this.shrubs(x0, x1, z0, z1)) grp.add(o);
     this.scene.add(grp);
     return grp;
   }
@@ -1396,7 +1372,7 @@ void main(){
         this.scene.add(blades); this.grassChunks.push(blades);
       }
     }
-    this.scene.add(...this.shrubs(0, n, 0, n)); // декоративні кущі
+    for (const o of this.shrubs(0, n, 0, n)) this.scene.add(o); // декоративні кущі
 
     // вода
     const tiles: [number, number][] = [];
@@ -2220,7 +2196,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     }
     this.nightAmt = mix(A.night, B.night);
     this.sun.shadow.intensity = 1 - 0.3 * this.nightAmt;
-    setWeatherVisuals(this.nightAmt, false);
+    WINDOW_GLOW.value = this.nightAmt; setWeatherVisuals(this.nightAmt, false);
     if (this.torch) this.torch.intensity = 75 * Math.min(1, this.nightAmt * 1.3);
   }
   /** Звуковая сцена: гулкость от плотности застройки вокруг камеры и фон дня/ночи. */
@@ -2242,7 +2218,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     if (!this.baseFog) this.baseFog = { color: fog.color.getHex(), near: fog.near, far: fog.far };
     const w = this.weatherOn ? this.getWeather() : 'clear';
     this.nightAmt = w === 'night' ? 1 : w === 'dusk' ? 0.3 : 0;
-    setWeatherVisuals(this.nightAmt, w === 'rain');
+    WINDOW_GLOW.value = this.nightAmt; setWeatherVisuals(this.nightAmt, w === 'rain');
     GROUND_WET.value = w === 'rain' ? 1 : 0;
     GROUND_SNOW.value = SNOW.value = w === 'snow' ? 1 : 0;
     if (this.grassMat) this.grassMat.visible = w !== 'snow'; // трава під снігом
