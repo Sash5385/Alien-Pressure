@@ -672,6 +672,7 @@ export class GameView {
     const has = new Set(keys);
     const bag = [0x9a8a62, 0x8c7d57, 0xa5956b].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1 }));
     const earth = new THREE.MeshStandardMaterial({ color: 0x5d4a30, roughness: 1, flatShading: true });
+    for (const q of [...bag, earth]) fireLit(snowTop(q));
     const wall = new THREE.MeshStandardMaterial({ color: 0x3e2f1e, roughness: 1 });
     const floor = new THREE.MeshBasicMaterial({ color: 0x1f160d });
     const wood = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 1 });
@@ -901,7 +902,7 @@ export class GameView {
     this.bushMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }); sway(this.bushMat, { amp: 0.025, h: 0.7, base: 0, oh: 0.7 }); fireLit(snowTop(this.bushMat));
     this.rockGeo = mkRock();
     this.rockMat = fireLit(snowTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true })));
-    this.boxMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+    this.boxMat = fireLit(snowTop(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 })));
     const tbs = (import.meta as any).env?.BASE_URL ?? '/', tlo = new THREE.TextureLoader();
     const wtex = tlo.load(`${tbs}tex/crate.jpg`); wtex.wrapS = wtex.wrapT = THREE.RepeatWrapping; wtex.colorSpace = THREE.SRGBColorSpace;
     const stex = tlo.load(`${tbs}tex/steel.jpg`); stex.wrapS = stex.wrapT = THREE.RepeatWrapping; stex.colorSpace = THREE.SRGBColorSpace;
@@ -1231,7 +1232,7 @@ float gl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(
 diffuseColor.rgb = mix(diffuseColor.rgb, uSand * (0.85 + 0.3 * diffuseColor.g) * (0.45 + ddet * 1.3), vSand);
 { float dry = smoothstep(0.4, 0.7, texture2D(tDirt, vW.xz * 0.017 + 0.53).r) * (1.0 - vSand); // суха трава плямами
   diffuseColor.rgb *= mix(vec3(1.0), vec3(1.1, 1.03, 0.8), dry * 0.45); }
-if (uSnow > 0.0) { float sn = smoothstep(0.3, 0.55, texture2D(tDirt, vW.xz * 0.07 + 0.21).r * 0.9 + 0.25 + texture2D(tDirt, vW.xz * 0.5).r * 0.15) * smoothstep(-0.25, -0.05, vW.y); // сніг: майже суцільно, проталини плямами, не на воді
+if (uSnow > 0.0) { float sn = smoothstep(0.3, 0.55, texture2D(tDirt, vW.xz * 0.07 + 0.21).r * 0.9 + 0.25 + texture2D(tDirt, vW.xz * 0.5).r * 0.15) * max(smoothstep(-0.36, -0.22, vW.y), step(min(min(vW.x, vW.z), min(${n.toFixed(1)} - vW.x, ${n.toFixed(1)} - vW.z)), 0.0)); // сніг: майже суцільно, проталини плямами, не на воді
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.64, 0.7) * (0.88 + 0.12 * ddet.r), sn * uSnow); }
 if (uFrost > 0.0) { float fz = smoothstep(0.24, 0.46, texture2D(tDirt, vW.xz * 0.045 + 0.7).r * 0.8 + gdet.g * 0.35) * smoothstep(-0.2, 0.0, vW.y); // іній плямами на світанку
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.66, 0.72), fz * uFrost * 0.42); }
@@ -1244,7 +1245,7 @@ float lvl = -0.3 + 0.045 * sin(uTime * 1.3 + vW.x * 2.1 + vW.z * 1.6) + 0.02 * s
 float dw = vW.y - lvl, wet = (1.0 - smoothstep(0.0, 0.14, dw)) * smoothstep(-0.6, -0.3, vW.y);
 diffuseColor.rgb *= 1.0 - 0.28 * wet; // мокрий пісок темніший біля води
 float brk = smoothstep(0.35, 0.75, texture2D(tDirt, vW.xz * 1.3 + vec2(uTime * 0.03, 0.0)).r * 1.6); // піна рвана, не суцільна смуга
-float foam = (1.0 - smoothstep(0.0, 0.025, abs(dw - 0.01))) * smoothstep(-0.6, -0.3, vW.y) * brk;
+float foam = (1.0 - uSnow) * (1.0 - smoothstep(0.0, 0.025, abs(dw - 0.01))) * smoothstep(-0.6, -0.3, vW.y) * brk;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 0.96), foam * 0.45);
 float pud = 0.0;
 if (uCloud > 0.0) { vec2 cu = vW.xz * 0.022 + vec2(uTime * 0.0055, uTime * 0.0028); float cs = smoothstep(0.45, 0.7, texture2D(tDirt, cu).r * 0.6 + texture2D(tDirt, cu * 2.3 + 0.37).r * 0.5); diffuseColor.rgb *= 1.0 - 0.22 * cs * uCloud; } // тіні хмар пливуть за вітром
@@ -1264,6 +1265,7 @@ if (uWet > 0.0) { // дощ: усе темніше й глянцевіше, у �
     outer.rotation.x = -Math.PI / 2;
     outer.position.set(n / 2, -0.75, n / 2);
     outer.receiveShadow = true;
+    snowTop(outer.material);
     this.scene.add(outer);
     const skyU = {
       top: { value: new THREE.Color(pal.top) }, mid: { value: new THREE.Color(pal.top) }, hor: { value: new THREE.Color(pal.hor) },
@@ -1493,6 +1495,7 @@ void main(){
       band.position.y = 0.4; band.castShadow = true;
       const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.03, 14), new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.6 }));
       lid.position.y = 0.76; lid.castShadow = true;
+      for (const q of [body, band, lid]) fireLit(snowTop(q.material));
       g.add(body, band, lid);
       mergeStatic(g); // 3 → 1 виклик відмальовки
       this.scene.add(g);
@@ -1504,6 +1507,7 @@ void main(){
   private buildBridges() {
     const wood = new THREE.MeshStandardMaterial({ color: 0x8a6a42, roughness: 1 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x5a4328, roughness: 1 });
+    fireLit(snowTop(wood)); fireLit(snowTop(dark));
     for (const b of this.state.bridges) {
       const g = new THREE.Group();
       g.position.set(b.x + 0.5, 0.07 + this.hy(b.x, b.y), b.y + 0.5);
@@ -1947,9 +1951,22 @@ void main(){
   /** Брижі води: другий шар тієї ж текстури, повернутий і зсунутий у часі — візерунок «живе», а не просто їде. */
   private ripple(mat: THREE.MeshStandardMaterial) {
     mat.onBeforeCompile = sh => {
-      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uSkyRef = GROUND_SKY;
+      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uSkyRef = GROUND_SKY; sh.uniforms.uSnow = GROUND_SNOW;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vIW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvIW = (modelMatrix * vec4(position, 1.0)).xz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec3 uSkyRef;')
+        .replace('#include <common>', `#include <common>
+uniform float uTime; uniform vec3 uSkyRef; uniform float uSnow; varying vec2 vIW;
+float ih(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float in2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ih(i), ih(i + vec2(1, 0)), f.x), mix(ih(i + vec2(0, 1)), ih(i + vec2(1, 1)), f.x), f.y); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+#ifdef USE_COLOR
+if (uSnow > 0.0) { // зима: темна холодна вода, від берегів — нерухома крига з тріщинами
+  float shal = clamp((vColor.r - 0.72) / 0.5, 0.0, 1.0), e = shal + (in2(vIW * 1.3) - 0.5) * 0.45 + (in2(vIW * 4.0) - 0.5) * 0.15;
+  float ice = smoothstep(0.42, 0.47, e), rim = ice * (1.0 - smoothstep(0.47, 0.56, e));
+  float cr = 1.0 - smoothstep(0.0, 0.035, abs(in2(vIW * 1.7 + 9.0) - 0.5));
+  vec3 ic = mix(vec3(0.34, 0.44, 0.52), vec3(0.56, 0.61, 0.67), smoothstep(0.35, 0.7, in2(vIW * 2.2 + 4.0))) * (1.0 - 0.3 * cr) + rim * 0.12;
+  diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.24, 0.25, 0.27), ic, ice); diffuseColor.a = mix(diffuseColor.a, 0.97, ice); }
+#endif`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   { float fres = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.5); // відбиття неба: сильніше під кутом
     totalEmissiveRadiance += uSkyRef * 0.35 * fres * fres; }`)

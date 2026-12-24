@@ -1,7 +1,7 @@
 /** Розбитий корабель-«крапля»: корпус під нахилом, носом у землю, тріщини світяться, уламки й опалена воронка довкола.
  *  Займає клітинки з look 'ship' (повне укриття, не руйнується). */
 import * as THREE from 'three';
-import { WIND } from './wind';
+import { fireLit, snowTop, WIND } from './wind';
 
 const HULL_GLSL = (sh: THREE.WebGLProgramParametersWithUniforms) => {
   sh.uniforms.uT = WIND.uTime;
@@ -25,7 +25,7 @@ export function buildShip(len: number, wid: number, quality: 'low' | 'mid' | 'hi
   for (let i = 0; i <= 24; i++) { const t = i / 24, y = -0.5 + t; const r = Math.sin(Math.PI * Math.pow(t, 0.75)) * (0.55 - 0.25 * t) + 0.01; prof.push(new THREE.Vector2(r, y)); }
   const hullGeo = new THREE.LatheGeometry(prof, quality === 'low' ? 18 : 32);
   const hullMat = new THREE.MeshStandardMaterial({ color: 0x6a7280, roughness: 0.35, metalness: 0.75 });
-  hullMat.onBeforeCompile = HULL_GLSL; hullMat.customProgramCacheKey = () => 'shiphull';
+  hullMat.onBeforeCompile = HULL_GLSL; hullMat.customProgramCacheKey = () => 'shiphull'; fireLit(snowTop(hullMat, 0.6)); // похилий гладкий борт — сніг лише зверху
   const hull = new THREE.Mesh(hullGeo, hullMat);
   hull.scale.set(wid * 0.95, len * 1.05, wid * 0.62); // лежить на боці: довга вісь — уздовж карти
   hull.rotation.set(0, 0, -Math.PI / 2 + 0.22); // ніс униз, у землю
@@ -52,6 +52,7 @@ export function buildShip(len: number, wid: number, quality: 'low' | 'mid' | 'hi
   for (let i = 0; i < 14; i++) { const a = i * 2.4, rr = 0.55 + (i % 4) * 0.12;
     const m = new THREE.Mesh(new THREE.TetrahedronGeometry(0.12 + (i % 3) * 0.06, 0), scrap);
     m.position.set(Math.cos(a) * len * rr * 0.75, 0.05, Math.sin(a) * wid * rr * 1.05); m.rotation.set(i, i * 2, i * 3); m.castShadow = true; g.add(m); }
+  for (const q of [finMat, dirt, scrap]) fireLit(snowTop(q));
   // опалена воронка: темна пляма з м'яким краєм
   const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c2 = cv.getContext('2d')!;
   const grd = c2.createRadialGradient(64, 64, 8, 64, 64, 64); grd.addColorStop(0, 'rgba(20,14,10,.85)'); grd.addColorStop(0.6, 'rgba(30,22,14,.55)'); grd.addColorStop(1, 'rgba(30,22,14,0)');

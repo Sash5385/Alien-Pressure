@@ -70,7 +70,11 @@ export function snowTop<M extends THREE.Material>(m: M, k = 1): M {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowTop;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 if (uSnowTop > 0.0) { float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
-  float sn = smoothstep(${(0.35 + (1 - k) * 0.3).toFixed(2)}, ${(0.7 + (1 - k) * 0.2).toFixed(2)}, up) * uSnowTop; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.72), sn); }`); };
+  float sn = smoothstep(${(0.35 + (1 - k) * 0.3).toFixed(2)}, ${(0.7 + (1 - k) * 0.2).toFixed(2)}, up) * uSnowTop; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.72), sn);
+#ifdef STANDARD
+  metalnessFactor *= 1.0 - sn; roughnessFactor = mix(roughnessFactor, 1.0, sn); // сніг матовий і на металі
+#endif
+}`); };
   m.customProgramCacheKey = () => pk() + '|snow';
   return m;
 }
