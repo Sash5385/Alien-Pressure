@@ -5,7 +5,7 @@ import { openDoorAt } from './doors';
 import { autoPickup, encumbrance, randomWeapon } from './inventory';
 import { wallKey } from '../render/buildings';
 import type { GameState, LaunchKind, Stance, Unit } from './types';
-import { houseType } from './types';
+import { houseType, isWreck } from './types';
 import { catOf } from './catalog';
 import { smokeTick, thermalAt } from './smoke';
 import { WEAPONS } from './weapons';
@@ -227,7 +227,8 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
   let broken: ShotResult['broken'];
   if (a.kind === 'heavy') {
     const cs = coverSource(s, a, t);
-    if (cs && !cs.trench && s.look[cs.y][cs.x] !== 'rock' && s.look[cs.y][cs.x] !== 'well' && s.look[cs.y][cs.x] !== 'house' && s.look[cs.y][cs.x] !== 'ship') { s.cover[cs.y][cs.x] = 'none'; broken = { x: cs.x, y: cs.y }; }
+    if (cs && !cs.trench && s.look[cs.y][cs.x] === 'car') igniteCar(s, cs.x, cs.y, a.id); // авто не ламається, а загоряється
+    else if (cs && !cs.trench && s.look[cs.y][cs.x] !== 'rock' && s.look[cs.y][cs.x] !== 'well' && s.look[cs.y][cs.x] !== 'house' && s.look[cs.y][cs.x] !== 'ship') { s.cover[cs.y][cs.x] = 'none'; broken = { x: cs.x, y: cs.y }; }
   }
   const ptxt = part ? ` [${PART_NAME[part]}${part === 'head' && headSave ? ' — важке поранення' : part === 'head' && killed ? ' — смерть' : part !== 'head' && part !== 'torso' ? (part.startsWith('arm') ? ' — рука виведена' : ' — нога виведена') : part === 'torso' ? ' — уповільнення' : ''}]` : '';
   const wtxt = ptxt + (wound === 'bleed' ? ', кровотеча' : wound === 'fracture' ? ', перелом' : '');
@@ -663,9 +664,10 @@ export function blast(s: GameState, owner: Unit | null, x: number, y: number, la
       living(s, 'human').forEach(h => shift(h, 4));
     }
   }
-  const broken: GrenadeResult['broken'] = [];
+  const broken: GrenadeResult['broken'] = [], hot: { x: number; y: number }[] = [];
   for (let cy = Math.max(0, Math.floor(y - 1.5)); cy <= Math.min(s.size - 1, Math.ceil(y + 1.5)); cy++) {
     for (let cx = Math.max(0, Math.floor(x - 1.5)); cx <= Math.min(s.size - 1, Math.ceil(x + 1.5)); cx++) {
+      if (s.look[cy][cx] === 'car' && s.cover[cy][cx] !== 'none') { if (fl === 0 && !opts?.noFire && Math.hypot(cx - x, cy - y) <= Math.min(1.5, R) && !igniteCar(s, cx, cy, owner?.id ?? 0) && carFireAt(s, cx, cy)) hot.push({ x: cx, y: cy }); continue; }
       if (s.cover[cy][cx] === 'half' && s.look[cy][cx] !== 'rock' && Math.hypot(cx - x, cy - y) <= Math.min(1.5, R)) { s.cover[cy][cx] = 'none'; broken.push({ x: cx, y: cy }); }
     }
   }
@@ -706,6 +708,7 @@ export function blast(s: GameState, owner: Unit | null, x: number, y: number, la
   for (const b of [...s.barrels]) {
     if (Math.hypot(b.x - x, b.y - y) <= R + 0.1 && !(b.x === x && b.y === y) && s.barrels.includes(b)) chain.push(detonateBarrel(s, owner, b.x, b.y));
   }
+  for (const c of hot) if (carFireAt(s, c.x, c.y)) chain.push(detonateCar(s, owner, c.x, c.y)); // авто, що вже горіло, вибухає одразу
   // огонь: в лесу и у воды горит трава, в руинах — только разлитое топливо бочек
   const ignited: GrenadeResult['ignited'] = [];
   if ((oil || s.biome !== 'ruins') && !opts?.noFire) {
@@ -920,6 +923,28 @@ export function detonateBarrel(s: GameState, owner: Unit | null, x: number, y: n
   s.barrels = s.barrels.filter(b => !(b.x === x && b.y === y));
   s.cover[y][x] = 'none';
   return blast(s, owner, x, y, 'Вибух бочки', true);
+}
+
+// --- авто: від вибуху загоряється, за кілька секунд (або за хід) вибухає й лишає остов ---
+export const CAR_SECS = 6;
+export const carFireAt = (s: GameState, x: number, y: number) => s.carFires?.find(c => c.x === x && c.y === y);
+/** Клітинку накриє вибухом палаючого авто. */
+export const carDanger = (s: GameState, x: number, y: number) => !!s.carFires?.some(c => Math.hypot(c.x - x, c.y - y) <= BLAST);
+export function igniteCar(s: GameState, x: number, y: number, by: number): boolean {
+  if (s.look[y]?.[x] !== 'car' || s.cover[y][x] === 'none' || isWreck(s, x, y) || carFireAt(s, x, y)) return false;
+  (s.carFires ??= []).push({ x, y, by, at: s.rt ? s.rt.clock + CAR_SECS : s.turnNo + (s.turn === 'human' ? 1 : 2) }); // покроково — обидві сторони встигають відійти
+  log(s, `Авто горить! Вибухне ${s.rt ? `за ${CAR_SECS} с` : 'за хід'} — відійдіть.`);
+  return true;
+}
+export function detonateCar(s: GameState, owner: Unit | null, x: number, y: number): GrenadeResult {
+  s.carFires = s.carFires?.filter(c => c.x !== x || c.y !== y); (s.wrecks ??= []).push({ x, y });
+  return blast(s, owner, x, y, 'Вибух авто', true);
+}
+/** Авто, яким час вибухати. */
+export function tickCars(s: GameState): GrenadeResult[] {
+  const now = s.rt ? s.rt.clock : s.turnNo, out: GrenadeResult[] = [];
+  for (const c of [...(s.carFires ?? [])]) if (c.at <= now && carFireAt(s, c.x, c.y) && s.status === 'playing') out.push(detonateCar(s, s.units.find(u => u.id === c.by) ?? null, c.x, c.y));
+  return out;
 }
 
 export const barrelAt = (s: GameState, x: number, y: number) => s.barrels.find(b => b.x === x && b.y === y);

@@ -1,9 +1,11 @@
 // Автотести бойової й кампанійної логіки: `npm test` (node:test + tsx).
+import { runAlienTurn } from '../src/game/ai';
+import { carRoll, isWreck } from '../src/game/types';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMission } from '../src/game/mission';
 import { findPath } from '../src/game/pathfinding';
-import { canFire, hitChance, hitParts, immobile, living, moveRange, blast, coverSource, CRATER_COVER, CRATER_MAX, craterAt, isFlanked, placeTraps, shoot, trapStep } from '../src/game/combat';
+import { canFire, hitChance, hitParts, immobile, living, moveRange, blast, coverSource, CRATER_COVER, CRATER_MAX, craterAt, isFlanked, CAR_SECS, carDanger, igniteCar, tickCars, placeTraps, shoot, trapStep } from '../src/game/combat';
 import { CATALOG } from '../src/game/catalog';
 import { bagOf } from '../src/game/inventory';
 import { dailyCampaign, finishMission, nameCommander, newCampaign } from '../src/game/campaign';
@@ -187,4 +189,26 @@ test('криниця: стоїть біля хати, пів-укриття, м�
     }
   }
   assert.ok(wells > 10, `криниць: ${wells}`);
+});
+
+/** Відкрите поле з двома цілими авто на відстані d. */
+const parking = (d: number) => { const s = mission(); s.units.forEach(u => { u.x = 1; u.y = 1; }); for (let y = 0; y < s.size; y++) for (let x = 0; x < s.size; x++) { s.cover[y][x] = 'none'; s.look[y][x] = ''; s.terrain[y][x] = 'ground'; s.height[y][x] = 0; } s.barrels = []; s.houses = [];
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) if (carRoll(x, y) < 0.78 && carRoll(x + d, y) < 0.78) { for (const c of [x, x + d]) { s.cover[y][c] = 'half'; s.look[y][c] = 'car'; } return { s, x, y }; } throw new Error('немає місця'); };
+
+test('авто: загоряється, вибухає в строк, підпалює сусіднє й лишає остов', () => {
+  const { s, x, y } = parking(1); s.rt = { speed: 1, paused: false, clock: 100, pulseAt: 0, planAt: 0, auto: true } as never;
+  blast(s, null, x - 1, y, 'тест'); assert.equal(s.carFires?.length, 1); assert.equal(s.cover[y][x], 'half');
+  s.rt!.clock += CAR_SECS - 0.1; assert.equal(tickCars(s).length, 0);
+  s.rt!.clock += 0.2; assert.equal(tickCars(s).length, 1);
+  assert.ok(isWreck(s, x, y)); assert.equal(s.cover[y][x], 'half'); assert.equal(s.look[y][x], 'car');
+  assert.deepEqual(s.carFires!.map(c => c.x), [x + 1]); // черга сусіднього
+  blast(s, null, x + 2, y, 'тест'); assert.equal(s.carFires!.length, 0); assert.ok(isWreck(s, x + 1, y)); // друге влучання — вибух одразу
+  assert.equal(igniteCar(s, x, y, 0), false); blast(s, null, x - 1, y, 'тест'); assert.equal(s.cover[y][x], 'half'); // остов не горить і не ламається
+});
+
+test('авто: прибулець тікає із зони вибуху, покроково лишається час', async () => {
+  const { s, x, y } = parking(5); const a = living(s, 'alien').find(u => !u.static)!, h = living(s, 'human')[0]; s.units = [h, a]; h.x = 2; h.y = 40; a.x = x - 1; a.y = y; a.alert = true; a.dormant = false; a.ap = a.maxAp;
+  s.turn = 'human'; igniteCar(s, x, y, h.id); assert.ok(carDanger(s, a.x, a.y)); assert.equal(tickCars(s).length, 0);
+  s.turn = 'alien'; await runAlienTurn(s, { moved: async () => {}, shot: async () => {}, blast: async () => {}, alerted: () => {} } as never);
+  assert.ok(!carDanger(s, a.x, a.y)); s.turnNo += 1; const hp = a.hp; assert.equal(tickCars(s).length, 1); assert.equal(a.hp, hp);
 });

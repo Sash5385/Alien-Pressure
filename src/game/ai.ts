@@ -1,6 +1,6 @@
 import { bldgAt, flOf } from './floors';
 import { openDoorAt } from './doors';
-import { craterAt, alienSees, blast, BLAST, los, moveRange, canFire, hurtN, canPsi, faceToward, GRENADE_RANGE, digIn, hitChance, isFlanked, log, peekShot, peekTile, suppress, trenchAt, triggerMine, living, psiAttack, raiseAlert, rand, reactions, reload, shoot, type ShotResult } from './combat';
+import { carDanger, craterAt, alienSees, blast, BLAST, los, moveRange, canFire, hurtN, canPsi, faceToward, GRENADE_RANGE, digIn, hitChance, isFlanked, log, peekShot, peekTile, suppress, trenchAt, triggerMine, living, psiAttack, raiseAlert, rand, reactions, reload, shoot, type ShotResult } from './combat';
 import { findPath, reachable } from './pathfinding';
 import type { GameState, Unit } from './types';
 import type { GrenadeResult } from './combat';
@@ -154,6 +154,12 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
       if (u.hp <= 0 || s.status !== 'playing') break;
     }
   };
+  // поруч горить авто — геть із зони вибуху, найближча безпечна клітинка (краще з укриттям)
+  if (!u.static && (u.fl ?? 0) === 0 && u.ap > 0 && carDanger(s, u.x, u.y)) {
+    let out: [number, number] | null = null, bd = Infinity;
+    for (const k of reachable(s, u.x, u.y, moveRange(u)).keys()) { const [x, y] = k.split(',').map(Number); if (carDanger(s, x, y)) continue; const d = Math.hypot(x - u.x, y - u.y) - (hasCover(s, x, y) ? 1 : 0); if (d < bd) { bd = d; out = [x, y]; } }
+    if (out) { u.ap -= 1; u.stance = 'stand'; await walk(out); return 'next'; }
+  }
 
   // ——— отход с боем: стреляем и отходим, один боец прикрывает ———
   if (mode === 'retreat') {
@@ -201,7 +207,7 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
     let bestC: [number, number] | null = null, bc = Infinity;
     for (const k of reachable(s, u.x, u.y, Math.min(moveRange(u), 4)).keys()) {
       const [x, y] = k.split(',').map(Number);
-      if ((x === u.x && y === u.y) || (!hasCover(s, x, y) && !craterAt(s, x, y))) continue;
+      if ((x === u.x && y === u.y) || carDanger(s, x, y) || (!hasCover(s, x, y) && !craterAt(s, x, y))) continue;
       const ghost = { ...u, x, y };
       const seen = humans.filter(t => score(s, ghost, t) !== null).length;
       if (!seen) continue; // з укриття має лишатися лінія вогню
@@ -262,7 +268,7 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
     const flank = H.some(t => hitChance(s, ghost, t) !== null && isFlanked(s, ghost, t));
     const cov = hasCover(s, x, y);
     const sc = ideal(u, nearT) - (seen ? 3 : 0) - (cov ? (bound ? 3.5 : 1.5) : 0) - (flank && idx % 2 === 1 ? 2.5 : 0) - s.height[y][x] * (u.kind === 'sniper' ? 1.5 : 0.7) - (trenchAt(s, x, y) ? 2 : !cov && craterAt(s, x, y) ? 1 : 0) - (near < 16 && (u.kind === 'trooper' || u.kind === 'heavy') && bldgAt(s, x, y) >= 0 ? 2 : 0); // здания — укрытие и позиция у окон
-    const sc2 = sc + (foc && n >= 2 ? 0.25 * Math.hypot(x - px, y - py) : 0);
+    const sc2 = sc + (carDanger(s, x, y) ? 9 : 0) + (foc && n >= 2 ? 0.25 * Math.hypot(x - px, y - py) : 0);
     cands.push({ p: [x, y], sc: sc2 });
   }
   cands.sort((a, b) => a.sc - b.sc);

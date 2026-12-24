@@ -1,7 +1,7 @@
 import { newRec, recFrame, Replay, type Rec } from './Replay';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { runAlienTurn } from './game/ai';
-import { breachTile, setBreach, fireBreach, setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
+import { tickCars, breachTile, setBreach, fireBreach, setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
 import { CLASSES } from './game/classes';
 import type { GameState, Unit } from './game/types';
 import { btn, cta, glass, loadUi, saveUi, UI_NAMES, UI_SCALES, VERSION } from './ui';
@@ -440,7 +440,8 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
     if (s.status === 'playing') {
       s.turnNo += 1;
       log(s, `— Хід ${s.turnNo} —`);
-      startHumanTurn(s);
+      for (const r of tickCars(s)) await view.current!.blastFx(r);
+      if (s.status === 'playing') startHumanTurn(s);
       sfx('turnPlayer');
       if (s.fires.length) setTimeout(() => sfx('fire'), 400);
       if (living(s, 'human').some(u => u.panic)) setTimeout(() => sfx('panic'), 500);

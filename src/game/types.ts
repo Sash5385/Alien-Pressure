@@ -156,6 +156,8 @@ export interface GameState {
   bldgs?: import('../render/buildings').BuildingSpec[]; // будівлі з поверхами (великі карти)
   locName?: string;
   trenches: { x: number; y: number }[]; // окопы
+  carFires?: { x: number; y: number; at: number; by: number }[]; // авто горить: at — секунда (реальний час) або хід вибуху, by — хто підпалив
+  wrecks?: { x: number; y: number }[]; // остови підірваних авто
   craters?: { x: number; y: number; r: number }[]; // вирви від вибухів: слабке укриття з усіх боків
   terrain: Terrain[][]; // вода непроходима, но не мешает видеть и стрелять
   biome: Biome;
@@ -216,3 +218,7 @@ export interface GameState {
   defendName?: string; // название варианта обороны
   undo?: { id: number; x: number; y: number; ap: number; stance: Stance; overwatch: boolean; facing: number; fp: string; vis: number }; // отмена последнего хода
 }
+
+/** 0..1 — яке авто стоїть у клітинці (до 0.78 — ціле, далі — згоріле з самого початку). */
+export const carRoll = (x: number, y: number) => { let h = (Math.imul(x * 5 + 2, 374761393) + Math.imul(y * 3 + 7, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+export const isWreck = (s: GameState, x: number, y: number) => carRoll(x, y) >= 0.78 || !!s.wrecks?.some(w => w.x === x && w.y === y);

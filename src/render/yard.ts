@@ -82,18 +82,19 @@ float kn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   vec3 soot = vec3(0.012, 0.011, 0.01), dirt = mix(vec3(0.075, 0.05, 0.03), vec3(0.17, 0.12, 0.075), g);
   diffuseColor.rgb = mix(mix(soot, dirt * 0.55, smoothstep(0.08, 0.4, r + (g - 0.5) * 0.12)), dirt, smoothstep(0.34, 0.46, r)); // дно закіптюжене, вал — свіжа земля
   diffuseColor.rgb = mix(diffuseColor.rgb, soot * 2.0, smoothstep(0.5, 0.62, r) * 0.75);
-  diffuseColor.a = max(1.0 - smoothstep(0.5, 0.62, r + (g - 0.5) * 0.16), smoothstep(1.0, 0.45, r + (1.0 - ray) * 0.42) * 0.85) * smoothstep(1.0, 0.9, r) * vColor.r; }`);
+  diffuseColor.a = max(1.0 - smoothstep(0.5, 0.62, r + (g - 0.5) * 0.16), smoothstep(1.0, 0.45, r + (1.0 - ray) * 0.42) * 0.85) * smoothstep(1.0, 0.9, r) * vColor.r;
+  if (vColor.b > 0.5) { diffuseColor.rgb = soot * (1.0 + g); diffuseColor.a = smoothstep(0.95, 0.15, r + (1.0 - ray) * 0.42) * (0.75 + 0.25 * g) * 0.88; } }`);
   };
   return fireLit(m);
 }
 /** Вирва радіуса r: диск за рельєфом із піднятим валом; нормалі чаші — глибину видно без ями в землі. */
-export function craterGeo(cx: number, cz: number, r: number, y: (x: number, z: number) => number, seed: number): THREE.BufferGeometry {
+export function craterGeo(cx: number, cz: number, r: number, y: (x: number, z: number) => number, seed: number, flat = false): THREE.BufferGeometry { // flat — лише кіптява на твердому
   const RN = 12, SN = 30, pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [], n = new THREE.Vector3();
-  const lip = (t: number, a: number) => 0.085 * r * Math.exp(-(((t - 0.46) / 0.075) ** 2)) * (0.75 + 0.45 * Math.sin(a * 3 + seed) * Math.sin(a * 5 + seed * 2));
+  const lip = (t: number, a: number) => flat ? 0 : 0.085 * r * Math.exp(-(((t - 0.46) / 0.075) ** 2)) * (0.75 + 0.45 * Math.sin(a * 3 + seed) * Math.sin(a * 5 + seed * 2));
   for (let i = 0; i <= RN; i++) for (let j = 0; j <= SN; j++) {
     const t = i / RN, a = j / SN * Math.PI * 2, wob = 1 + 0.08 * Math.sin(a * 2 + seed) + 0.05 * Math.sin(a * 5 + seed * 3), x = Math.cos(a) * t * r * wob, z = Math.sin(a) * t * r * wob;
-    pos.push(x, y(cx + x, cz + z) + 0.018 + lip(t, a), z); uv.push(Math.cos(a) * t, Math.sin(a) * t); col.push(1, (seed % 97) / 100, 0);
-    const sl = t < 0.44 ? -1.25 * Math.sin(t / 0.44 * Math.PI) : 1.0 * Math.max(0, 1 - Math.abs(t - 0.53) / 0.1); // нахил: усередину чаші, далі — назовні валу
+    pos.push(x, y(cx + x, cz + z) + 0.018 + lip(t, a), z); uv.push(Math.cos(a) * t, Math.sin(a) * t); col.push(1, (seed % 97) / 100, flat ? 1 : 0);
+    const sl = flat ? 0 : t < 0.44 ? -1.25 * Math.sin(t / 0.44 * Math.PI) : 1.0 * Math.max(0, 1 - Math.abs(t - 0.53) / 0.1); // нахил: усередину чаші, далі — назовні валу
     n.set(Math.cos(a) * sl, 1, Math.sin(a) * sl).normalize(); nor.push(n.x, n.y, n.z);
     if (i < RN && j < SN) { const p = i * (SN + 1) + j, q = p + SN + 1; idx.push(p, p + 1, q, p + 1, q + 1, q); }
   }

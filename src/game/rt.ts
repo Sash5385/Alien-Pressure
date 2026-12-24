@@ -2,7 +2,7 @@ import { alienIter, planGroups, type AiHooks, type AiSt, type Grp } from './ai';
 import { bldgAt, climb, flOf, stairPos } from './floors';
 import { encumbrance } from './inventory';
 import { openDoorAt } from './doors';
-import { trapStep, checkEnd, immobile, slowMul, hitChance, humanPulse, isVisible, living, log, peekShot, peekTile, reload, shoot, type ShotResult, updateVision } from './combat';
+import { tickCars, trapStep, checkEnd, immobile, slowMul, hitChance, humanPulse, isVisible, living, log, peekShot, peekTile, reload, shoot, type ShotResult, updateVision } from './combat';
 import { reinforce } from './mission';
 import { DAY_SECONDS } from './tod';
 import { findPath, reachable } from './pathfinding';
@@ -174,6 +174,7 @@ export function rtTick(s: GameState, dt: number, hooks: RtHooks) {
       checkEnd(s);
       if (s.status !== 'playing') return;
     }
+    for (const r of tickCars(s)) void hooks.blast?.(r)?.catch(() => {});
     if (rt.clock - rt.planAt >= 1) { rt.planAt = rt.clock; plan = planGroups(s); }
     for (const u of living(s, 'human')) if (u.ap === u.maxAp && (u.cd ?? 0) <= 0) humanThink(s, u, hooks);
     for (const u of living(s, 'alien')) {

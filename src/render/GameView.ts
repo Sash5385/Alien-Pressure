@@ -9,7 +9,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { STEP, houseType, type GameState, type Unit } from '../game/types';
+import { STEP, carRoll, isWreck, houseType, type GameState, type Unit } from '../game/types';
 import { craterAt, CRATER_MAX, hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
 import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
 import { Particles, collapseDust, explosionFx, fireEmit } from './fx';
@@ -534,7 +534,9 @@ export class GameView {
       }
       const tt = this.clock.elapsedTime;
       for (const g of this.fireMeshes.values()) { // полум'я частинками (без окремих ламп: зміна кількості світла гальмує телефон)
-        fireEmit(this.fxA, this.fxN, g.position.x, g.position.y, g.position.z, this.quality === 'low' ? dt * 0.45 : this.quality === 'mid' ? dt * 0.75 : dt); // на слабкій графіці — менше частинок
+        fireEmit(this.fxA, this.fxN, g.position.x, g.position.y, g.position.z, this.quality === 'low' ? dt * 0.45 : this.quality === 'mid' ? dt * 0.75 : dt);
+        const at = g.userData.at as number | undefined; if (at !== undefined) { const left = this.state.rt ? Math.max(0, at - this.state.rt.clock) : 3, k = 0.5 + 0.5 * Math.sin(tt * (left < 2 ? 22 : left < 4 ? 12 : 6)); ((g.children[1] as THREE.Mesh).material as THREE.Material).opacity = 0.35 + 0.6 * k; ((g.children[0] as THREE.Mesh).material as THREE.Material).opacity = 0.08 + 0.16 * k; } // що ближче вибух, то частіше блимає
+        // на слабкій графіці — менше частинок
       }
       if (this.embers.length) { const now = this.clock.elapsedTime; this.embers = this.embers.filter(e => { const k = (now - e.t0) / e.life; if (k >= 1) return false; fireEmit(this.fxA, this.fxN, e.x, e.y, e.z, dt * 0.22 * (1 - k) * (this.quality === 'low' ? 0.5 : 1)); return true; }); } // трава тліє після вибуху
       if (!this.fxA.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
@@ -689,9 +691,9 @@ export class GameView {
   /** Вирва від вибуху: чаша з валом землі, кіптява променями; старі поступаються новим. */
   private crater(x: number, z: number, r: number) {
     const s = this.state, i = Math.floor(x), j = Math.floor(z); if (s.terrain[j]?.[i] === 'water' || s.bridges.some(b => b.x === i && b.y === j)) return;
-    const hard = !!s.roadm?.[j * s.size + i] || !!s.bidx?.[j * s.size + i]; if (hard) { this.decal(x, z, 0x121210, r * 0.7, 0.55); return; } // асфальт і підлога — лише кіптява
-    const seed = i * 7 + j * 13 + this.craters.length, y = (a: number, b: number) => this.hs(a, b), m = new THREE.Mesh(craterGeo(x, z, r, y, seed), this.sharedMat('crater', craterMaterial)); m.position.set(x, 0, z); m.receiveShadow = true; m.renderOrder = -1;
-    if (this.quality !== 'low') { const c = clods(x, z, r, y, seed, this.sharedMat('bare', bareMaterial)); c.castShadow = false; m.add(c); }
+    const hard = !!s.roadm?.[j * s.size + i] || !!s.bidx?.[j * s.size + i]; // асфальт і підлога — лише кіптява
+    const up = !hard ? 0 : s.bidx?.[j * s.size + i] ? 0.11 : ROAD_Y, seed = i * 7 + j * 13 + this.craters.length, y = (a: number, b: number) => this.hs(a, b) + up, m = new THREE.Mesh(craterGeo(x, z, r, y, seed, hard), this.sharedMat('crater', craterMaterial)); m.position.set(x, 0, z); m.receiveShadow = true; m.renderOrder = -1;
+    if (this.quality !== 'low' && !hard) { const c = clods(x, z, r, y, seed, this.sharedMat('bare', bareMaterial)); c.castShadow = false; m.add(c); }
     const drop = (k: number) => { if (k < 0) return; const o = this.craters.splice(k, 1)[0]; this.scene.remove(o); o.traverse(q => (q as THREE.Mesh).geometry?.dispose()); }, cell = (o: THREE.Object3D) => craterAt(s, Math.floor(o.position.x), Math.floor(o.position.z));
     drop(this.craters.findIndex(o => o.position.distanceTo(m.position) < 0.1));
     this.scene.add(m); this.craters.push(m); this.clearPlants(x, z, r * 0.62);
@@ -1015,7 +1017,7 @@ export class GameView {
     for (let y = z0; y < z1; y++) for (let x = x0; x < x1; x++) {
       if (s.cover[y][x] === 'none') continue;
       const l = s.look[y][x];
-      if (lists[l]) { const sp = l === 'tree' ? (nhash(x * 3 + 1, y * 5 + 2) < 0.5 ? 'tree' : nhash(x * 3 + 1, y * 5 + 2) < 0.9 ? 'oak' : 'dead') : l; lists[sp].push({ x, y }); sig++; }
+      if (lists[l]) { const sp = l === 'tree' ? (nhash(x * 3 + 1, y * 5 + 2) < 0.5 ? 'tree' : nhash(x * 3 + 1, y * 5 + 2) < 0.9 ? 'oak' : 'dead') : l; lists[sp].push({ x, y }); sig += l === 'car' && isWreck(s, x, y) ? 1001 : 1; }
     }
     const objs: THREE.Object3D[] = [];
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
@@ -1048,9 +1050,9 @@ export class GameView {
     const contCols = [0x4a5a78, 0x8a3a30, 0x3a6a4a, 0x8a7a3a, 0x5a5a62];
     make(this.containerGeo, this.contMat, lists.container, t => ({ sx: 1, sy: 1, color: contCols[(t.x * 5 + t.y * 3) % 5] }), true);
     const carCols = [0xa83232, 0x2f5f9a, 0x6a6e72, 0xd8d4c8, 0x3a6a3a, 0x8a6a2a];
-    const kindOf = (t: { x: number; y: number }) => { const r = nhash(t.x * 5 + 2, t.y * 3 + 7); return r < 0.5 ? 'sedan' : r < 0.78 ? 'van' : 'wreck'; };
+    const kindOf = (t: { x: number; y: number }) => { const r = carRoll(t.x, t.y); return isWreck(s, t.x, t.y) ? 'wreck' : r < 0.5 ? 'sedan' : 'van'; };
     for (const kd of CAR_KINDS) make(this.sharedGeo('car' + kd, () => carGeo(kd)), this.sharedMat('car', carMaterial), lists.car.filter(t => kindOf(t) === kd), t => { // авто стоїть у своїй смузі, згоріле — навскоси
-      const j = nhash(t.x, t.y) - 0.5, lane = s.roadm?.[(t.y - 1) * n + t.x] ? 0 : Math.PI; return { sx: 1, sy: 1, color: kd === 'wreck' ? [0x5a4438, 0x4a4440, 0x6a4a34][(t.x + t.y) % 3] : carCols[(t.x * 7 + t.y * 3) % 6], yaw: lane + j * (kd === 'wreck' ? 0.9 : 0.12) }; }, true);
+      const j = nhash(t.x, t.y) - 0.5, lane = s.roadm?.[(t.y - 1) * n + t.x] ? 0 : Math.PI; return { sx: 1, sy: 1, color: s.wrecks?.some(w => w.x === t.x && w.y === t.y) ? 0x2a2422 : kd === 'wreck' ? [0x5a4438, 0x4a4440, 0x6a4a34][(t.x + t.y) % 3] : carCols[(t.x * 7 + t.y * 3) % 6], yaw: lane + j * (kd === 'wreck' ? 0.9 : 0.12) }; }, true);
     return { objs, sig };
   }
 
@@ -1214,7 +1216,7 @@ export class GameView {
         if (cx < 0 || cz < 0) continue;
         let sig = 0;
         const x0 = cx * CH, x1 = Math.min(n, x0 + CH), z0 = cz * CH, z1 = Math.min(n, z0 + CH);
-        for (let y = z0; y < z1; y++) for (let x = x0; x < x1; x++) if (this.state.cover[y][x] !== 'none' && ['tree', 'bush', 'rock', 'crate', 'container', 'car'].includes(this.state.look[y][x])) sig++;
+        for (let y = z0; y < z1; y++) for (let x = x0; x < x1; x++) if (this.state.cover[y][x] !== 'none' && ['tree', 'bush', 'rock', 'crate', 'container', 'car'].includes(this.state.look[y][x])) sig += this.state.look[y][x] === 'car' && isWreck(this.state, x, y) ? 1001 : 1;
         if (sig !== ch.sig) { for (const o of ch.objs) { this.scene.remove(o); (o as THREE.InstancedMesh).dispose?.(); } const ob = this.buildChunkObjects(cx, cz); ch.objs = ob?.objs ?? []; ch.sig = ob?.sig ?? 0; }
       }
     }
@@ -1623,17 +1625,22 @@ void main(){
 
   /** Огонь и выжженная земля. */
   private syncFire() {
-    const live = new Set(this.state.fires.map(f => `${f.x},${f.y}`));
-    for (const f of this.state.fires) {
-      const k = `${f.x},${f.y}`;
+    const cars = this.state.carFires ?? [], all = [...this.state.fires, ...cars], live = new Set(all.map(f => `${f.x},${f.y}`));
+    for (const f of all) {
+      const k = `${f.x},${f.y}`, car = cars.includes(f as never);
       if (this.fireMeshes.has(k)) continue;
       const g = new THREE.Group();
-      g.position.set(f.x + 0.5, this.hy(f.x, f.y), f.y + 0.5);
+      g.position.set(f.x + 0.5, this.hy(f.x, f.y) + (car ? 0.3 : 0), f.y + 0.5);
+      if (car) { // зона вибуху на землі
+        const m = new THREE.Mesh(this.sharedGeo('carRing', () => new THREE.RingGeometry(BLAST - 0.1, BLAST, 40).rotateX(-Math.PI / 2)), new THREE.MeshBasicMaterial({ color: 0xff3a1a, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+        const d = new THREE.Mesh(this.sharedGeo('carDisc', () => new THREE.CircleGeometry(BLAST - 0.1, 40).rotateX(-Math.PI / 2)), new THREE.MeshBasicMaterial({ color: 0xff3a1a, transparent: true, opacity: 0.16, depthWrite: false }));
+        m.position.y = d.position.y = -0.2; g.add(d, m); g.userData.at = (f as unknown as { at: number }).at;
+      }
       g.userData.phase = Math.random() * 6;
       this.scene.add(g);
       this.fireMeshes.set(k, g);
     }
-    for (const [k, g] of this.fireMeshes) if (!live.has(k)) { this.scene.remove(g); this.fireMeshes.delete(k); }
+    for (const [k, g] of this.fireMeshes) if (!live.has(k)) { this.scene.remove(g); for (const c of g.children) ((c as THREE.Mesh).material as THREE.Material).dispose(); this.fireMeshes.delete(k); }
     const { scorched, size } = this.state;
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const k = `${x},${y}`;
@@ -3105,6 +3112,7 @@ void main(){ vec2 off = vec2(0.0);
       ring.rotation.x = -Math.PI / 2; ring.position.set(to.x, to.y + 0.06, to.z); this.scene.add(ring); // ударна хвиля по землі
       void this.tween(420, k => { ring.scale.setScalar(0.3 + k * (res.r ?? BLAST) * 1.6); (ring.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k) * (1 - k); }).then(() => { this.scene.remove(ring); ring.geometry.dispose(); }); }
     for (const b of res.broken) { this.decals = this.decals.filter(d => { if (d.userData.tile !== `${b.x},${b.y}`) return true; this.scene.remove(d); d.traverse(c => { const cm = c as THREE.Mesh; cm.geometry?.dispose(); (cm.material as THREE.Material | undefined)?.dispose(); }); return false; }); const bp = new THREE.Vector3(b.x + 0.5, 0.3 + this.hy(b.x, b.y), b.y + 0.5); this.burst(bp, 0x8a7a62, 10, 2.5, 600); this.debris(bp, 0x8a7a62, 8, 3); this.burst(bp.clone().setY(bp.y + 0.4), 0xcfe8ff, 8, 3, 700); this.burst(bp, 0x666055, 14, 1.2, 1400); }
+    this.hugeSigT = -9; // підірване авто одразу стає остовом
     this.debris(new THREE.Vector3(to.x, to.y + 0.3, to.z), 0x5a4a38, 14, 5);
     this.crater(to.x, to.z, craterR(res.r ?? BLAST));
     if (res.ignited.length) setTimeout(() => sfx('fire'), 250);
