@@ -52,14 +52,13 @@ export async function loadModels(covers = true): Promise<void> {
 }
 
 const COVER_FILES = { half: ['Crate'], full: ['Container_Small'] } as const;
-const TREES = ['Tree_1', 'Tree_2', 'Tree_3'];
 const coverCache = new Map<string, THREE.Object3D>();
 
 async function loadCovers() {
   const loader = new FBXLoader();
-  const names = [...COVER_FILES.half, ...COVER_FILES.full, ...TREES];
+  const names = [...COVER_FILES.half, ...COVER_FILES.full];
   await Promise.all(names.map(async n => {
-    try { const o = await loader.loadAsync(`${import.meta.env.BASE_URL}models/cover/${n}.fbx`); if (!TREES.includes(n as never)) weather(o, n === 'Crate' ? 0 : 1); coverCache.set(n, o); } catch { /* примитив */ }
+    try { const o = await loader.loadAsync(`${import.meta.env.BASE_URL}models/cover/${n}.fbx`); weather(o, n === 'Crate' ? 0 : 1); coverCache.set(n, o); } catch { /* примитив */ }
   }));
 }
 
@@ -114,10 +113,9 @@ float wf(vec2 p) { return wn(p) * .55 + wn(p * 2.3) * .3 + wn(p * 5.1) * .15; }`
   });
 }
 
-/** Модель укрытия по виду (дерево/ящик/контейнер), вписанная в клетку; null — нет файла (рисуется примитив). */
-const TREE_MATS = new Map<string, THREE.MeshStandardMaterial>(); // ключ: модель + меш + колір (ветер рахується від основи меша)
-export function spawnCover(kind: 'tree' | 'crate' | 'container', variant: number): THREE.Object3D | null {
-  const names = kind === 'tree' ? TREES : kind === 'crate' ? COVER_FILES.half : COVER_FILES.full;
+/** Модель укрытия по виду (ящик/контейнер), вписанная в клетку; null — нет файла (рисуется примитив). */
+export function spawnCover(kind: 'crate' | 'container', variant: number): THREE.Object3D | null {
+  const names = kind === 'crate' ? COVER_FILES.half : COVER_FILES.full;
   const list = names.filter(n => coverCache.has(n));
   if (!list.length) return null;
   const src = coverCache.get(list[variant % list.length])!;
@@ -126,20 +124,10 @@ export function spawnCover(kind: 'tree' | 'crate' | 'container', variant: number
     const mesh = o as THREE.Mesh;
     if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }
   });
-  if (kind === 'tree') {
-    // у FBX глянцевые Phong-материалы без текстур: заменяем на матовые зелёный/коричневый
-    const crown = [0x3f7a2e, 0x4a8a30, 0x356c2a][variant % 3];
-    inner.traverse(o => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const swap = (x: THREE.Material) => { const col = x.name.includes('Wood') ? 0x5a3f25 : crown; const key = `${list[variant % list.length]}|${mesh.name}|${col}`; let m = TREE_MATS.get(key); if (!m) TREE_MATS.set(key, m = fireLit(snowTop(new THREE.MeshStandardMaterial({ color: col, roughness: 1, flatShading: true }), 0.8))); return m; }; // спільні: однакові дерева малюються інстансами
-      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
-    });
-  }
   const box = new THREE.Box3().setFromObject(inner);
   const size = box.getSize(new THREE.Vector3());
-  const k = (kind === 'tree' ? 1.2 : 0.95) / Math.max(size.x, size.z, 0.001);
-  const targetH = kind === 'tree' ? 2.1 : kind === 'crate' ? 0.7 : 1.5;
+  const k = 0.95 / Math.max(size.x, size.z, 0.001);
+  const targetH = kind === 'crate' ? 0.7 : 1.5;
   const ky = Math.min(1.8, Math.max(0.6, targetH / Math.max(size.y * k, 0.001))) * k;
   inner.scale.set(k, ky, k);
   const b2 = new THREE.Box3().setFromObject(inner);
