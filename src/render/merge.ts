@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { fireLit, snowTop } from './wind';
 
 /**
  * Склеює статичні меші всередині групи: десятки викликів відмальовки → кілька.
@@ -18,7 +19,7 @@ export function mergeStatic(root: THREE.Object3D, minCount = 2, direct = false):
     const mat = m.material as THREE.MeshStandardMaterial;
     const bake = mat.isMeshStandardMaterial && !mat.map && !mat.vertexColors && !(mat.emissive && mat.emissive.getHex() !== 0);
     const key = bake
-      ? `std|${mat.roughness}|${mat.metalness}|${mat.flatShading}|${mat.transparent}|${mat.opacity}|${mat.side}|${m.castShadow}|${m.receiveShadow}`
+      ? `std|${mat.roughness}|${mat.metalness}|${mat.flatShading}|${mat.transparent}|${mat.opacity}|${mat.side}|${m.castShadow}|${m.receiveShadow}|${mat.userData.snowTop ? mat.userData.snowK : ''}|${!!mat.userData.fireLit}`
       : `mat|${mat.uuid}|${m.castShadow}|${m.receiveShadow}`;
     let g = groups.get(key); if (!g) groups.set(key, g = { meshes: [], bake }); g.meshes.push(m);
   };
@@ -45,7 +46,10 @@ export function mergeStatic(root: THREE.Object3D, minCount = 2, direct = false):
     if (!merged) continue;
     const f = meshes[0], fm = f.material as THREE.MeshStandardMaterial;
     let mat: THREE.Material = fm;
-    if (bake) { const nm = fm.clone(); nm.vertexColors = true; nm.color.set(0xffffff); mat = nm; }
+    if (bake) { const nm = fm.clone(); nm.vertexColors = true; nm.color.set(0xffffff); mat = nm;
+      // clone() не переносить шейдерні вставки, лише позначки в userData — накладаємо сніг і відсвіт наново
+      if (nm.userData.snowTop) { nm.userData.snowTop = false; snowTop(nm, nm.userData.snowK); }
+      if (nm.userData.fireLit) { nm.userData.fireLit = false; fireLit(nm); } }
     const mm = new THREE.Mesh(merged, mat);
     mm.castShadow = f.castShadow; mm.receiveShadow = f.receiveShadow; mm.userData.merged = true;
     for (const m of meshes) { m.parent?.remove(m); m.geometry.dispose(); removed++; }

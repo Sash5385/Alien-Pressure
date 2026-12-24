@@ -307,11 +307,25 @@ const TONES = [0xffffff, 0xc89a78, 0x9a6a4a, 0xe2b48f];
 /** Одна спільна матеріал-«фарба» для злитого спорядження: колір у вершинах. */
 const MERGED_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.08, flatShading: true });
 /** Злити дрібні деталі на кожній кістці в один меш: десятки викликів відмальовки → один на кістку. Світні й прозорі лишаються окремо. */
+/** Плащ: сітка, що звисає від плечей; низ майорить назад хвилею, у вітер сильніше. Окремий меш (у шейдері), решта спорядження злита. */
+function capeOf(w: number, h: number, color: number): [THREE.BufferGeometry, THREE.MeshStandardMaterial] {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide });
+  m.customProgramCacheKey = () => 'cape';
+  m.onBeforeCompile = sh => { sh.uniforms.uT = WIND.uTime; sh.uniforms.uG = WIND.uGust; sh.uniforms.uCH = { value: h };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+uniform float uT, uG, uCH;
+float capeZ(vec2 p) { float k = clamp(.5 - p.y / uCH, 0.0, 1.0), ph = modelMatrix[3].x * 1.7 + modelMatrix[3].z * 1.3; // k: 0 — плечі, 1 — низ; зсув лише назад, щоб не різати тіло
+  return -k * k * uG * (.13 + .07 * sin(uT * 2.6 + p.y * 7.0 + ph) + .035 * sin(uT * 4.1 + p.x * 9.0 + ph)) - .018 * k * (1.0 + sin(p.x * 26.0)); }`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+{ float e = .01, z0 = capeZ(position.xy); objectNormal = normalize(vec3(z0 - capeZ(position.xy + vec2(e, 0.0)), z0 - capeZ(position.xy + vec2(0.0, e)), e)); }`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.z += capeZ(position.xy); transformed.x *= 1.0 + .16 * clamp(.5 - position.y / uCH, 0.0, 1.0);'); };
+  return [new THREE.PlaneGeometry(w, h, 12, 12), m];
+}
 function mergeOnBones(items: { o: THREE.Object3D; host: THREE.Object3D }[]) {
   const byHost = new Map<THREE.Object3D, THREE.Mesh[]>();
   for (const { o, host } of items) {
     const m = o as THREE.Mesh, mat = m.material as THREE.MeshStandardMaterial;
-    if (!m.isMesh || Array.isArray(m.material) || !mat?.color || mat.transparent || (mat.emissiveIntensity > 0 && mat.emissive && mat.emissive.getHex() !== 0) || m.children.length) continue;
+    if (!m.isMesh || m.userData.keep || Array.isArray(m.material) || !mat?.color || mat.transparent || (mat.emissiveIntensity > 0 && mat.emissive && mat.emissive.getHex() !== 0) || m.children.length) continue;
     let a = byHost.get(host); if (!a) byHost.set(host, a = []); a.push(m);
   }
   const mat = fabricMat(MERGED_MAT.clone()); // своя копія на персонажа: GameView міняє матеріали юніта (світіння прибульців)
@@ -442,8 +456,8 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
     if (k === 'trooper') { chest(); for (const sx of [-1, 1]) { put(ab(0.24, 0.12, 0.32, 0.4), armor, sx * 0.4, hc.y - 0.33, 0, torso, [0, 0, sx * -0.25]); put(box(0.03, 0.03, 0.28), acc, sx * 0.47, hc.y - 0.3, 0, torso); } put(cyl(0.08, 0.36, 12), armor, 0, hc.y - 0.62, -0.36, torso); put(cyl(0.05, 0.28, 12), pulse(eye, 1.2), 0, hc.y - 0.62, -0.4, torso); } // наплічники; енергоелемент на спині
     else if (k === 'sniper') { chest(); put(box(0.5, 0.07, 0.06), acc, hc.x, hc.y + 0.05, hc.z + 0.36, head); put(box(0.14, 0.12, 0.14), armor, hc.x + 0.27, hc.y + 0.05, hc.z + 0.22, head); put(cyl(0.012, 0.6, 4), dkS, hc.x - 0.22, hc.y + 0.45, hc.z - 0.1, head); put(sph(0.03), acc, hc.x - 0.22, hc.y + 0.76, hc.z - 0.1, head); put(box(0.4, 0.5, 0.18), dkS, 0, hc.y - 0.6, -0.32, torso); }
     else if (k === 'heavy') { chest(); ball(0.39, 1.05, 0.72, 1.1, armor, hc.x, hc.y + 0.36, hc.z - 0.05, head); for (const sx of [-1, 1]) { put(ab(0.34, 0.24, 0.48, 0.35), armor, sx * 0.47, hc.y - 0.35, 0, torso, [0, 0, sx * -0.2]); put(box(0.04, 0.16, 0.42), acc, sx * 0.65, hc.y - 0.35, 0, torso); for (const z of [-0.12, 0.12]) put(new THREE.ConeGeometry(0.05, 0.18, 6), armor, sx * 0.52, hc.y - 0.18, z, torso, [0, 0, sx * -0.5]); } put(ab(0.62, 0.2, 0.36, 0.3), armor, 0, hc.y - 0.95, 0.05, torso); } // наплічники з шипами
-    else if (k === 'psi') { for (let i = -2; i <= 2; i++) put(box(0.02, 0.34, 0.02), glow(eye, 1.8), hc.x + i * 0.09, hc.y + 0.4, hc.z + 0.2 - Math.abs(i) * 0.05, head, [0.6, 0, i * 0.12]); put(new THREE.TorusGeometry(0.22, 0.03, 8, 20), acc, 0, hc.y - 0.38, 0, torso, [Math.PI / 2, 0, 0]); put(box(0.6, 0.9, 0.04), std(0x3a2a5a, 0.9), 0, hc.y - 0.75, -0.28, torso, [0.1, 0, 0]); }
-    else if (k === 'commander') { chest(); for (let i = -2; i <= 2; i++) put(box(0.05, 0.3 - Math.abs(i) * 0.05, 0.05), std(0xc8a030, 0.4, 0.7), hc.x + i * 0.1, hc.y + 0.6, hc.z - 0.1, head, [0, 0, i * 0.18]); put(box(0.7, 0.95, 0.04), std(0x7a1418, 0.9), 0, hc.y - 0.72, -0.3, torso, [0.12, 0, 0]); for (const sx of [-1, 1]) put(ab(0.28, 0.12, 0.36, 0.4), std(0xc8a030, 0.4, 0.7), sx * 0.42, hc.y - 0.32, 0, torso, [0, 0, sx * -0.25]); put(new THREE.TorusGeometry(0.1, 0.02, 8, 20), pulse(0xff3a3a, 1.6), 0, hc.y - 0.62, 0.34, torso); }
+    else if (k === 'psi') { for (let i = -2; i <= 2; i++) put(box(0.02, 0.34, 0.02), glow(eye, 1.8), hc.x + i * 0.09, hc.y + 0.4, hc.z + 0.2 - Math.abs(i) * 0.05, head, [0.6, 0, i * 0.12]); put(new THREE.TorusGeometry(0.22, 0.03, 8, 20), acc, 0, hc.y - 0.38, 0, torso, [Math.PI / 2, 0, 0]); put(...capeOf(0.6, 0.9, 0x3a2a5a), 0, hc.y - 0.75, -0.3, torso, [0.1, 0, 0]).userData.keep = true; }
+    else if (k === 'commander') { chest(); for (let i = -2; i <= 2; i++) put(box(0.05, 0.3 - Math.abs(i) * 0.05, 0.05), std(0xc8a030, 0.4, 0.7), hc.x + i * 0.1, hc.y + 0.6, hc.z - 0.1, head, [0, 0, i * 0.18]); put(...capeOf(0.7, 0.95, 0x7a1418), 0, hc.y - 0.72, -0.43, torso, [0.12, 0, 0]).userData.keep = true; for (const sx of [-1, 1]) put(ab(0.28, 0.12, 0.36, 0.4), std(0xc8a030, 0.4, 0.7), sx * 0.42, hc.y - 0.32, 0, torso, [0, 0, sx * -0.25]); put(new THREE.TorusGeometry(0.1, 0.02, 8, 20), pulse(0xff3a3a, 1.6), 0, hc.y - 0.62, 0.34, torso); }
     for (const n of ['L', 'R']) { const la = bone('LowerArm.' + n); if (la) { const lw = inner.worldToLocal(la.getWorldPosition(new THREE.Vector3())); put(ab(0.11, 0.18, 0.11, 0.35), armor, lw.x, lw.y - 0.08, lw.z, la); put(box(0.02, 0.12, 0.02), acc, lw.x, lw.y - 0.08, lw.z + 0.06, la); } } // наручі зі світною смугою
   }
   inner.updateMatrixWorld(true);
