@@ -20,6 +20,7 @@ const MAGS: Record<string, [number, number, number]> = {
 };
 /** Куди подають патрони чи ракету там, де знімного магазина немає. */
 const feedOf = (body: string): [number, number] => body.startsWith('Revolver') ? [-0.12, -0.02] : body === 'RocketLauncher' ? [0.5, 0] : body.startsWith('Sniper') ? [-0.1, -0.02] : [0, -0.06];
+export const DROP_AT = 0.3; // порожній магазин випускають з руки
 export const RELOAD_SECS = 2; // уміщується в паузу після перезаряджання (від 2,4 с)
 interface Mag { main: [THREE.Mesh, THREE.BufferGeometry, THREE.BufferGeometry][]; obj: THREE.Group; at: THREE.Vector3; shells: boolean; on: boolean; glow: THREE.MeshStandardMaterial[] }
 
@@ -94,7 +95,7 @@ export function endReload(hd: Hold) {
 }
 const ease = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 type Spot = 'fore' | 'mag' | 'low' | 'bag' | 'bolt' | 'pull';
-const WAY_MAG: [number, Spot][] = [[0, 'fore'], [0.13, 'mag'], [0.19, 'mag'], [0.27, 'low'], [0.38, 'bag'], [0.45, 'bag'], [0.57, 'low'], [0.66, 'mag'], [0.71, 'mag'], [0.79, 'bolt'], [0.85, 'pull'], [0.89, 'bolt'], [1, 'fore']];
+const WAY_MAG: [number, Spot][] = [[0, 'fore'], [0.13, 'mag'], [0.19, 'mag'], [0.27, 'low'], [0.31, 'low'], [0.41, 'bag'], [0.45, 'bag'], [0.57, 'low'], [0.66, 'mag'], [0.71, 'mag'], [0.79, 'bolt'], [0.85, 'pull'], [0.89, 'bolt'], [1, 'fore']];
 const WAY_SHELL: [number, Spot][] = [[0, 'fore'], [0.14, 'bag'], [0.18, 'bag'], [0.31, 'mag'], [0.35, 'mag'], [0.46, 'bag'], [0.5, 'bag'], [0.63, 'mag'], [0.67, 'mag'], [0.77, 'bolt'], [0.84, 'pull'], [0.89, 'bolt'], [1, 'fore']];
 
 const F = new THREE.Vector3(), U = new THREE.Vector3(), Z = new THREE.Vector3(), P = new THREE.Vector3(), T = new THREE.Vector3(), S = new THREE.Vector3(), E = new THREE.Vector3(), W = new THREE.Vector3();
@@ -146,7 +147,7 @@ export function applyHold(obj: THREE.Object3D, inner: THREE.Object3D, L: ArmRig,
     let i = 1; while (i < way.length - 1 && way[i][0] < rt) i++;
     fore.copy(spot(way[i - 1][1])).lerp(spot(way[i][1]), ease((rt - way[i - 1][0]) / (way[i][0] - way[i - 1][0])));
     const carry = m.shells ? rt > 0.16 && rt < 0.33 || rt > 0.48 && rt < 0.65 : rt > 0.19 && rt < 0.66;
-    m.obj.visible = m.shells ? carry : !(rt > 0.39 && rt < 0.44) && (m.main.length > 0 || carry); // у підсумку старий магазин міняється на новий
+    m.obj.visible = m.shells ? carry : !(rt >= DROP_AT && rt < 0.44) && (m.main.length > 0 || carry); // порожній упав на землю, новий — з підсумка
     fore.y = Math.max(fore.y, obj.getWorldPosition(T).y + 0.09 * h); // лежачи рука не заходить під землю
     const out = m.shells ? 0 : ease((rt - 0.19) / 0.06) * ease((0.66 - rt) / 0.06); // виступає з кулака, щоб його було видно
     for (const q of m.glow) q.emissiveIntensity = out;

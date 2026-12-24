@@ -1,5 +1,5 @@
 import { uniformOf } from '../game/uniform';
-import { catOf } from '../game/catalog';
+import { catOf, SPEC } from '../game/catalog';
 import { weatherNow, weatherOf, type Weather } from '../game/weather';
 export { weatherOf, type Weather };
 import * as THREE from 'three';
@@ -13,7 +13,8 @@ import { STEP, type GameState, type Unit } from '../game/types';
 import { hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
 import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
 import { Particles, explosionFx, fireEmit } from './fx';
-import { endReload, RELOAD_SECS } from './hold';
+import { DROP_AT, endReload, RELOAD_SECS } from './hold';
+import { Litter } from './litter';
 import { applyTwoHands, EYE_MATS, gunForWeapon, setWinter, spawnCover, spawnModel, type Spawned } from './models';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildShip } from './ship';
@@ -346,6 +347,10 @@ export class GameView {
     { const ro = new ResizeObserver(() => this.resize()); ro.observe(host); this.offs.push(() => ro.disconnect()); }
     this.resize();
     this.flashLight(new THREE.Vector3(), 0xffffff, 1); // лампи спалахів одразу в сцені — перший постріл без перекомпіляції
+    this.litter = new Litter(this.scene, this.quality === 'low', (x, z) => { // міст рівний; вода без моста — предмет тоне
+      const cx = Math.floor(x), cy = Math.floor(z), wet = this.state.terrain[cy]?.[cx] === 'water';
+      return wet ? (this.state.bridges.some(b => b.x === cx && b.y === cy) ? this.hy(cx, cy) + 0.05 : null) : this.hs(x, z);
+    });
     void this.renderer.compileAsync(this.scene, this.camera).catch(() => { /* */ }); // шейдери компілюються у фоні (KHR_parallel_shader_compile) — без ривка на першому кадрі
     const loop = () => {
       this.raf = requestAnimationFrame(loop);
@@ -353,7 +358,7 @@ export class GameView {
       if (document.hidden || this.halt) return; // вкладка схована або відкрито повтор — не малюємо
       const dt = Math.min(0.05, rawDt);
       this.perfGovernor(rawDt);
-      this.stepRain(dt);
+      this.stepRain(dt); this.litter.step(dt * TS);
       if (this.skyU) this.skyU.uTime.value = this.clock.elapsedTime;
       this.todT += rawDt; if (this.todT > 0.4) { this.todT = 0; GROUND_SKY.value.copy((this.scene.fog as THREE.Fog).color).lerp(this.hemi.color, 0.4); if (this.state.todOn) this.applyTod(this.state.tod ?? 0.5); if (this.lampLights.length) this.updateLampLights(); this.updateSoundScape(); }
       tickWind(this.clock.elapsedTime); this.updateGrassPush();
@@ -468,7 +473,7 @@ export class GameView {
           const cur = this.anim.get(id);
           if ((cur === 'Idle' || cur === 'Duck' || cur === 'Kneel') && cur !== wantIdle && sp.actions.has(wantIdle)) this.play(id, wantIdle, wantIdle === 'Duck');
           const mv = this.vel.get(id) ?? 0;
-          const rl0 = this.reloadAt.get(id), rk = rl0 !== undefined ? rl0 + dt * TS / RELOAD_SECS : 1; if (rl0 !== undefined) { if (rk >= 1) this.reloadAt.delete(id); else this.reloadAt.set(id, rk); } // перезаряджання: схиляється до магазину
+          const rl0 = this.reloadAt.get(id), rk = rl0 !== undefined ? rl0 + dt * TS / RELOAD_SECS : 1; if (rl0 !== undefined) { this.dropMag(sp, u, rl0, rk); if (rk >= 1) this.reloadAt.delete(id); else this.reloadAt.set(id, rk); } // перезаряджання: схиляється до магазину
           const tp = (u.stance === 'prone' ? 1.45 : Math.min(0.1, mv * 0.022)) + (rk < 1 && u.stance !== 'prone' ? Math.sin(Math.PI * rk) * 0.1 : 0); // бегущий боец слегка наклоняется вперёд
           sp.inner.rotation.x += (tp - sp.inner.rotation.x) * (1 - Math.exp(-9 * dt));
           const k = Math.max(0, sp.inner.rotation.x - 0.1) / 1.35;
@@ -2342,18 +2347,21 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     }
   }
 
-  /** Гильза: вылетает вправо-вверх от ствола и падает. */
-  private casing(pos: THREE.Vector3, facing: number) {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.045, 6), new THREE.MeshStandardMaterial({ color: 0xd4a84a, metalness: 0.8, roughness: 0.35 }));
-    m.position.copy(pos); this.scene.add(m);
-    const side = facing + Math.PI / 2 + (Math.random() - 0.5) * 0.6;
-    const v = new THREE.Vector3(Math.sin(side) * (1 + Math.random()), 1.6 + Math.random(), Math.cos(side) * (1 + Math.random()));
-    const gy = this.hs(pos.x, pos.z) + 0.03;
-    let last = 0;
-    void this.tween(650, k => {
-      const d = ((k - last) * 650) / 1000; last = k;
-      v.y -= 12 * d; m.position.addScaledVector(v, d); m.position.y = Math.max(gy, m.position.y); m.rotation.z += 12 * d;
-    }).then(() => setTimeout(() => { this.scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }, 6000));
+  private litter!: Litter;
+  /** Підлога під бійцем на поверсі; на землі — undefined (висоту дає рельєф у точці падіння). */
+  private floorY(u: Unit) { return u.fl ? this.uy(u) : undefined; }
+  /** Гільза після пострілу: з вікна зброї праворуч; у револьвера гільзи лишаються в барабані до перезаряджання. */
+  private casing(a: Unit, from: THREE.Vector3, to: THREE.Vector3) {
+    const body = SPEC[a.weapon]?.body ?? ''; if (body.startsWith('Revolver')) return;
+    const f = Math.atan2(to.x - from.x, to.z - from.z), p = from.clone().add(new THREE.Vector3(-Math.sin(f) * 0.25, -0.05, -Math.cos(f) * 0.25));
+    this.litter.casing(p, f, a.weapon === 'shotgun' ? 'shotgun' : a.weapon === 'smg' || /^(Pistol|Submachine)/.test(body) ? 'pistol' : 'rifle', this.floorY(a));
+  }
+  /** Перезаряджання: порожній магазин падає з руки, з револьвера висипаються гільзи. */
+  private dropMag(sp: Spawned, u: Unit, k0: number, k1: number) {
+    const m = sp.hold?.mag, w = sp.rigL?.wrist; if (!m || !w || !sp.obj.visible) return;
+    const at = (t: number) => k0 < t && k1 >= t;
+    if (at(DROP_AT) && !m.shells) this.litter.magazine(w.getWorldPosition(new THREE.Vector3()), catOf(u.weapon) !== 'pistol' && u.weapon !== 'smg', this.floorY(u));
+    if (at(0.15) && SPEC[u.weapon]?.body.startsWith('Revolver')) this.litter.dump(sp.rigR!.wrist.getWorldPosition(new THREE.Vector3()), 6, this.floorY(u));
   }
 
   /** Брызги крови в сторону от стрелка. */
@@ -2838,11 +2846,11 @@ void main(){ vec2 off = vec2(0.0);
   private panOf(x: number, z: number) { const v = this.panV.set(x, 0, z).project(this.camera); return Math.max(-0.75, Math.min(0.75, v.x * 0.75)); }
 
   /** Один патрон: вспышка, летящая пуля и попадание/рикошет. */
-  private async fireRound(from: THREE.Vector3, to: THREE.Vector3, delayMs: number, hit: boolean, last: boolean, human: boolean, variant?: string) {
+  private async fireRound(from: THREE.Vector3, to: THREE.Vector3, delayMs: number, hit: boolean, last: boolean, human: boolean, variant?: string, by?: Unit) {
     if (delayMs) await sleep(delayMs);
     { const pan = this.panOf(from.x, from.z); if (variant) sfx('shot', { variant, pan }); else sfx(human ? 'shot' : 'alienShot', { pan }); } // постріл чути з його боку
     this.muzzleFlash(from);
-    if (human) this.casing(from.clone().add(new THREE.Vector3(0, -0.05, 0)), Math.atan2(to.x - from.x, to.z - from.z));
+    if (human && by) this.casing(by, from, to);
     const bullet = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.6), new THREE.MeshBasicMaterial({ color: human ? 0xffe9a8 : 0x9dff7a })); // трасер: люди — жовтий, прибульці — зелений
     bullet.position.copy(from);
     bullet.lookAt(to);
@@ -2912,7 +2920,7 @@ void main(){ vec2 off = vec2(0.0);
         to.z += (Math.random() - 0.5) * (last ? 1.6 : 1.1);
         to.y = 0.15 + Math.random() * 0.9;
       }
-      shots.push(this.fireRound(muzzle, to, 80 + i * BURST_GAP, last && r.hit, last, a.team === 'human', variant));
+      shots.push(this.fireRound(muzzle, to, 80 + i * BURST_GAP, last && r.hit, last, a.team === 'human', variant, a));
     }
     if (am) { am.position.x -= Math.sin(f) * 0.07; am.position.z -= Math.cos(f) * 0.07; } // отдача
     await Promise.all(shots);
@@ -3107,7 +3115,7 @@ void main(){ vec2 off = vec2(0.0);
     const f = a.facing;
     const muzzle = new THREE.Vector3(a.x + 0.5 + Math.sin(f) * 0.5, this.eye(a) + this.uy(a), a.y + 0.5 + Math.cos(f) * 0.5);
     this.play(a.id, 'Idle_Shoot', true);
-    await this.fireRound(muzzle, new THREE.Vector3(res.x + 0.5, 0.4 + this.hy(res.x, res.y), res.y + 0.5), 0, true, true, a.team === 'human');
+    await this.fireRound(muzzle, new THREE.Vector3(res.x + 0.5, 0.4 + this.hy(res.x, res.y), res.y + 0.5), 0, true, true, a.team === 'human', undefined, a);
     await this.explode(res);
     this.syncUnits();
   }
@@ -3344,7 +3352,7 @@ void main(){ vec2 off = vec2(0.0);
   dispose() {
     setWinter(false);
     this.flashEl.remove(); EYE_MATS.clear(); this.silMat.dispose(); this.hoverSq.geometry.dispose(); (this.hoverSq.material as THREE.Material).dispose();
-    this.dropGeo.dispose(); this.birdGeo?.dispose(); this.birdMat?.dispose();
+    this.litter.dispose(); this.dropGeo.dispose(); this.birdGeo?.dispose(); this.birdMat?.dispose();
     if (this.flies) { this.flies.geometry.dispose(); (this.flies.material as THREE.Material).dispose(); }
     this.disposed = true;
     setAmbient(null);
