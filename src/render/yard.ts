@@ -42,6 +42,7 @@ export function pathStones(pts: [number, number, number][], mat: THREE.Material,
 }
 
 /** Сміття руїн: бита цегла, дошки, бетон, папір, бляха — усе нижче 8 см, щоб не сплутати з укриттям. cells: [x, z, густота 0..1]. */
+const box = new THREE.BoxGeometry(1, 1, 1);
 export function groundLitter(cells: [number, number, number][], y: (x: number, z: number) => number, mat: THREE.Material): THREE.InstancedMesh[] {
   const by = new Map<string, { m: THREE.Matrix4; c: THREE.Color }[]>(), e = new THREE.Euler(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3();
   for (const [cx, cz, dens] of cells) {
@@ -59,7 +60,7 @@ export function groundLitter(cells: [number, number, number][], y: (x: number, z
       a.push({ m: new THREE.Matrix4().compose(p.set(x, y(x, z) + s.y * 0.4, z), q.setFromEuler(e), s), c });
     }
   }
-  const box = new THREE.BoxGeometry(1, 1, 1), out: THREE.InstancedMesh[] = [];
+  const out: THREE.InstancedMesh[] = [];
   for (const list of by.values()) { const im = new THREE.InstancedMesh(box, mat, list.length); list.forEach((o, i) => { im.setMatrixAt(i, o.m); im.setColorAt(i, o.c); }); im.receiveShadow = true; im.computeBoundingSphere(); out.push(im); }
   return out;
 }

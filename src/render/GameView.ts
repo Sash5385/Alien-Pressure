@@ -16,7 +16,6 @@ import { Particles, collapseDust, explosionFx, fireEmit } from './fx';
 import { DROP_AT, endReload, RELOAD_SECS } from './hold';
 import { Litter } from './litter';
 import { applyTwoHands, EYE_MATS, gunForWeapon, setWinter, spawnCover, spawnModel, type Spawned } from './models';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildShip } from './ship';
 import { FIRE, fireLit, SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec } from './wind';
 import { Leaves } from './leaves';
@@ -24,12 +23,13 @@ import { containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo } from './pro
 import { lodMeshes, lowGeo, shrubGeo, stoneGeo, treeGeo, updateLod } from './foliage';
 import { ruinWalls } from './ruins';
 import { cottage, cottageMaterial, rubbleGeo, WINDOW_GLOW } from './cottage';
+import { CAR_KINDS, carGeo, carMaterial, ROAD_WET, ROAD_Y, streetGeo, streetMaterial, streetProps } from './streets';
 import { addFacade, facadeOn } from './facade';
 import { bareMaterial, clods, craterGeo, craterMaterial, groundLitter, pathStones, wellGeo, yard } from './yard';
 import { COLLAPSE_SECS, type Fall } from './collapse';
 import { buildOutskirts, OUT_Y, VIEW } from './outskirts';
 import { compactGroups, mergeStatic } from './merge';
-import { buildBuilding, lampParts, roadMaterial, setWeatherVisuals, showFloors, STOREY, type BuildingObj } from './buildings';
+import { buildBuilding, lampParts, setWeatherVisuals, showFloors, STOREY, type BuildingObj } from './buildings';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { reachable, findPath } from '../game/pathfinding';
 import { CD_PER_AP, orderAttack, orderMove } from '../game/rt';
@@ -118,7 +118,7 @@ export class GameView {
   private sharedMat(k: string, make: () => THREE.Material) { let m = this.shared.get('m' + k) as THREE.Material | undefined; if (!m) { m = fireLit(snowTop(make())); this.shared.set('m' + k, m); } return m; }
   private sharedGeo(k: string, make: () => THREE.BufferGeometry) { let g = this.shared.get('g' + k) as THREE.BufferGeometry | undefined; if (!g) { g = make(); this.shared.set('g' + k, g); } return g; }
   private fogData!: Uint8Array;
-  private fogTex!: THREE.DataTexture;
+  private fogTex!: THREE.DataTexture; private fogPlane!: THREE.Mesh;
   private unitMeshes = new Map<number, THREE.Object3D>();
   private rigs = new Map<number, Spawned>();
   private leaves: Leaves | null = null;
@@ -313,7 +313,7 @@ export class GameView {
     fog.position.set(n / 2, 4.2, n / 2);
     this.setQuality((() => { try { const q = localStorage.getItem('alien-pressure:gfx'); if (q === 'high' || q === 'mid' || q === 'low') return q; } catch { /* ignore */ } return matchMedia('(pointer: coarse)').matches ? 'mid' : 'high'; })(), false);
     try { this.autoCam = localStorage.getItem('alien-pressure:cam') !== 'manual'; } catch { /* ignore */ }
-    fog.renderOrder = 5;
+    fog.renderOrder = 5; this.fogPlane = fog;
     this.scene.add(fog);
 
     this.blast = new THREE.Mesh(
@@ -564,7 +564,8 @@ export class GameView {
       if (this.waterTex) { this.waterTex.offset.x += rawDt * 0.03; this.waterTex.offset.y += rawDt * 0.015; }
       this.stepCamera(dt);
       if (!this.twoOn && Math.abs(this.spin) > 0.02) { this.orbit(this.spin * rawDt, 0, 1); this.spin *= Math.exp(-rawDt * 5); }
-      this.controls.update(); VIEW.uFrom.value.set(this.camera.position.x, this.camera.position.z); VIEW.uTo.value.set(this.controls.target.x, this.controls.target.z);
+      this.controls.update(); this.fogPlane.position.y = Math.min(4.2, Math.max(this.controls.target.y + 0.4, this.camera.position.y - 1.2)); // туман завжди нижче камери
+      VIEW.uFrom.value.set(this.camera.position.x, this.camera.position.z); VIEW.uTo.value.set(this.controls.target.x, this.controls.target.z);
       { // камера и тень не выходят за карту; тень следует за камерой
         const t = this.controls.target, cx = Math.max(0, Math.min(n, t.x)), cz = Math.max(0, Math.min(n, t.z));
         if (cx !== t.x || cz !== t.z) { this.camera.position.x += cx - t.x; this.camera.position.z += cz - t.z; t.x = cx; t.z = cz; }
@@ -951,12 +952,11 @@ export class GameView {
   private chunks = new Map<string, { terrain: THREE.Mesh; objs: THREE.Object3D[]; grass: THREE.Object3D | null; sig: number; roads: THREE.Mesh[]; blds: { b: BuildingObj; x: number; y: number; w: number; d: number; sp: NonNullable<GameState['bldgs']>[number]; rev: number; fac?: Generator<void> }[] }>();
   private bldgByChunk = new Map<string, NonNullable<GameState['bldgs']>>();
   private roadByChunk = new Map<string, { x: number; y: number; w: number; h: number }[]>();
-  private carGeo!: THREE.BufferGeometry;
   private hugeT = 0; private hugeSigT = 0;
   private treeGeo!: THREE.BufferGeometry; private treeMat!: THREE.Material;
   private bushGeo!: THREE.BufferGeometry; private rockGeo!: THREE.BufferGeometry;
   private oakGeo!: THREE.BufferGeometry; private deadGeo!: THREE.BufferGeometry; private crateGeo!: THREE.BufferGeometry; private containerGeo!: THREE.BufferGeometry; private crateMat!: THREE.Material; private contMat!: THREE.Material; private flowerGeo!: THREE.BufferGeometry;
-  private bushMat!: THREE.Material; private rockMat!: THREE.Material; private boxMat!: THREE.Material; private grassMat!: THREE.Material; private grassGeo!: THREE.BufferGeometry;
+  private bushMat!: THREE.Material; private rockMat!: THREE.Material; private grassMat!: THREE.Material; private grassGeo!: THREE.BufferGeometry;
 
   private setupHuge() {
     this.ground.visible = false;
@@ -968,7 +968,6 @@ export class GameView {
     this.bushMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }); sway(this.bushMat, { amp: 0.025, h: 0.7, base: 0, oh: 0.7 }); fireLit(snowTop(this.bushMat));
     this.rockGeo = stoneGeo(41, true);
     this.rockMat = fireLit(snowTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true })));
-    this.boxMat = fireLit(snowTop(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 })));
     const tbs = (import.meta as any).env?.BASE_URL ?? '/', tlo = new THREE.TextureLoader();
     const wtex = tlo.load(`${tbs}tex/crate.jpg`); wtex.wrapS = wtex.wrapT = THREE.RepeatWrapping; wtex.colorSpace = THREE.SRGBColorSpace;
     const stex = tlo.load(`${tbs}tex/steel.jpg`); stex.wrapS = stex.wrapT = THREE.RepeatWrapping; stex.colorSpace = THREE.SRGBColorSpace;
@@ -994,8 +993,6 @@ export class GameView {
       const x0 = Math.max(r.x, cx * CH), x1 = Math.min(r.x + r.w, (cx + 1) * CH), y0 = Math.max(r.y, cz * CH), y1 = Math.min(r.y + r.h, (cz + 1) * CH);
       const k = this.chunkKey(cx, cz); (this.roadByChunk.get(k) ?? this.roadByChunk.set(k, []).get(k)!).push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
     }
-    const body = new THREE.BoxGeometry(1.0, 0.3, 0.52).translate(0, 0.24, 0), cab = new THREE.BoxGeometry(0.5, 0.26, 0.46).translate(-0.05, 0.52, 0);
-    this.carGeo = mergeGeometries([body, cab])!;
     if ((this.state.roads?.length ?? 0) > 0) { // пул ламповых источников: свет вблизи камеры
       for (let i = 0; i < (this.quality === 'high' ? 4 : 2); i++) {
         const L = new THREE.PointLight(0xffd39a, 0, 11, 1.5); L.castShadow = this.quality === 'high' && i === 0;
@@ -1051,7 +1048,9 @@ export class GameView {
     const contCols = [0x4a5a78, 0x8a3a30, 0x3a6a4a, 0x8a7a3a, 0x5a5a62];
     make(this.containerGeo, this.contMat, lists.container, t => ({ sx: 1, sy: 1, color: contCols[(t.x * 5 + t.y * 3) % 5] }), true);
     const carCols = [0xa83232, 0x2f5f9a, 0x6a6e72, 0xd8d4c8, 0x3a6a3a, 0x8a6a2a];
-    make(this.carGeo, this.boxMat, lists.car, t => ({ sx: 1, sy: 1, color: carCols[(t.x * 7 + t.y * 3) % 6], yaw: (nhash(t.x, t.y) - 0.5) * 0.5 + ((t.x + t.y) % 2) * Math.PI }), true);
+    const kindOf = (t: { x: number; y: number }) => { const r = nhash(t.x * 5 + 2, t.y * 3 + 7); return r < 0.5 ? 'sedan' : r < 0.78 ? 'van' : 'wreck'; };
+    for (const kd of CAR_KINDS) make(this.sharedGeo('car' + kd, () => carGeo(kd)), this.sharedMat('car', carMaterial), lists.car.filter(t => kindOf(t) === kd), t => { // авто стоїть у своїй смузі, згоріле — навскоси
+      const j = nhash(t.x, t.y) - 0.5, lane = s.roadm?.[(t.y - 1) * n + t.x] ? 0 : Math.PI; return { sx: 1, sy: 1, color: kd === 'wreck' ? [0x5a4438, 0x4a4440, 0x6a4a34][(t.x + t.y) % 3] : carCols[(t.x * 7 + t.y * 3) % 6], yaw: lane + j * (kd === 'wreck' ? 0.9 : 0.12) }; }, true);
     return { objs, sig };
   }
 
@@ -1060,7 +1059,7 @@ export class GameView {
     const x0 = Math.max(0, cx * CH), x1 = Math.min(n, (cx + 1) * CH), z0 = Math.max(0, cz * CH), z1 = Math.min(n, (cz + 1) * CH);
     const spots: [number, number][] = [];
     for (let y = z0; y < z1; y++) for (let x = x0; x < x1; x++) {
-      if (s.cover[y][x] !== 'none' || s.terrain[y][x] === 'water') continue;
+      if (s.cover[y][x] !== 'none' || s.terrain[y][x] === 'water' || s.roadm?.[y * n + x] || s.bidx?.[y * n + x]) continue; // на асфальті й підлозі трави немає
       const bare = Math.max(0, Math.min(1, (vnoise((x + 0.5) * 0.16 + 9, (y + 0.5) * 0.16 + 4) - 0.58) / 0.26)); // на плямах ґрунту трава рідшає (та сама маска, що й у землі)
       for (let i = 0; i < 3; i++) if (nhash(x * 3 + i, y * 5 + 11) < 0.7 * (1 - bare * 0.85)) spots.push([x + nhash(x + i * 31, y), y + nhash(y + i * 17, x)]);
     }
@@ -1182,11 +1181,15 @@ export class GameView {
           return { b, x: sp.x!, y: sp.y!, w: sp.w, d: sp.d, sp, rev: sp.rev ?? 0 };
         });
         const roads: THREE.Mesh[] = (this.roadByChunk.get(k) ?? []).map(r => {
-          const g = new THREE.PlaneGeometry(r.w, r.h).rotateX(-Math.PI / 2), uv = g.attributes.uv as THREE.BufferAttribute;
-          for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * r.w / 2.5, uv.getY(i) * r.h / 2.5);
-          const m = new THREE.Mesh(g, roadMaterial()); m.position.set(r.x + r.w / 2, this.hs(r.x + r.w / 2, r.y + r.h / 2) + 0.035, r.y + r.h / 2); m.receiveShadow = true; this.scene.add(m);
+          const m = new THREE.Mesh(streetGeo(r, (x, z) => this.hs(x, z)), streetMaterial()); m.receiveShadow = true; this.scene.add(m);
           return m;
         });
+        if (roads.length) {
+          const ps = this.roadByChunk.get(k)!, s = this.state, hs = (x: number, z: number) => this.hs(x, z), onRoad = (x: number, y: number) => s.cover[y]?.[x] === 'none' && !!s.roadm?.[y * n + x], low = this.quality === 'low';
+          const pr = streetProps(ps, hs, onRoad, (x, y) => [-1, 0, 1].some(i => s.look[y]?.[x + i] === 'door' || (s.bidx?.[y * n + x + i] && s.cover[y][x + i] === 'none')), this.sharedMat('rubble', cottageMaterial), low); if (pr) { this.scene.add(pr); roads.push(pr); }
+          const cells: [number, number, number][] = []; for (const r of ps) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (onRoad(x, y) && nhash(x * 3 + 1, y * 7 + 2) < 0.2) cells.push([x, y, low ? 0.25 : 0.5]);
+          for (const m of groundLitter(cells, (x, z) => this.hs(x, z) + ROAD_Y, this.sharedMat('litter', () => new THREE.MeshStandardMaterial({ roughness: 0.95 })))) { this.scene.add(m); roads.push(m); }
+        }
         const pieces = this.roadByChunk.get(k) ?? [], lamps: [number, number][] = [];
         for (const r of pieces) for (let lx = r.x + 1 + ((r.x * 7 + r.y) % 4); lx < r.x + r.w - 1; lx += 8) lamps.push([lx + 0.5, r.y + (lx % 16 < 8 ? 0.12 : r.h - 0.12)]);
         if (lamps.length) {
@@ -2308,7 +2311,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     const w = this.weatherOn ? this.getWeather() : 'clear';
     this.nightAmt = w === 'night' ? 1 : w === 'dusk' ? 0.3 : 0;
     WINDOW_GLOW.value = this.nightAmt; setWeatherVisuals(this.nightAmt, w === 'rain');
-    GROUND_WET.value = w === 'rain' ? 1 : 0;
+    GROUND_WET.value = ROAD_WET.value = w === 'rain' ? 1 : 0;
     GROUND_SNOW.value = SNOW.value = w === 'snow' ? 1 : 0;
     if (this.grassMat) this.grassMat.visible = w !== 'snow'; // трава під снігом
     for (const b of this.grassChunks) b.visible = w !== 'snow';
@@ -2488,7 +2491,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   private decal(x: number, z: number, color: number, r: number, opacity = 0.6) {
     const m = new THREE.Mesh(new THREE.CircleGeometry(r, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
     m.rotation.x = -Math.PI / 2;
-    m.position.set(x, this.hs(x, z) + 0.03, z);
+    m.position.set(x, this.hs(x, z) + (this.state.roadm?.[Math.floor(z) * this.state.size + Math.floor(x)] ? 0.05 : 0.03), z); // на асфальті — над полотном
     this.scene.add(m);
     this.decals.push(m);
     if (this.decals.length > 80) { const o = this.decals.shift()!; this.scene.remove(o); o.traverse(c => { const cm = c as THREE.Mesh; cm.geometry?.dispose(); (cm.material as THREE.Material | undefined)?.dispose(); }); }
