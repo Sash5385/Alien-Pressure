@@ -207,13 +207,17 @@ export function camo(mat: THREE.MeshStandardMaterial) {
   };
 }
 /** Злите спорядження: атрибут aFab — 1 камуфльована тканина, .5 гладка тканина, 0 тверде (пластини, метал). */
+/** Зимовий режим (місія в сніг): форма — «Сніг», чохли й ремені спорядження — білі/світло-сірі. */
+export const WINTER = { value: 0 };
+export const setWinter = (on: boolean) => { WINTER.value = on ? 1 : 0; };
 function fabricMat(m: THREE.MeshStandardMaterial) {
   m.customProgramCacheKey = () => 'fab' + (m.flatShading ? 'f' : 's');
-  m.onBeforeCompile = sh => {
+  m.onBeforeCompile = sh => { sh.uniforms.uWinter = WINTER;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFab;\nvarying float vFab;\nvarying vec3 vFP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFab = aFab; vFP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vFab;\nvarying vec3 vFP;' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying float vFab;\nvarying vec3 vFP;\nuniform float uWinter;' + NOISE_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
+if (uWinter > 0.0 && vFab > .2 && vFab < 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.74, .77, .8) * (vFab > .75 ? 1.0 : .7), uWinter * (vFab > .75 ? .9 : .6)); // зимові чохли
 if (vFab > 1.5) { // хітиново-металевий панцир прибульців: шестикутні пластини з темними швами
   vec2 hp = vFP.xy * 14.0 + vec2(vFP.z * 9.0, 0.0); vec2 r = vec2(1.0, 1.732); vec2 h = r * .5;
   vec2 a = mod(hp, r) - h, b = mod(hp - h, r) - h; vec2 gv = dot(a, a) < dot(b, b) ? a : b;
@@ -608,7 +612,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
     mesh.castShadow = true;
     const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
     if (tint !== undefined && mat.color && name !== 'Enemy') mat.color.lerp(new THREE.Color(tint), name === 'Soldier' ? 0.5 : 0.32);
-    if (name === 'Soldier' && (mat.name === 'Pants' || mat.name === 'Character_Main')) { const un = uniformOf(); mat.color.setHex(mat.name === 'Pants' ? un.pants : un.shirt); camo(mat); } // форма загону з табору
+    if (name === 'Soldier' && (mat.name === 'Pants' || mat.name === 'Character_Main')) { const un = uniformOf(WINTER.value ? 'snow' : undefined); mat.color.setHex(mat.name === 'Pants' ? un.pants : un.shirt); camo(mat); } // форма загону з табору
     if (name === 'Enemy' && mat.color) { // «сірі»: сіра шкіра, темний костюм
       const map: Record<string, number> = { Skin: 0x9aa3a6, Enemy_Red: 0x2a2e36, Grey: 0x353a44, DarkGrey: 0x22252b };
       if (map[mat.name] !== undefined) { mat.color.setHex(map[mat.name]); if (mat.name === 'Skin') mat.emissive.setHex(0x3a4646); else mat.emissive.setHex(0x161a24); mat.emissiveIntensity = 1; }

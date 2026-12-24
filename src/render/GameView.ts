@@ -13,7 +13,7 @@ import { STEP, type GameState, type Unit } from '../game/types';
 import { hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
 import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
 import { Particles, explosionFx, fireEmit } from './fx';
-import { applyTwoHands, EYE_MATS, gunForWeapon, spawnCover, spawnModel, type Spawned } from './models';
+import { applyTwoHands, EYE_MATS, gunForWeapon, setWinter, spawnCover, spawnModel, type Spawned } from './models';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildShip } from './ship';
 import { SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec } from './wind';
@@ -213,6 +213,7 @@ export class GameView {
 
   constructor(private host: HTMLElement, private state: GameState, private onChange: () => void) {
     const n = state.size;
+    setWinter(weatherNow(state) === 'snow'); // зимовий камуфляж — до появи бійців
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true }); // трафарет — для силуетів бійців за стінами
     this.dpr = Math.min(devicePixelRatio, 2);
     this.renderer.setPixelRatio(this.dpr);
@@ -3240,6 +3241,7 @@ void main(){ vec2 off = vec2(0.0);
   private disposed = false;
   /** Повне звільнення: інакше кожна місія лишала в пам'яті сцену й WebGL-контекст (~3,7 МБ, після ~16 місій браузер скидає контексти). */
   dispose() {
+    setWinter(false);
     this.flashEl.remove(); EYE_MATS.clear(); this.silMat.dispose(); this.hoverSq.geometry.dispose(); (this.hoverSq.material as THREE.Material).dispose();
     this.dropGeo.dispose(); this.birdGeo?.dispose(); this.birdMat?.dispose();
     if (this.flies) { this.flies.geometry.dispose(); (this.flies.material as THREE.Material).dispose(); }
