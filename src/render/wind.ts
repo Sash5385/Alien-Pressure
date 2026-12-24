@@ -52,6 +52,7 @@ export function sway(mat: THREE.Material, o: { amp: number; h: number; ground?: 
   };
   mat.needsUpdate = true;
   if (mat.userData.snowTop) { mat.userData.snowTop = false; snowTop(mat, mat.userData.snowK); } // sway замінює шейдер — сніг поверх наново
+  if (mat.userData.fireLit) { mat.userData.fireLit = false; fireLit(mat); }
 }
 
 /** Ветер на стороне CPU (для дыма, огня, частиц): общее направление и порывы, в том же ритме, что в шейдере. */
@@ -71,5 +72,26 @@ export function snowTop<M extends THREE.Material>(m: M, k = 1): M {
 if (uSnowTop > 0.0) { float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
   float sn = smoothstep(${(0.35 + (1 - k) * 0.3).toFixed(2)}, ${(0.7 + (1 - k) * 0.2).toFixed(2)}, up) * uSnowTop; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.72), sn); }`); };
   m.customProgramCacheKey = () => pk() + '|snow';
+  return m;
+}
+
+/** Відсвіт вогню без справжніх ламп: до 8 джерел (x, y, z, сила), тепле мерехтливе світло на поверхнях поруч. */
+export const FIRE = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -99, 0, 0)) };
+export function fireLit<M extends THREE.Material>(m: M): M {
+  if (m.userData.fireLit) return m; m.userData.fireLit = true;
+  const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.uniforms.uFire = FIRE; sh.uniforms.uFT = WIND.uTime;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;').replace('#include <project_vertex>', `#include <project_vertex>
+{ vec4 fw = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+fw = instanceMatrix * fw;
+#endif
+vFW = (modelMatrix * fw).xyz; }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW; uniform vec4 uFire[8]; uniform float uFT;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+for (int i = 0; i < 8; i++) { vec4 f = uFire[i]; if (f.w <= 0.0) continue; vec3 d = vFW - f.xyz; float q = dot(d, d);
+  if (q > 16.0) continue; float fl = .8 + .2 * sin(uFT * 13.0 + float(i) * 2.1) * sin(uFT * 7.3 + float(i));
+  totalEmissiveRadiance += vec3(1.0, .42, .12) * (diffuseColor.rgb * .55 + .03) * f.w * fl * 2.2 / (1.0 + q * 1.1) * smoothstep(16.0, 5.0, q); }`); };
+  m.customProgramCacheKey = () => pk() + '|fire';
   return m;
 }

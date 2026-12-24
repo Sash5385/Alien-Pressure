@@ -16,7 +16,7 @@ import { Particles, explosionFx, fireEmit } from './fx';
 import { applyTwoHands, EYE_MATS, gunForWeapon, setWinter, spawnCover, spawnModel, type Spawned } from './models';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildShip } from './ship';
-import { SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec } from './wind';
+import { FIRE, fireLit, SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec } from './wind';
 import { Leaves } from './leaves';
 import { bushGeo as mkBush, containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo, oakGeo, pineGeo, rockGeo as mkRock } from './props';
 import { compactGroups, mergeStatic } from './merge';
@@ -57,6 +57,7 @@ const SKY: Record<string, { top: number; mid: number; hor: number; sun: number; 
   dusk: { top: 0x24244e, mid: 0xa85c70, hor: 0xf08c50, sun: 0xff7040, cc: 0xe0a090, cloud: 0.5, stars: 0, dir: [-0.9, 0.1, 0.2] },
   night: { top: 0x040818, mid: 0x0a1430, hor: 0x16223a, sun: 0x8aa6ff, cc: 0x1a2540, cloud: 0.25, stars: 1, dir: [-0.4, 0.55, -0.3] },
   rain: { top: 0x545d69, mid: 0x76808a, hor: 0x939ca5, sun: 0x000000, cc: 0x6a727c, cloud: 1, stars: 0, dir: [0.5, 0.55, 0.3] },
+  snow: { top: 0x8e98a6, mid: 0xaab2bc, hor: 0xc4ccd6, sun: 0x302c28, cc: 0xb8c0ca, cloud: 0.95, stars: 0, dir: [0.5, 0.45, 0.3] },
   fog: { top: 0xa0aaa7, mid: 0xa5afac, hor: 0xaab4b1, sun: 0x000000, cc: 0xb4bcb9, cloud: 0.1, stars: 0, dir: [0.5, 0.55, 0.3] },
 };
 
@@ -91,7 +92,7 @@ export class GameView {
   private coverMeshes = new Map<string, THREE.Object3D>();
   private coverBatches: THREE.InstancedMesh[] = []; private batchDirty = false; private frameNo = 0; // однакові укриття малюються одним викликом
   private shared = new Map<string, THREE.Material | THREE.BufferGeometry>();
-  private sharedMat(k: string, make: () => THREE.Material) { let m = this.shared.get('m' + k) as THREE.Material | undefined; if (!m) { m = snowTop(make()); this.shared.set('m' + k, m); } return m; }
+  private sharedMat(k: string, make: () => THREE.Material) { let m = this.shared.get('m' + k) as THREE.Material | undefined; if (!m) { m = fireLit(snowTop(make())); this.shared.set('m' + k, m); } return m; }
   private sharedGeo(k: string, make: () => THREE.BufferGeometry) { let g = this.shared.get('g' + k) as THREE.BufferGeometry | undefined; if (!g) { g = make(); this.shared.set('g' + k, g); } return g; }
   private fogData!: Uint8Array;
   private fogTex!: THREE.DataTexture;
@@ -484,6 +485,11 @@ export class GameView {
         this.frusS.center.set(m.position.x, m.position.y + 0.8, m.position.z);
         const far = (m.position.x - camT.x) ** 2 + (m.position.z - camT.z) ** 2 > farR2 || !this.frus.intersectsSphere(this.frusS); // далекі й поза кадром — анімуються вчетверо рідше
         if (m.visible && (!far || (this.frameNo + id) % 4 === 0)) this.rigs.get(id)?.mixer.update(dt * TS * (far ? 4 : 1));
+        if (sp && u && u.team === 'human') { // поранення видно на формі: кров і подерта тканина ростуть із втратою здоров'я
+          const W = (sp.obj.userData.wounds ??= (() => { const r: { value: number }[] = []; sp.obj.traverse(o => { const mm = (o as THREE.Mesh).material; for (const q of ([] as THREE.Material[]).concat(mm ?? [])) if (q.userData.wound) r.push(q.userData.wound); }); return r; })()) as { value: number }[];
+          const want = u.hp <= 0 ? 1 : Math.min(1, Math.max(0, 1 - u.hp / Math.max(1, u.maxHp)) * 1.3);
+          for (const w of W) w.value += (want - w.value) * Math.min(1, dt * 3);
+        }
         if (sp && u && !this.dying.has(id)) { sp.modBase = sp.mod.map(b => b.quaternion.clone()); const pk = Math.max(0, sp.inner.rotation.x - 0.1) / 1.35; this.proneArms(sp, pk); this.lookAtTarget(sp, m, u, id, dt, pk); applyTwoHands(sp); }
       }
       const tt = this.clock.elapsedTime;
@@ -534,6 +540,13 @@ export class GameView {
       if (so) this.camera.position.add(so);
       { const tg = this.controls.target, moved = Math.abs(tg.x - this.shT.x) + Math.abs(tg.z - this.shT.y) > 0.002; this.shT.set(tg.x, tg.z);
         this.renderer.shadowMap.needsUpdate = this.quality === 'high' || moved || this.frameNo % 2 === 0; }
+      { // відсвіт вогню: пожежі й свіжі вибухи найближче до камери (до 8); на низькій графіці вимкнено
+        const F = FIRE.value, now = this.clock.elapsedTime, tg = this.controls.target, src: [number, number, number, number][] = [];
+        if (this.quality !== 'low') { for (const g of this.fireMeshes.values()) src.push([g.position.x, g.position.y + 0.4, g.position.z, 1]);
+          for (const e of this.embers) src.push([e.x, e.y + 0.3, e.z, 1.6 * Math.max(0, 1 - (now - e.t0) / e.life)]); }
+        src.sort((a, b) => (a[0] - tg.x) ** 2 + (a[2] - tg.z) ** 2 - (b[0] - tg.x) ** 2 - (b[2] - tg.z) ** 2);
+        for (let i = 0; i < 8; i++) { const q = src[i]; if (q) F[i].set(q[0], q[1], q[2], q[3] * (0.6 + this.nightAmt * 0.9)); else F[i].w = 0; }
+      }
       if (this.composer && this.heat) { // джерела марева: вогонь і свіжі вибухи, у межах екрана
         const u = this.heat.uniforms, H = u.uH.value as THREE.Vector4[], now = this.clock.elapsedTime, v = new THREE.Vector3(); let n = 0;
         u.uT.value = now;
@@ -881,9 +894,9 @@ export class GameView {
     this.treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
     sway(this.treeMat, { amp: 0.05, h: 2.1, base: 0, oh: 2.1 });
     this.bushGeo = mkBush();
-    this.bushMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }); sway(this.bushMat, { amp: 0.025, h: 0.7, base: 0, oh: 0.7 }); snowTop(this.bushMat);
+    this.bushMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }); sway(this.bushMat, { amp: 0.025, h: 0.7, base: 0, oh: 0.7 }); fireLit(snowTop(this.bushMat));
     this.rockGeo = mkRock();
-    this.rockMat = snowTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
+    this.rockMat = fireLit(snowTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true })));
     this.boxMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
     const tbs = (import.meta as any).env?.BASE_URL ?? '/', tlo = new THREE.TextureLoader();
     const wtex = tlo.load(`${tbs}tex/crate.jpg`); wtex.wrapS = wtex.wrapT = THREE.RepeatWrapping; wtex.colorSpace = THREE.SRGBColorSpace;
@@ -1232,6 +1245,7 @@ if (uWet > 0.0) { // дощ: усе темніше й глянцевіше, у �
   diffuseColor.rgb += vec3(0.5, 0.55, 0.6) * ring * pud * 0.35;
 }`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.55, uWet * 0.6); roughnessFactor = mix(roughnessFactor, 0.08, pud);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (pud > 0.0) { float fr = 0.25 + 0.75 * pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.0); totalEmissiveRadiance += uSkyRef * pud * fr * 0.3; } // калюжі відбивають небо');
     };
+    ground.userData.fireLit = false; fireLit(ground); // відсвіт вогню на землі
     ground.needsUpdate = true;
     this.buildGround();
     // дальний план и небо, туман в цвет горизонта
@@ -1265,7 +1279,17 @@ void main(){
     float c = smoothstep(0.42, 0.8, fbm(uv * 1.4)) * cloud * smoothstep(0.0, 0.2, h);
     vec3 cc = cloudCol * (0.78 + 0.35 * pow(sd, 3.0));
     col = mix(col, cc, c * 0.9);
-    if (stars > 0.0) { vec2 su = d.xz / (h + 0.25) * 90.0; vec2 fu = fract(su) - 0.5; float st = step(0.985, hsh(floor(su))) * smoothstep(0.14, 0.0, length(fu)); col += vec3(st) * stars * (1.0 - c) * smoothstep(0.08, 0.35, h); }
+    if (stars > 0.0) { vec2 su = d.xz / (h + 0.25) * 90.0; vec2 fu = fract(su) - 0.5; float st = step(0.985, hsh(floor(su))) * smoothstep(0.14, 0.0, length(fu)); col += vec3(st) * stars * (1.0 - c) * smoothstep(0.08, 0.35, h);
+      vec3 md = normalize(sunDir); float sm = dot(d, md); // місяць: диск із «морями», ореол
+      if (sm > 0.998) { vec3 tu = normalize(cross(md, vec3(0.0, 1.0, 0.0))), tv = cross(tu, md); vec2 mp = vec2(dot(d, tu), dot(d, tv)) / 0.03;
+        float disc = smoothstep(1.0, 0.92, length(mp)), mare = 0.62 + 0.38 * smoothstep(0.35, 0.65, nz(mp * 2.3 + 4.0));
+        col = mix(col, vec3(0.36, 0.37, 0.34) * mare, disc * stars * (1.0 - c * 0.7)); }
+      col += vec3(0.5, 0.6, 0.8) * pow(max(sm, 0.0), 400.0) * 0.12 * stars;
+      float k = floor(uTime / 6.0), ph = fract(uTime / 6.0); // падаюча зірка раз на кілька секунд (не щоразу)
+      if (ph < 0.14 && hsh(vec2(k, 3.1)) > 0.45) { vec2 p = d.xz / (h + 0.25); vec2 s0 = (vec2(hsh(vec2(k, 1.0)), hsh(vec2(k, 2.0))) - 0.5) * 2.2;
+        vec2 dv = normalize(vec2(hsh(vec2(k, 5.0)) - 0.5, -0.7)); vec2 hd = s0 + dv * ph * 9.0; vec2 q = p - hd; float al = dot(q, -dv);
+        float tr = smoothstep(0.012, 0.0, length(q + dv * al)) * step(0.0, al) * smoothstep(0.55, 0.0, al) * sin(ph / 0.14 * 3.1416);
+        col += vec3(1.0, 0.95, 0.85) * tr * stars * (1.0 - c) * smoothstep(0.1, 0.3, h); } }
   }
   gl_FragColor = vec4(col, 1.0);
 }`,
@@ -1312,6 +1336,7 @@ void main(){
           sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDew, uDewT;')
             .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uDew > 0.01) { vec2 q = floor(gl_FragCoord.xy / 2.0); float h = fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453); float tw = 0.5 + 0.5 * sin(uDewT * 3.0 + h * 40.0); totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * step(0.985, h) * tw * uDew * 2.2; }'); };
         bladeMat.customProgramCacheKey = () => pk + '|dew'; }
+      fireLit(bladeMat);
       const geo = grassClumpGeo(), m4 = new THREE.Matrix4(), col = new THREE.Color(), byChunk = new Map<string, [number, number][]>(); // шматками 12×12: відсікаються поза кадром і далеко від камери
       for (const sp of spots) { const k = `${Math.floor(sp[0] / 12)},${Math.floor(sp[1] / 12)}`; let a = byChunk.get(k); if (!a) byChunk.set(k, a = []); a.push(sp); }
       let gi = 0;
@@ -1565,6 +1590,8 @@ void main(){
       const dl = Math.atan2(Math.sin(d), Math.cos(d));
       if (Math.abs(dl) < 2.4) want = dl;
     }
+    const tt = this.clock.elapsedTime, alien = u.team === 'alien' && !u.down;
+    if (!tp && alien) { const ph = tt * 0.37 + id * 1.7, s = Math.sin(ph); want = Math.sign(s) * Math.pow(Math.abs(s), 0.4) * 0.65; } // без цілі прибулець озирається: різкий поворот голови, пауза
     const kq = 1 - Math.exp(-9 * dt);
     sp.look += (want - sp.look) * kq;
     sp.body += (want - sp.body) * (1 - Math.exp(-5 * dt));
@@ -1577,7 +1604,11 @@ void main(){
     };
     yaw(sp.torso, Math.max(-0.45, Math.min(0.45, sp.body * 0.4)));
     yaw(sp.neck, Math.max(-0.9, Math.min(0.9, sp.look * 0.8 - sp.body * 0.3)));
-    void id;
+    if (alien) { // дихання: груди й голова ледь гойдаються, у кожного свій ритм
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(iq), br = Math.sin(tt * (1.5 + (id % 5) * 0.12) + id);
+      const tilt = (b: THREE.Object3D, ang: number) => { const pq = b.parent!.getWorldQuaternion(new THREE.Quaternion()); b.quaternion.premultiply(pq).premultiply(new THREE.Quaternion().setFromAxisAngle(right, ang)).premultiply(pq.clone().invert()); b.updateMatrixWorld(true); };
+      tilt(sp.torso, br * 0.035); tilt(sp.neck, -br * 0.05 + Math.sin(tt * 0.8 + id) * 0.04);
+    }
   }
 
   /** Лёжа: руки вытянуты вперёд вдоль тела, ствол смотрит по направлению взгляда. */

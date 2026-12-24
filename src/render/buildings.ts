@@ -1,6 +1,6 @@
 // Модульные здания с этажами: стены с оконными проёмами, перекрытия, лестницы, крыши, повреждения.
 import * as THREE from 'three';
-import { snowTop } from './wind';
+import { fireLit, snowTop } from './wind';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type BuildingSpec = {
@@ -85,6 +85,7 @@ function materials() {
     frame: new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.7 }),
     glass: new THREE.MeshStandardMaterial({ color: 0x20324a, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
   };
+  for (const k of ['brick', 'plaster', 'concrete', 'wood', 'roof', 'tar', 'asphalt'] as const) fireLit(mats[k]); // відсвіт вогню на стінах
   return mats;
 }
 

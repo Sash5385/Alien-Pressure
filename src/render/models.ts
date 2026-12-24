@@ -24,7 +24,7 @@ import { ARMORS } from '../game/weapons';
 import { catOf } from '../game/catalog';
 import { HELMETS } from '../game/gear';
 import { uniformOf } from '../game/uniform';
-import { snowTop, WIND } from './wind';
+import { fireLit, snowTop, WIND } from './wind';
 export type Att = GunAtt;
 const loadGuns = loadGunFile;
 
@@ -108,7 +108,7 @@ float wf(vec2 p) { return wn(p) * .55 + wn(p * 2.3) * .3 + wn(p * 5.1) * .15; }`
 { float e = .02; vec2 q = vec2(vWP.x + vWP.z, vH * 2.0) * 3.0 + vSeed * 5.0; // вм'ятини
   float d0 = wn(q), dx = wn(q + vec2(e, 0)) - d0, dy = wn(q + vec2(0, e)) - d0;
   normal = normalize(normal + vec3(dx, dy, 0.0) * ${kind === 1 ? '6.0' : '3.0'}); }`);
-      }; return snowTop(r); };
+      }; return fireLit(snowTop(r)); };
     m.material = Array.isArray(m.material) ? m.material.map(fix) : fix(m.material);
   });
 }
@@ -131,7 +131,7 @@ export function spawnCover(kind: 'tree' | 'crate' | 'container', variant: number
     inner.traverse(o => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const swap = (x: THREE.Material) => { const col = x.name.includes('Wood') ? 0x5a3f25 : crown; const key = `${list[variant % list.length]}|${mesh.name}|${col}`; let m = TREE_MATS.get(key); if (!m) TREE_MATS.set(key, m = snowTop(new THREE.MeshStandardMaterial({ color: col, roughness: 1, flatShading: true }), 0.8)); return m; }; // спільні: однакові дерева малюються інстансами
+      const swap = (x: THREE.Material) => { const col = x.name.includes('Wood') ? 0x5a3f25 : crown; const key = `${list[variant % list.length]}|${mesh.name}|${col}`; let m = TREE_MATS.get(key); if (!m) TREE_MATS.set(key, m = fireLit(snowTop(new THREE.MeshStandardMaterial({ color: col, roughness: 1, flatShading: true }), 0.8))); return m; }; // спільні: однакові дерева малюються інстансами
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
     });
   }
@@ -198,12 +198,18 @@ vec3 fabric(vec3 base, vec3 p, float camo, float sc){
 }`;
 /** Форма бійця: камуфляж із кольору однострою (міняється з вибором форми в таборі). */
 export function camo(mat: THREE.MeshStandardMaterial) {
-  mat.customProgramCacheKey = () => 'camo2';
-  mat.onBeforeCompile = sh => {
+  mat.customProgramCacheKey = () => 'camo3';
+  const wound = mat.userData.wound = { value: 0 }; // 0..1 — наскільки поранений: плями крові й подерта тканина
+  mat.onBeforeCompile = sh => { sh.uniforms.uWound = wound;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCP;' + NOISE_GLSL)
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb=fabric(diffuseColor.rgb, vCP, 1., 2.2);');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCP; uniform float uWound;' + NOISE_GLSL)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+diffuseColor.rgb=fabric(diffuseColor.rgb, vCP, 1., 2.2);
+if (uWound > 0.0) { float b = vn(vCP * 4.5 + 3.7) * .65 + vn(vCP * 11.0) * .35, th = .74 - uWound * .26;
+  float blood = smoothstep(th, th + .05, b), rip = smoothstep(th + .1, th + .13, vn(vCP * 11.0 + 9.1)) * step(.4, uWound);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.28, .03, .03) * (.7 + .3 * vn(vCP * 20.0)), blood * .85);
+  diffuseColor.rgb *= 1.0 - rip * .55; }`);
   };
 }
 /** Злите спорядження: атрибут aFab — 1 камуфльована тканина, .5 гладка тканина, 0 тверде (пластини, метал). */
