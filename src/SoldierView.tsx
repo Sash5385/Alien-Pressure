@@ -62,6 +62,7 @@ export function SoldierView({ weapon, armor, width, height, helmet, gear, sec, g
         if (!sp) return;
         sp.actions.get('Idle')?.play();
         sp.mixer.update(0);
+        sp.pose.raise = 0; // ствол опущено — зброя вся в кадрі
         applyTwoHands(sp);
         if (r2.cur) { r2.scene.remove(r2.cur); r2.cur.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry?.dispose(); }); }
         r2.cur = sp.obj; r2.scene.add(sp.obj);

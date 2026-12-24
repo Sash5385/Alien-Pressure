@@ -24,7 +24,7 @@ function aimBone(b: THREE.Object3D, child: THREE.Object3D, target: THREE.Vector3
 }
 
 /** Двухкостная ИК: кисть руки достаёт точку target, локоть смотрит вниз и в сторону тела. */
-export function reachArm(inner: THREE.Object3D, arm: ArmRig, target: THREE.Vector3) {
+export function reachArm(inner: THREE.Object3D, arm: ArmRig, target: THREE.Vector3, out = 0.7) {
   inner.updateMatrixWorld(true);
   const S = arm.upper.getWorldPosition(new THREE.Vector3()), E = arm.lower.getWorldPosition(new THREE.Vector3()), W = arm.wrist.getWorldPosition(new THREE.Vector3());
   const l1 = S.distanceTo(E), l2 = E.distanceTo(W);
@@ -33,7 +33,7 @@ export function reachArm(inner: THREE.Object3D, arm: ArmRig, target: THREE.Vecto
   const dc = Math.min(d, (l1 + l2) * 0.995);
   const a = (l1 * l1 - l2 * l2 + dc * dc) / (2 * dc), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
   const iq = inner.getWorldQuaternion(new THREE.Quaternion());
-  const pole = new THREE.Vector3(0, -1, 0).add(new THREE.Vector3(arm.side * 0.7, 0, 0).applyQuaternion(iq));
+  const pole = new THREE.Vector3(0, -1, 0).add(new THREE.Vector3(arm.side * out, 0, 0).applyQuaternion(iq));
   pole.sub(dir.clone().multiplyScalar(pole.dot(dir))).normalize();
   const elbow = S.clone().addScaledVector(dir, a).addScaledVector(pole, h);
   aimBone(arm.upper, arm.lower, elbow);

@@ -83,7 +83,7 @@ export function buildGun(b: GunBuild): THREE.Object3D | null {
     m.position.set(L * 0.04, gb.min.y - (b.mag === 'drum' ? L * 0.02 : L * 0.04), 0); m.castShadow = true; root.add(m);
     const belt = new THREE.Mesh(new THREE.BoxGeometry(L * 0.1, 0.04, 0.05), new THREE.MeshStandardMaterial({ color: 0x8a6b2a, metalness: 0.7, roughness: 0.4 })); belt.position.set(L * 0.04, gb.min.y + L * 0.02, -0.02); root.add(belt);
   }
-  root.userData.size = [L, H, sz[2]];
+  root.userData.size = [L, H, sz[2]]; root.userData.body = b.body;
   built.set(key, b); inst.set(key, root);
   const c = root.clone(true); c.userData = { ...root.userData }; return c;
 }

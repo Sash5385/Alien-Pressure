@@ -245,7 +245,8 @@ export class GameView {
     // мышь: ЛКМ с зажимом — сдвиг карты, ПКМ с зажимом — вращение, колесо — масштаб; обычные клики остаются действиями
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: null as unknown as THREE.MOUSE, RIGHT: THREE.MOUSE.ROTATE };
     // тач: один палец двигает карту, два — поворот и масштаб щипком; сдвиг по земле, а не по экрану
-    this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: null as unknown as THREE.TOUCH }; // два пальці — власний жест (twoFingers)
+    this.twoFingers();
     this.controls.screenSpacePanning = false;
     this.controls.enableDamping = true;
     this.setCamSens(this.camSens);
@@ -333,6 +334,7 @@ export class GameView {
       if (e.button === 1) midUp();
       cancelLp();
       if (longFired) { longFired = false; return; }
+      if (performance.now() - this.twoAt < 350) return; // палець-опора під час оберту — не тап по карті
       if (Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) >= 5) return;
       if (e.button === 2) this.rightClick(e);
       else if (e.button === 0) void this.click(e);
@@ -492,7 +494,14 @@ export class GameView {
           const want = u.hp <= 0 ? 1 : Math.min(1, Math.max(0, 1 - u.hp / Math.max(1, u.maxHp)) * 1.3);
           for (const w of W) w.value += (want - w.value) * Math.min(1, dt * 3);
         }
-        if (sp && u && !this.dying.has(id)) { sp.modBase = sp.mod.map(b => b.quaternion.clone()); const pk = Math.max(0, sp.inner.rotation.x - 0.1) / 1.35; this.proneArms(sp, pk); this.lookAtTarget(sp, m, u, id, dt, pk); applyTwoHands(sp); }
+        if (sp && u && !this.dying.has(id)) { sp.modBase = sp.mod.map(b => b.quaternion.clone()); const pk = Math.max(0, sp.inner.rotation.x - 0.1) / 1.35; if (!sp.hold) this.proneArms(sp, pk); this.lookAtTarget(sp, m, u, id, dt, pk);
+          if (sp.hold) { // зброя: піднята до плеча, коли є ціль, засідка або постріл; інакше ствол опущено
+            const cur2 = this.anim.get(id), busy = cur2 === 'Punch' || cur2 === 'Wave' || cur2 === 'Yes' || !!u.down, shot = cur2 === 'Idle_Shoot' || cur2 === 'KneelShoot';
+            const run = (this.vel.get(id) ?? 0) > 0.4, aim = shot || !run && (sp.aims || u.stance === 'kneel' || !!u.overwatch), q = sp.pose;
+            q.raise += (+aim - q.raise) * (1 - Math.exp(-(shot ? 22 : 7) * dt)); q.free += (+busy - q.free) * (1 - Math.exp(-14 * dt));
+            q.yaw = Math.max(-0.55, Math.min(0.55, sp.body * 0.75)); q.kick = this.recoil.get(id) ?? 0; q.prone = Math.min(1, pk);
+          }
+          if (m.visible) applyTwoHands(sp); }
       }
       const tt = this.clock.elapsedTime;
       for (const g of this.fireMeshes.values()) { // полум'я частинками (без окремих ламп: зміна кількості світла гальмує телефон)
@@ -525,6 +534,7 @@ export class GameView {
       if (this.mistTex) { this.mistTex.offset.x += rawDt * 0.004; this.mistTex.offset.y += rawDt * 0.0015; }
       if (this.waterTex) { this.waterTex.offset.x += rawDt * 0.03; this.waterTex.offset.y += rawDt * 0.015; }
       this.stepCamera(dt);
+      if (!this.twoOn && Math.abs(this.spin) > 0.02) { this.orbit(this.spin * rawDt, 0, 1); this.spin *= Math.exp(-rawDt * 5); }
       this.controls.update();
       { // камера и тень не выходят за карту; тень следует за камерой
         const t = this.controls.target, cx = Math.max(0, Math.min(n, t.x)), cz = Math.max(0, Math.min(n, t.z));
@@ -1599,7 +1609,7 @@ void main(){
   private lookAtTarget(sp: Spawned, m: THREE.Object3D, u: Unit, id: number, dt: number, pk: number) {
     if (!sp.neck || !sp.torso) return;
     const tp = pk < 0.05 && !u.down ? this.gazePoint(u, m) : null;
-    let want = 0;
+    let want = 0; sp.aims = !!tp;
     if (tp) {
       const d = Math.atan2(tp.x - m.position.x, tp.z - m.position.z) - m.rotation.y;
       const dl = Math.atan2(Math.sin(d), Math.cos(d));
@@ -2393,6 +2403,36 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
 
   getQuality() { return this.quality; }
   getAutoCam() { return this.autoCam; }
+  private twoAt = -1e9; private twoOn = false; private spin = 0;
+  /** Повернути камеру навколо точки огляду (кути в радіанах) і змінити відстань у zoom разів — одразу, без запізнення. */
+  private orbit(yaw: number, tilt: number, zoom: number) {
+    const c = this.controls, s = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(c.target));
+    s.theta += yaw; s.phi = Math.max(0.12, Math.min(c.maxPolarAngle, s.phi + tilt)); s.radius = Math.max(c.minDistance, Math.min(c.maxDistance, s.radius * zoom));
+    this.camera.position.setFromSpherical(s).add(c.target);
+  }
+  /** Жести двома пальцями: провести — оберт і нахил, прокрутити — карта крутиться за пальцями, звести чи розвести — масштаб. */
+  private twoFingers() {
+    const el = this.renderer.domElement;
+    let g: { x: number; y: number; a: number; d: number; mode: '' | 'swipe' | 'twist' } | null = null, last = 0;
+    const read = (e: TouchEvent) => { const [p, q] = [e.touches[0], e.touches[1]], dx = q.clientX - p.clientX, dy = q.clientY - p.clientY; return { x: (p.clientX + q.clientX) / 2, y: (p.clientY + q.clientY) / 2, a: Math.atan2(dy, dx), d: Math.max(20, Math.hypot(dx, dy)) }; };
+    const start = (e: TouchEvent) => { this.spin = 0; if (e.touches.length !== 2) { g = null; this.twoOn = false; return; } g = { ...read(e), mode: '' }; this.twoOn = true; this.twoAt = last = performance.now(); this.focus = null; this.zoomGoal = null; };
+    const move = (e: TouchEvent) => {
+      if (!g || e.touches.length !== 2) return;
+      const n = read(e), da = Math.atan2(Math.sin(n.a - g.a), Math.cos(n.a - g.a)), now = performance.now(); this.twoAt = now;
+      if (!g.mode) { // що саме робить гравець, вирішуємо за першим помітним рухом
+        if (Math.abs(da) > 0.1 || Math.abs(Math.log(n.d / g.d)) > 0.09) g.mode = 'twist';
+        else if (Math.hypot(n.x - g.x, n.y - g.y) > 12) g.mode = 'swipe';
+        else return;
+        g = { ...n, mode: g.mode }; last = now; return;
+      }
+      const turn = g.mode === 'twist' ? da : -2 * Math.PI * (n.x - g.x) / Math.min(el.clientWidth, el.clientHeight) * this.camSens; // провести на всю ширину екрана — повний оберт
+      if (g.mode === 'twist') this.orbit(turn, 0, g.d / n.d); else this.orbit(turn, -Math.PI * (n.y - g.y) / el.clientHeight * this.camSens, 1);
+      const dt = Math.max(0.004, (now - last) / 1000); this.spin += (Math.max(-6, Math.min(6, turn / dt)) - this.spin) * 0.35; last = now;
+      g = { ...n, mode: g.mode };
+    };
+    const end = (e: TouchEvent) => { if (!this.twoOn) return; this.twoAt = performance.now(); if (performance.now() - last > 80) this.spin = 0; g = null; this.twoOn = false; if (e.touches.length === 2) start(e); };
+    el.addEventListener('touchstart', start, { passive: true }); el.addEventListener('touchmove', move, { passive: true }); el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+  }
   camSens = (() => { try { return Number(localStorage.getItem('alien-pressure:sens')) || 1; } catch { return 1; } })();
   setCamSens(v: number) { this.camSens = v; this.controls.rotateSpeed = v; this.controls.panSpeed = v; this.controls.zoomSpeed = v; try { localStorage.setItem('alien-pressure:sens', String(v)); } catch { /* ignore */ } } // чутливість камери
   follow = (() => { try { return localStorage.getItem('alien-pressure:follow') === '1'; } catch { return false; } })();

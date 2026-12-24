@@ -19,6 +19,7 @@ const NAMES: ModelName[] = ['Soldier', 'Enemy']; // модель у захисн
 interface Loaded { scene: THREE.Object3D; clips: THREE.AnimationClip[]; height: number }
 const cache = new Map<ModelName, Loaded>();
 export { weaponIcon, gunForWeapon, rawGun as gunModel } from './guns';
+import { applyHold, makeHold, type Hold, type HoldPose } from './hold';
 import { buildGun, gunForWeapon, loadGunFile, type Att as GunAtt } from './guns';
 import { ARMORS } from '../game/weapons';
 import { catOf } from '../game/catalog';
@@ -149,7 +150,7 @@ export function spawnCover(kind: 'tree' | 'crate' | 'container', variant: number
   return g;
 }
 
-export interface Spawned { obj: THREE.Group; inner: THREE.Object3D; mixer: THREE.AnimationMixer; actions: Map<string, THREE.AnimationAction>; arms: THREE.Object3D[]; mod: THREE.Object3D[]; modBase?: THREE.Quaternion[]; neck?: THREE.Object3D; torso?: THREE.Object3D; look: number; body: number; rigL?: ArmRig; rigR?: ArmRig; grip?: { node: THREE.Object3D; local: THREE.Vector3 }; oneHand?: boolean; ags?: { hl: THREE.Object3D; hr: THREE.Object3D }; baseScale: number; armed: boolean }
+export interface Spawned { obj: THREE.Group; inner: THREE.Object3D; mixer: THREE.AnimationMixer; actions: Map<string, THREE.AnimationAction>; arms: THREE.Object3D[]; mod: THREE.Object3D[]; modBase?: THREE.Quaternion[]; neck?: THREE.Object3D; torso?: THREE.Object3D; look: number; body: number; rigL?: ArmRig; rigR?: ArmRig; hold?: Hold; pose: HoldPose; aims?: boolean; ags?: { hl: THREE.Object3D; hr: THREE.Object3D }; baseScale: number; armed: boolean }
 
 const LEGS = /^(Hips|Body|UpperLeg|LowerLeg|Foot|Root|PoleTarget)/;
 const DUCK_T = 0.4; // кадр клипа Duck с согнутыми ногами
@@ -603,19 +604,19 @@ function makeMortar(): { g: THREE.Group; hl: THREE.Object3D; hr: THREE.Object3D 
   return { g, hl, hr };
 }
 
-/** Две руки на оружии: левая берётся за цевьё, у АГС обе за рукоятки. Вызывать после анимации кадра. */
+/** Обе руки на оружии (см. hold.ts), у АГС и миномёта — за рукоятки. Вызывать после анимации кадра. */
 export function applyTwoHands(sp: Spawned) {
   if (sp.ags && sp.rigL && sp.rigR) {
     sp.obj.updateMatrixWorld(true);
     reachArm(sp.inner, sp.rigL, sp.ags.hl.getWorldPosition(new THREE.Vector3()));
     reachArm(sp.inner, sp.rigR, sp.ags.hr.getWorldPosition(new THREE.Vector3()));
-  } else if (sp.oneHand && sp.rigL) { // свободная рука опущена вдоль тела
-    sp.obj.updateMatrixWorld(true);
-    const S = sp.rigL.upper.getWorldPosition(new THREE.Vector3()), L = S.distanceTo(sp.rigL.lower.getWorldPosition(new THREE.Vector3())) * 2;
-    const q = sp.inner.getWorldQuaternion(new THREE.Quaternion());
-    reachArm(sp.inner, sp.rigL, S.clone().add(new THREE.Vector3(0.12 * L, -0.92 * L, 0.1 * L).applyQuaternion(q)));
-  } else if (sp.grip && sp.rigL && sp.grip.node.visible) {
-    reachArm(sp.inner, sp.rigL, sp.grip.node.localToWorld(sp.grip.local.clone()));
+  } else if (sp.hold && sp.rigL && sp.rigR) {
+    if (sp.neck && sp.pose.prone > 0.02) { // лежачи голова піднята: дивиться вперед, а не в землю
+      sp.obj.updateMatrixWorld(true);
+      const pq = sp.neck.parent!.getWorldQuaternion(new THREE.Quaternion()), ax = new THREE.Vector3(1, 0, 0).applyQuaternion(sp.obj.getWorldQuaternion(new THREE.Quaternion()));
+      sp.neck.quaternion.premultiply(pq).premultiply(new THREE.Quaternion().setFromAxisAngle(ax, -1.05 * sp.pose.prone)).premultiply(pq.clone().invert());
+    }
+    applyHold(sp.obj, sp.inner, sp.rigL, sp.rigR, sp.hold, sp.pose);
   }
 }
 
@@ -655,8 +656,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
   if (name === 'Enemy') inner.traverse(o => { const m = o as THREE.Mesh; if (m.userData?.gearMerged) (m.material as THREE.MeshStandardMaterial).emissive?.setHex(0x161a24); });
   // оружие в руках: детали, хват второй рукой; АГС — отдельная станковая модель
   const rigL = findArm(inner, 'L') ?? undefined, rigR = findArm(inner, 'R') ?? undefined;
-  let grip: Spawned['grip'], agsRig: Spawned['ags'];
-  const oneHand = name === 'Soldier' && (['Pistol', 'Revolver', 'Revolver_Small'].includes(weapon) || catOf(who?.weapon ?? '') === 'pistol'); // пистолет — одной рукой
+  let hold: Hold | undefined, agsRig: Spawned['ags'];
   if (name === 'Soldier' && (weapon === 'AGS' || weapon === 'MORTAR')) {
     const a = weapon === 'AGS' ? makeAgs() : makeMortar(); a.g.scale.setScalar(height / 1.8); a.g.position.z = (weapon === 'AGS' ? 0.35 : 0.2) * height / 1.8; obj.add(a.g);
     agsRig = { hl: a.hl, hr: a.hr };
@@ -666,7 +666,8 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
       const act = actions.get('Idle'); if (act) { act.play(); mixer.update(0); }
       inner.updateMatrixWorld(true);
       const f = weaponFrame(node, rigR.wrist.getWorldPosition(new THREE.Vector3()));
-      if (f) mountGun(node, weapon, f, undefined, true);
+      if (f) { mountGun(node, weapon, f, undefined, true); const g = node.getObjectByName('gun')?.children[0]; if (rigL) hold = makeHold(node, f, g?.userData.body ?? weapon, g?.userData.size as number[] | undefined, height, [rigL, rigR]); }
+      if (act) act.stop();
     }
   } else if (name === 'Soldier' && weapon && rigR) {
     const node = inner.getObjectByName(weapon);
@@ -677,9 +678,8 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
       if (f) {
         const mounted = mountGun(node, weapon, f, att, false, who?.weapon);
         addWeaponParts(node, mounted ? 'mounted' : weapon, f, mounted ? { mag: att?.mag } : att);
-        const local = f.hl.clone(); local[f.la] = Math.max(f.bb.min[f.la], Math.min(f.bb.max[f.la], f.hl[f.la] + f.mz * f.len * 0.38)); // хват впереди, на цевье
-        local[f.ha] = f.ctr[f.ha] - f.up * f.size[f.ha] * 0.1;
-        if (!oneHand) grip = { node, local };
+        const g = node.getObjectByName('gun')?.children[0];
+        if (rigL) hold = makeHold(node, f, g?.userData.body ?? weapon, g?.userData.size as number[] | undefined, height, [rigL, rigR]);
       }
       if (act) act.stop();
     }
@@ -693,5 +693,5 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
   const arms: THREE.Object3D[] = [];
   inner.traverse(o => { if (/^UpperArm[._]?[LR]$/.test(o.name)) arms.push(o); });
   const neck = inner.getObjectByName('Neck') ?? undefined, torso = inner.getObjectByName('Torso') ?? undefined;
-  return { obj, inner, mixer, actions, arms, mod: [...arms, ...(rigL ? [rigL.lower] : []), ...(rigR && agsRig ? [rigR.lower] : []), ...(neck ? [neck] : []), ...(torso ? [torso] : [])], neck, torso, look: 0, body: 0, rigL, rigR, grip, oneHand, ags: agsRig, baseScale: inner.scale.x, armed: !!weapon };
+  return { obj, inner, mixer, actions, arms, mod: [...arms, ...(rigL ? [rigL.lower] : []), ...(rigR && (agsRig || hold) ? [rigR.lower] : []), ...(neck ? [neck] : []), ...(torso ? [torso] : [])], neck, torso, look: 0, body: 0, rigL, rigR, hold, pose: { raise: 1, yaw: 0, kick: 0, free: 0, prone: 0 }, ags: agsRig, baseScale: inner.scale.x, armed: !!weapon };
 }
