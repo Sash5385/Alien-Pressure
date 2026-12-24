@@ -24,7 +24,7 @@ import { ARMORS } from '../game/weapons';
 import { catOf } from '../game/catalog';
 import { HELMETS } from '../game/gear';
 import { uniformOf } from '../game/uniform';
-import { WIND } from './wind';
+import { snowTop, WIND } from './wind';
 export type Att = GunAtt;
 const loadGuns = loadGunFile;
 
@@ -108,7 +108,7 @@ float wf(vec2 p) { return wn(p) * .55 + wn(p * 2.3) * .3 + wn(p * 5.1) * .15; }`
 { float e = .02; vec2 q = vec2(vWP.x + vWP.z, vH * 2.0) * 3.0 + vSeed * 5.0; // вм'ятини
   float d0 = wn(q), dx = wn(q + vec2(e, 0)) - d0, dy = wn(q + vec2(0, e)) - d0;
   normal = normalize(normal + vec3(dx, dy, 0.0) * ${kind === 1 ? '6.0' : '3.0'}); }`);
-      }; return r; };
+      }; return snowTop(r); };
     m.material = Array.isArray(m.material) ? m.material.map(fix) : fix(m.material);
   });
 }
@@ -131,7 +131,7 @@ export function spawnCover(kind: 'tree' | 'crate' | 'container', variant: number
     inner.traverse(o => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const swap = (x: THREE.Material) => { const col = x.name.includes('Wood') ? 0x5a3f25 : crown; const key = `${list[variant % list.length]}|${mesh.name}|${col}`; let m = TREE_MATS.get(key); if (!m) TREE_MATS.set(key, m = new THREE.MeshStandardMaterial({ color: col, roughness: 1, flatShading: true })); return m; }; // спільні: однакові дерева малюються інстансами
+      const swap = (x: THREE.Material) => { const col = x.name.includes('Wood') ? 0x5a3f25 : crown; const key = `${list[variant % list.length]}|${mesh.name}|${col}`; let m = TREE_MATS.get(key); if (!m) TREE_MATS.set(key, m = snowTop(new THREE.MeshStandardMaterial({ color: col, roughness: 1, flatShading: true }), 0.8)); return m; }; // спільні: однакові дерева малюються інстансами
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
     });
   }

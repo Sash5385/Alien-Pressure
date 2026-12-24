@@ -51,10 +51,25 @@ export function sway(mat: THREE.Material, o: { amp: number; h: number; ground?: 
 }`);
   };
   mat.needsUpdate = true;
+  if (mat.userData.snowTop) { mat.userData.snowTop = false; snowTop(mat, mat.userData.snowK); } // sway замінює шейдер — сніг поверх наново
 }
 
 /** Ветер на стороне CPU (для дыма, огня, частиц): общее направление и порывы, в том же ритме, что в шейдере. */
 export function windVec(t: number): { x: number; z: number } {
   const w = Math.sin(t * 1.3) * 0.5 + Math.sin(t * 2.3) * 0.25 + 0.35 * Math.sin(t * 0.45);
   return { x: 0.45 + w * 0.5, z: 0.15 + (w * 0.6 + 0.25 * Math.sin(t * 1.7)) * 0.5 };
+}
+
+/** Сніг на верхніх гранях (крони, дахи, укриття, каміння): 1 — зима. Ланцюжком поверх наявного onBeforeCompile. */
+export const SNOW = { value: 0 };
+export function snowTop<M extends THREE.Material>(m: M, k = 1): M {
+  if (m.userData.snowTop) return m; m.userData.snowTop = true; m.userData.snowK = k;
+  const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.uniforms.uSnowTop = SNOW;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowTop;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (uSnowTop > 0.0) { float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+  float sn = smoothstep(${(0.35 + (1 - k) * 0.3).toFixed(2)}, ${(0.7 + (1 - k) * 0.2).toFixed(2)}, up) * uSnowTop; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.72), sn); }`); };
+  m.customProgramCacheKey = () => pk() + '|snow';
+  return m;
 }

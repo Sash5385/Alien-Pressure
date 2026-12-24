@@ -1,5 +1,6 @@
 // Модульные здания с этажами: стены с оконными проёмами, перекрытия, лестницы, крыши, повреждения.
 import * as THREE from 'three';
+import { snowTop } from './wind';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type BuildingSpec = {
@@ -75,8 +76,8 @@ function materials() {
   const pbr = (n: string, tint = 0xffffff, vc = true) => new THREE.MeshStandardMaterial({ map: tex(n), normalMap: tex(n + '_n'), roughness: 0.92, metalness: 0, color: tint, vertexColors: vc });
   mats = {
     brick: pbr('brick'), plaster: pbr('plaster', 0xe6dcc8), concrete: pbr('concrete', 0xd0d0cc),
-    wood: pbr('wood', 0xc9a37a), roof: pbr('roof', 0xffffff), steel: pbr('steel'),
-    tar: new THREE.MeshStandardMaterial({ color: 0x4a4a48, roughness: 1, vertexColors: true }),
+    wood: pbr('wood', 0xc9a37a), roof: snowTop(pbr('roof', 0xffffff), 0.7), steel: pbr('steel'),
+    tar: snowTop(new THREE.MeshStandardMaterial({ color: 0x4a4a48, roughness: 1, vertexColors: true })),
     lit: new THREE.MeshStandardMaterial({ color: 0x2a2620, roughness: 0.3, emissive: 0xffc060, emissiveIntensity: 0, side: THREE.DoubleSide }),
     lampHead: new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xffd89a, emissiveIntensity: 0 }),
     lampPole: new THREE.MeshStandardMaterial({ color: 0x2b2f35, roughness: 0.6, metalness: 0.5 }),
@@ -225,6 +226,24 @@ export function buildBuilding(spec: BuildingSpec): BuildingObj {
       for (let i = 0; i < steps; i++) P.floor.box(sx0, y + SLAB + (i / steps) * H, 1 + (i / steps) * slen, sx1, y + SLAB + ((i + 1) / steps) * H, 1 + ((i + 1) / steps) * slen);
     }
     if (f === 0) P.trim.box(-0.03, 0, -0.03, w + 0.03, 0.18, d + 0.03);
+    if (dmg < 0.6 && w >= 4 && d >= 3) { // меблі вздовж стін (лише вигляд): шафа, ліжко або диван, стіл зі стільцями
+      const s = spec.seed ?? 7, fy = y + SLAB, xr = (px >= 0 ? px + 0.5 - 0.1 : w - 2 - 0.1), L = T + 0.04;
+      const legs = (x0: number, z0: number, x1: number, z1: number, h: number) => { for (const [lx, lz] of [[x0, z0], [x1 - 0.05, z0], [x0, z1 - 0.05], [x1 - 0.05, z1 - 0.05]]) P.frame.box(lx, fy, lz, lx + 0.05, fy + h, lz + 0.05); };
+      const wx = L + 0.15 + hh(s, f, 11) * Math.max(0, xr - L - 1.1); // шафа біля задньої стіни
+      P.floor.box(wx, fy, L, wx + 0.75, fy + 1.15, L + 0.32); P.frame.box(wx + 0.37, fy + 0.1, L + 0.32, wx + 0.38, fy + 1.05, L + 0.33);
+      if (hh(s, f, 12) < 0.55) { // ліжко біля лівої стіни: рама, матрац, подушка
+        const z0 = L + 0.45, z1 = Math.min(d - T - 0.9, z0 + 1.25);
+        if (z1 - z0 > 0.8) { P.floor.box(L, fy, z0, L + 0.6, fy + 0.22, z1); P.trim.box(L + 0.03, fy + 0.22, z0 + 0.03, L + 0.57, fy + 0.32, z1 - 0.03); P.trim.box(L + 0.08, fy + 0.32, z0 + 0.06, L + 0.52, fy + 0.38, z0 + 0.28); }
+      } else { // диван
+        const z0 = L + 0.5, z1 = Math.min(d - T - 0.9, z0 + 1.1);
+        if (z1 - z0 > 0.7) { P.frame.box(L, fy, z0, L + 0.5, fy + 0.25, z1); P.frame.box(L, fy, z0, L + 0.14, fy + 0.55, z1); for (const z of [z0, z1 - 0.1]) P.frame.box(L, fy, z, L + 0.5, fy + 0.4, z + 0.1); }
+      }
+      const tx = Math.min(xr - 0.9, L + 0.85 + hh(s, f, 13) * 0.4), tz = Math.min(d - T - 1.1, L + 0.75 + hh(s, f, 14) * 0.5); // стіл і два стільці
+      if (tx > L + 0.6 && tz > L + 0.4) {
+        P.floor.box(tx, fy + 0.44, tz, tx + 0.7, fy + 0.48, tz + 0.5); legs(tx + 0.02, tz + 0.02, tx + 0.68, tz + 0.48, 0.44);
+        for (const [cx, cz] of [[tx + 0.2, tz - 0.32], [tx + 0.2, tz + 0.58]]) { P.floor.box(cx, fy + 0.26, cz, cx + 0.3, fy + 0.29, cz + 0.28); legs(cx, cz, cx + 0.3, cz + 0.28, 0.26); P.floor.box(cx, fy + 0.29, cz < tz ? cz : cz + 0.24, cx + 0.3, fy + 0.62, cz < tz ? cz + 0.04 : cz + 0.28); }
+      }
+    }
     // обломки внутри разрушенного
     if (dmg > 0.3 && f === 0) for (let i = 0; i < 4; i++) P.trim.box(1 + hh(spec.seed ?? 7, i, 1) * (w - 3), y + SLAB, 1 + hh(spec.seed ?? 7, i, 2) * (d - 3), 1.3 + hh(spec.seed ?? 7, i, 1) * (w - 3), y + SLAB + 0.12, 1.3 + hh(spec.seed ?? 7, i, 2) * (d - 3));
     flush(P, g);

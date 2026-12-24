@@ -16,7 +16,7 @@ import { Particles, explosionFx, fireEmit } from './fx';
 import { applyTwoHands, EYE_MATS, gunForWeapon, spawnCover, spawnModel, type Spawned } from './models';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildShip } from './ship';
-import { sway, tickWind, WIND, windBlast, windVec } from './wind';
+import { SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec } from './wind';
 import { Leaves } from './leaves';
 import { bushGeo as mkBush, containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo, oakGeo, pineGeo, rockGeo as mkRock } from './props';
 import { compactGroups, mergeStatic } from './merge';
@@ -91,7 +91,7 @@ export class GameView {
   private coverMeshes = new Map<string, THREE.Object3D>();
   private coverBatches: THREE.InstancedMesh[] = []; private batchDirty = false; private frameNo = 0; // однакові укриття малюються одним викликом
   private shared = new Map<string, THREE.Material | THREE.BufferGeometry>();
-  private sharedMat(k: string, make: () => THREE.Material) { let m = this.shared.get('m' + k) as THREE.Material | undefined; if (!m) { m = make(); this.shared.set('m' + k, m); } return m; }
+  private sharedMat(k: string, make: () => THREE.Material) { let m = this.shared.get('m' + k) as THREE.Material | undefined; if (!m) { m = snowTop(make()); this.shared.set('m' + k, m); } return m; }
   private sharedGeo(k: string, make: () => THREE.BufferGeometry) { let g = this.shared.get('g' + k) as THREE.BufferGeometry | undefined; if (!g) { g = make(); this.shared.set('g' + k, g); } return g; }
   private fogData!: Uint8Array;
   private fogTex!: THREE.DataTexture;
@@ -371,6 +371,13 @@ export class GameView {
             ? { x, y: this.hs(x, z) + 0.3 + Math.random() * 0.9, z, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.3) * 0.12, vz: (Math.random() - 0.5) * 0.3, size: 0.14, grow: 0, life: 2.6 + Math.random() * 2, c0: 0xd8ff6a, c1: 0x9adf3a, a: 0.9, drag: 0, buoy: 0.02 }
             : { x, y: this.hs(x, z) + 0.4 + Math.random() * 2.2, z, vx: 0.05, vy: 0.02, vz: 0.03, size: 0.05, grow: 0, life: 4, c0: 0xffe0a0, c1: 0xffc070, a: 0.35, drag: 0, buoy: 0, wind: 0.6 }); } }
       }
+      if (GROUND_SNOW.value && this.quality !== 'low') { // пара з дихання на морозі: легкий клубок перед обличчям раз на 2–3 с
+        this.breathT -= dt;
+        if (this.breathT <= 0) { this.breathT = 0.35;
+          for (const u of this.state.units) { if (u.hp <= 0 || u.team !== 'human' || Math.random() > 0.18) continue; const m = this.unitMeshes.get(u.id); if (!m || m.position.distanceTo(this.controls.target) > 22) continue;
+            const hy = u.stance === 'prone' ? 0.3 : u.stance === 'kneel' ? 1.0 : 1.5, yaw = m.rotation.y;
+            this.fxN.spawn({ x: m.position.x + Math.sin(yaw) * 0.22, y: m.position.y + hy, z: m.position.z + Math.cos(yaw) * 0.22, vx: Math.sin(yaw) * 0.3, vy: 0.12, vz: Math.cos(yaw) * 0.3, size: 0.12, grow: 0.5, life: 1.3, c0: 0xe8eef5, c1: 0xffffff, a: 0.35, drag: 1.2, buoy: 0.05, wind: 0.6 }); } }
+      }
       if (this.ship) { // корабель: шви мерехтять, з пролому й носа йде дим
         const sh = this.ship, tt = this.clock.elapsedTime; sh.t -= dt;
         for (const m of sh.glows) m.emissiveIntensity = 1.6 + Math.sin(tt * 2.1) * 0.5 + (Math.sin(tt * 17.3) > 0.93 ? 1.2 : 0);
@@ -401,7 +408,7 @@ export class GameView {
       GROUND_CLOUD.value = (this.skyU?.cloud.value ?? 0) * (1 - this.nightAmt) * (this.getWeather() === 'rain' || this.getWeather() === 'fog' ? 0.3 : 1);
       this.dustLight.set(0xffffff).lerp(this.sun.color, 0.35).multiplyScalar(1 - 0.62 * this.nightAmt); this.fxN.light.copy(this.dustLight); // дим і пил: темніші вночі, теплі на заході
       if (this.state.huge) { if (this.skyMesh) this.skyMesh.position.set(this.controls.target.x, 0, this.controls.target.z); this.hugeT += rawDt; if (this.hugeT > 0.15) { this.hugeT = 0; this.updateHuge(); } }
-      if (this.prints.length) { const now = this.clock.elapsedTime; this.prints = this.prints.filter(p => { const k = (now - p.t0) / 40; if (k >= 1) { this.scene.remove(p.m); (p.m.material as THREE.Material).dispose(); return false; } (p.m.material as THREE.MeshLambertMaterial).opacity = 0.38 * (1 - k); return true; }); }
+      if (this.prints.length) { const now = this.clock.elapsedTime; this.prints = this.prints.filter(p => { const k = (now - p.t0) / (GROUND_SNOW.value ? 130 : 40); if (k >= 1) { this.scene.remove(p.m); (p.m.material as THREE.Material).dispose(); return false; } (p.m.material as THREE.MeshLambertMaterial).opacity = (GROUND_SNOW.value ? 0.55 : 0.38) * (1 - k); return true; }); }
       if (this.leaves) { const tr = this.treeSpots.filter(t => this.coverMeshes.has(t.k)); this.leaves.ambient(dt, this.controls.target.x, this.controls.target.z, tr); this.leaves.update(dt); }
       const byId = new Map<number, Unit>(); for (const v of this.state.units) byId.set(v.id, v); // один прохід замість пошуку для кожного юніта
       const camT = this.controls.target, farR2 = this.state.huge ? 40 * 40 : 1e9;
@@ -592,7 +599,7 @@ export class GameView {
       if (!ruined) {
         add(new THREE.Mesh(new THREE.BoxGeometry(w, H, d), wall), 0, H / 2, 0);
         const r = Math.hypot(w, d) / 2;
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(r * 1.12, 1.0, 4), new THREE.MeshStandardMaterial({ color: 0x8a3b2a, roughness: 1, flatShading: true }));
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(r * 1.12, 1.0, 4), snowTop(new THREE.MeshStandardMaterial({ color: 0x8a3b2a, roughness: 1, flatShading: true }), 0.7));
         roof.rotation.y = Math.PI / 4;
         roof.scale.set(w / (r * Math.SQRT2) * 1.08, 1, d / (r * Math.SQRT2) * 1.08);
         add(roof, 0, H + 0.5, 0);
@@ -873,9 +880,9 @@ export class GameView {
     this.treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
     sway(this.treeMat, { amp: 0.05, h: 2.1, base: 0, oh: 2.1 });
     this.bushGeo = mkBush();
-    this.bushMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }); sway(this.bushMat, { amp: 0.025, h: 0.7, base: 0, oh: 0.7 });
+    this.bushMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }); sway(this.bushMat, { amp: 0.025, h: 0.7, base: 0, oh: 0.7 }); snowTop(this.bushMat);
     this.rockGeo = mkRock();
-    this.rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+    this.rockMat = snowTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
     this.boxMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
     const tbs = (import.meta as any).env?.BASE_URL ?? '/', tlo = new THREE.TextureLoader();
     const wtex = tlo.load(`${tbs}tex/crate.jpg`); wtex.wrapS = wtex.wrapT = THREE.RepeatWrapping; wtex.colorSpace = THREE.SRGBColorSpace;
@@ -993,7 +1000,7 @@ export class GameView {
   private shrubs(x0: number, x1: number, z0: number, z1: number): THREE.InstancedMesh | null {
     const s = this.state, n = s.size;
     if (this.quality === 'low') return null; // слабкі телефони — без декоративних кущів
-    this.shrubGeo ??= mkBush(); this.shrubMat ??= this.bushMat ?? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+    this.shrubGeo ??= mkBush(); this.shrubMat ??= snowTop(this.bushMat ?? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
     const bush: [number, number, number][] = [];
     const dry = s.biome === 'ruins';
@@ -1397,7 +1404,7 @@ void main(){
     }
     this.batchCover();
   }
-  private motesT = 0;
+  private motesT = 0; private breathT = 0;
   private ship: { smoke: THREE.Vector3[]; glows: THREE.MeshStandardMaterial[]; t: number } | null = null;
 
   /** Пакетування: однакові меші укриттів (геометрія + матеріал) — один InstancedMesh замість сотень викликів. */
@@ -1922,13 +1929,13 @@ void main(){
     const sx = Math.cos(f), sz = -Math.sin(f); // вбок от направления взгляда
     this.printSide = -this.printSide || 1;
     const off = crawl ? 0 : 0.11 * this.printSide;
-    const col = this.state.biome === 'ruins' ? 0x4a4234 : 0x1d2a14;
-    const m = new THREE.Mesh(crawl ? this.printGeo : this.bootGeo, new THREE.MeshLambertMaterial({ color: col, map: crawl ? null : this.bootTex, transparent: true, opacity: 0.38, depthWrite: false })); // с освещением: ночью след не светится; стоячи — відбиток чобота
+    const snow = GROUND_SNOW.value > 0, col = snow ? 0x56637a : this.state.biome === 'ruins' ? 0x4a4234 : 0x1d2a14; // на снігу — сині вдавлені сліди, тримаються довше
+    const m = new THREE.Mesh(crawl ? this.printGeo : this.bootGeo, new THREE.MeshLambertMaterial({ color: col, map: crawl ? null : this.bootTex, transparent: true, opacity: snow ? 0.55 : 0.38, depthWrite: false })); // с освещением: ночью след не светится; стоячи — відбиток чобота
     if (crawl) { m.rotation.x = -Math.PI / 2; m.rotation.z = f; m.scale.set(2.4, 1.2, 1); } else m.rotation.y = f + Math.PI;
     m.position.set(u.x + 0.5 + sx * off - Math.sin(f) * 0.12, this.uy(u) + 0.025, u.y + 0.5 + sz * off - Math.cos(f) * 0.12);
     this.scene.add(m);
     this.prints.push({ m, t0: this.clock.elapsedTime });
-    if (this.prints.length > 260) { const o = this.prints.shift()!; this.scene.remove(o.m); (o.m.material as THREE.Material).dispose(); }
+    if (this.prints.length > (snow ? 520 : 260)) { const o = this.prints.shift()!; this.scene.remove(o.m); (o.m.material as THREE.Material).dispose(); }
     if (!crawl && u.stance !== 'kneel') this.burst(new THREE.Vector3(u.x + 0.5, this.uy(u) + 0.05, u.y + 0.5), 0xb9a984, 3, 0.7, 380); // пыль из-под ног
   }
 
@@ -2135,7 +2142,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     this.nightAmt = w === 'night' ? 1 : w === 'dusk' ? 0.3 : 0;
     setWeatherVisuals(this.nightAmt, w === 'rain');
     GROUND_WET.value = w === 'rain' ? 1 : 0;
-    GROUND_SNOW.value = w === 'snow' ? 1 : 0;
+    GROUND_SNOW.value = SNOW.value = w === 'snow' ? 1 : 0;
     if (this.grassMat) this.grassMat.visible = w !== 'snow'; // трава під снігом
     for (const b of this.grassChunks) b.visible = w !== 'snow';
     this.mistAmt = w === 'dawn' ? 1 : w === 'fog' ? 0.6 : 0;
