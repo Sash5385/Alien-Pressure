@@ -9,7 +9,7 @@ import { createMission } from '../src/game/mission';
 import { findPath } from '../src/game/pathfinding';
 import { canFire, hitChance, hitParts, immobile, living, moveRange, blast, coverSource, CRATER_COVER, CRATER_MAX, craterAt, isFlanked, CAR_SECS, carDanger, igniteCar, tickCars, placeTraps, shoot, trapStep } from '../src/game/combat';
 import { CATALOG } from '../src/game/catalog';
-import { bagOf } from '../src/game/inventory';
+import { autoPickup, bagOf, dropItem, giveItem, takers } from '../src/game/inventory';
 import { dailyCampaign, finishMission, nameCommander, newCampaign } from '../src/game/campaign';
 import { actOf, FINAL_MISSION } from '../src/game/story';
 
@@ -238,4 +238,17 @@ test('обвал: справжні вибухи під стіною валять
   for (const [x, y] of ring) if (sp.floors === F) { blast(s, null, x, y, 'тест'); n++; }
   assert.equal(sp.floors, F - 1); assert.ok(n >= 2, `замало вибухів: ${n}`); for (const u of living(s)) assert.ok((u.fl ?? 0) <= (bldgAt(s, u.x, u.y) === bi ? maxLevel(sp) : 99));
   JSON.parse(JSON.stringify(s));
+});
+
+test('рюкзак: передати й викласти магазин, гранату, димову', () => {
+  const s = mission(), [a, b, c] = living(s, 'human'); s.loot = [];
+  b.x = a.x + 1; b.y = a.y; c.x = a.x + 5; c.y = a.y; for (const h of living(s, 'human')) { h.mags = 1; h.grenades = 1; h.smoke = { white: 1 }; if (h !== a && h !== b) h.x = a.x + 5; }
+  assert.deepEqual(takers(s, a), [b]);
+  for (const k of ['mag', 'gren', 'smoke:white'] as const) assert.ok(giveItem(s, a, k, b) && !giveItem(s, a, k, b));
+  assert.deepEqual([a.mags, a.grenades, a.smoke!.white, b.mags, b.grenades, b.smoke!.white], [0, 0, 0, 2, 2, 2]);
+  assert.ok(!giveItem(s, b, 'mag', c)); assert.equal(b.mags, 2); // далеко
+  a.fl = 1; assert.equal(takers(s, b).length, 0); a.fl = 0; // інший поверх
+  for (const k of ['mag', 'gren', 'smoke:white'] as const) assert.ok(dropItem(s, b, k));
+  assert.equal(s.loot!.length, 3); assert.ok(!dropItem(s, a, 'mag'));
+  autoPickup(s, b); assert.deepEqual([b.mags, b.grenades, b.smoke!.white, s.loot!.length], [2, 2, 2, 0]);
 });

@@ -76,21 +76,27 @@ export function takeWeapon(s: GameState, u: Unit): boolean {
   return true;
 }
 
-/** Выбросить предмет из рюкзака под ноги. */
-export function dropItem(s: GameState, u: Unit, kind: 'mag' | 'gren'): boolean {
-  if (kind === 'mag' ? u.mags <= 0 : u.grenades <= 0) return false;
-  if (kind === 'mag') u.mags--; else u.grenades--;
-  (s.loot ??= []).push({ x: u.x, y: u.y, kind, n: 1, warn: true });
-  log(s, `${u.name} викладає: ${LOOT_NAME[kind]}.`);
+/** Предмет рюкзака: магазин, граната або димова певного виду ('smoke:white'). */
+export type BagItem = 'mag' | 'gren' | `smoke:${SmokeId}`;
+const smOf = (k: BagItem) => k.startsWith('smoke:') ? k.slice(6) as SmokeId : null;
+const itemName = (k: BagItem) => { const m = smOf(k); return m ? SMOKE[m].name.toLowerCase() : LOOT_NAME[k as 'mag' | 'gren']; };
+const itemCount = (u: Unit, k: BagItem) => { const m = smOf(k); return m ? u.smoke?.[m] ?? 0 : k === 'mag' ? u.mags : u.grenades; };
+const addItem = (u: Unit, k: BagItem, d: number) => { const m = smOf(k); if (m) (u.smoke ??= {})[m] = (u.smoke[m] ?? 0) + d; else if (k === 'mag') u.mags += d; else u.grenades += d; };
+/** Викласти предмет із рюкзака під ноги. */
+export function dropItem(s: GameState, u: Unit, kind: BagItem): boolean {
+  if (itemCount(u, kind) <= 0) return false;
+  const sm = smOf(kind); addItem(u, kind, -1);
+  (s.loot ??= []).push({ x: u.x, y: u.y, kind: sm ? 'smoke' : kind as 'mag' | 'gren', n: 1, ...(sm ? { sm } : {}), warn: true });
+  log(s, `${u.name} викладає: ${itemName(kind)}.`);
   return true;
 }
-/** Передать предмет соседнему бойцу (или выложить, если рядом никого). */
-export function giveItem(s: GameState, u: Unit, kind: 'mag' | 'gren'): boolean {
-  const ally = living(s, 'human').find(h => h.id !== u.id && !h.down && Math.max(Math.abs(h.x - u.x), Math.abs(h.y - u.y)) <= 1 && bagFree(h) > 0);
-  if (!ally) return dropItem(s, u, kind);
-  if (kind === 'mag' ? u.mags <= 0 : u.grenades <= 0) return false;
-  if (kind === 'mag') { u.mags--; ally.mags++; } else { u.grenades--; ally.grenades++; }
-  log(s, `${u.name} передає ${LOOT_NAME[kind]} → ${ally.name}.`);
+/** Бійці поруч (сусідня клітинка, той самий поверх), у яких є місце в рюкзаку. */
+export const takers = (s: GameState, u: Unit) => living(s, 'human').filter(h => h.id !== u.id && !h.down && (h.fl ?? 0) === (u.fl ?? 0) && Math.max(Math.abs(h.x - u.x), Math.abs(h.y - u.y)) <= 1 && bagFree(h) > 0);
+/** Передати предмет бійцю поруч. */
+export function giveItem(s: GameState, u: Unit, kind: BagItem, to: Unit): boolean {
+  if (itemCount(u, kind) <= 0 || !takers(s, u).includes(to)) return false;
+  addItem(u, kind, -1); addItem(to, kind, 1);
+  log(s, `${u.name} передає: ${itemName(kind)} → ${to.name}.`);
   return true;
 }
 

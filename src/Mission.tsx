@@ -22,7 +22,7 @@ import { actOf } from './game/story';
 import { Help } from './Help';
 import { BagIcon, type BagKind } from './BagIcons';
 import { MapUI, type RadialItem } from './MapUI';
-import { bagOf, bagUsed, canSwap, capOf, encumbrance, loadOf, giveItem, searchStash, stashNear, swapWeapons, takeWeapon, weaponHere } from './game/inventory';
+import { type BagItem, bagOf, bagUsed, canSwap, capOf, dropItem, encumbrance, loadOf, giveItem, takers, searchStash, stashNear, swapWeapons, takeWeapon, weaponHere } from './game/inventory';
 import { loadModels } from './render/models';
 import { isMuted, setMuted, sfx } from './audio';
 import { BIOME_NAME } from './game/difficulty';
@@ -153,7 +153,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
     }, 600);
     return () => { clearInterval(iv); stopMusic(); setTension(0); };
   }, []);
-  const [invOpen, setInvOpen] = useState(false);
+  const [invOpen, setInvOpen] = useState(false), [bagSel, setBagSel] = useState<string | null>(null); // вибрана річ у рюкзаку
   const z = UI_SCALES[uiIdx];
   const vwE = (typeof window !== 'undefined' ? window.innerWidth : 1280) / z; // ширина интерфейса с учётом размера
   const vw = (n: number) => `calc(${n} * 1vw / ${z})`;
@@ -712,17 +712,29 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
           <div title="Перегруз сповільнює біг, швидше втомлює і псує влучність">Вага {loadOf(sel).toFixed(1)} / {capOf(sel)} кг{encumbrance(sel) > 0.05 ? ` · ${encumbrance(sel) > 0.6 ? 'ВАЖКО' : 'навантаження'}` : ''}
             <div style={{ height: 6, borderRadius: 4, background: '#dfe6f2', border: '1px solid #16213a', overflow: 'hidden', marginTop: 3 }}><div style={{ width: `${Math.min(100, loadOf(sel) / (capOf(sel) * 1.4) * 100)}%`, height: '100%', background: encumbrance(sel) > 0.6 ? '#ff5a4a' : encumbrance(sel) > 0.05 ? '#ffd34d' : '#6fe39a' }} /></div></div>
           {(() => { // предмети згруповано: малюнок, назва, кількість; порожні клітинки показують вільне місце
-            const groups: { key: string; kind: BagKind; name: string; n: number; color?: string; give?: 'mag' | 'gren'; tip: string }[] = [
-              ...(sel.mags > 0 ? [{ key: 'mag', kind: 'mag' as BagKind, name: 'Магазин', n: sel.mags, give: 'mag' as const, tip: `Запасні магазини: ${sel.mags}. Натисни — передати сусіду або викласти` }] : []),
-              ...(sel.grenades > 0 ? [{ key: 'gren', kind: 'gren' as BagKind, name: 'Граната', n: sel.grenades, give: 'gren' as const, tip: `Осколкові гранати: ${sel.grenades}. Натисни — передати сусіду або викласти` }] : []),
-              ...SMOKE_IDS.filter(k => (sel.smoke?.[k] ?? 0) > 0).map(k => ({ key: 'sm' + k, kind: 'smoke' as BagKind, name: SMOKE[k].name, n: sel.smoke![k], color: '#' + SMOKE[k].color.toString(16).padStart(6, '0'), tip: `Димова «${SMOKE[k].name}»: ${sel.smoke![k]}` })),
+            const groups: { key: string; kind: BagKind; name: string; n: number; color?: string; it: BagItem; tip: string }[] = [
+              ...(sel.mags > 0 ? [{ key: 'mag', kind: 'mag' as BagKind, name: 'Магазин', n: sel.mags, it: 'mag' as const, tip: 'Запасний магазин: перезарядити, передати або викласти' }] : []),
+              ...(sel.grenades > 0 ? [{ key: 'gren', kind: 'gren' as BagKind, name: 'Граната', n: sel.grenades, it: 'gren' as const, tip: 'Осколкова граната: кинути, передати або викласти' }] : []),
+              ...SMOKE_IDS.filter(k => (sel.smoke?.[k] ?? 0) > 0).map(k => ({ key: 'sm' + k, kind: 'smoke' as BagKind, it: `smoke:${k}` as BagItem, name: SMOKE[k].name, n: sel.smoke![k], color: '#' + SMOKE[k].color.toString(16).padStart(6, '0'), tip: SMOKE[k].desc })),
             ];
-            const free = Math.max(0, bagOf(sel) - bagUsed(sel));
+            const free = Math.max(0, bagOf(sel) - bagUsed(sel)), g = groups.find(v => v.key === bagSel), near = takers(s, sel);
+            // чому річ зараз не використати (порожньо — можна)
+            const busy = !canAct ? 'Зараз не твій хід' : sel.down ? 'Боєць поранений' : sel.ap <= 0 ? (s.rt ? 'Боєць ще не готовий' : 'Немає дій') : '';
+            const why = !g ? '' : busy || (g.it === 'mag' ? (sel.ammo >= sel.maxAmmo ? 'Магазин у зброї повний' : '') : sel.stance === 'prone' ? 'Лежачи не кинути' : '');
+            const use = () => {
+              if (!g || why) return;
+              if (g.it === 'mag') { doReload(); sfx('select'); return; }
+              s.smokeMode = g.it !== 'gren'; if (g.it !== 'gren') s.smokeKind = g.it.slice(6) as typeof s.smokeKind;
+              s.launch = undefined; s.aiming = 'grenade'; s.targetId = null; setBagSel(null); if (ph) setInvOpen(false); // на телефоні вікно закриває поле
+              sfx('click'); view.current!.syncUnits(); rerender();
+            };
+            const move = (f: () => boolean) => { if (g && g.it !== 'mag' && s.aiming === 'grenade') { s.aiming = null; s.smokeMode = false; } act2(f); }; // віддав гранату — більше нею не цілимось
+            const mb = (off = false, on = false): React.CSSProperties => ({ ...nb(on, off), minWidth: 0, minHeight: 40, padding: '4px 6px', fontSize: 12 });
             return (<>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
                 {groups.map(g => (
-                  <button key={g.key} disabled={!g.give} title={g.tip} onClick={() => g.give && act2(() => giveItem(s, sel, g.give!))}
-                    style={{ ...nb(false, false), minHeight: 70, padding: '4px 2px', gap: 0, position: 'relative', cursor: g.give ? 'pointer' : 'default' }}>
+                  <button key={g.key} aria-expanded={bagSel === g.key} title={g.tip} onClick={() => { setBagSel(bagSel === g.key ? null : g.key); sfx('click'); }}
+                    style={{ ...nb(bagSel === g.key, false), minHeight: 70, padding: '4px 2px', gap: 0, position: 'relative' }}>
                     <BagIcon kind={g.kind} color={g.color} size={narrow ? 30 : 34} />
                     <span style={{ fontSize: 10, lineHeight: 1.1, fontWeight: 800, overflowWrap: 'anywhere' }}>{g.name}</span>
                     <b style={{ position: 'absolute', top: -6, right: -6, minWidth: 22, height: 22, borderRadius: 11, background: '#ffe14d', border: '2px solid #16213a', display: 'grid', placeItems: 'center', fontSize: 12 }}>×{g.n}</b>
@@ -730,6 +742,13 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
                 ))}
                 {Array.from({ length: Math.min(free, groups.length % 3 ? 3 - (groups.length % 3) : 0) }, (_, i) => <div key={'e' + i} style={{ display: 'grid', placeItems: 'center', minHeight: 70, borderRadius: 14, border: '2px dashed #9aa6bd' }}><BagIcon kind="empty" size={26} /></div>)}
               </div>
+              {g && <div data-bagmenu="1" style={{ display: 'grid', gap: 6, padding: 6, borderRadius: 10, background: '#f1f4fa', border: '2px solid #16213a' }}>
+                <button style={mb(!!why, true)} disabled={!!why} onClick={use}>{g.it === 'mag' ? '↻ Перезарядити' : '✹ Кинути: обери місце'}</button>
+                {why && <small style={{ textAlign: 'center' }}>{why}</small>}
+                {near.map(h => <button key={h.id} style={mb(sel.down)} disabled={sel.down} onClick={() => move(() => giveItem(s, sel, g.it, h))}>→ Передати: {h.name}</button>)}
+                {!near.length && <small style={{ textAlign: 'center', opacity: 0.75 }}>Передати нікому: поруч немає бійця з місцем у рюкзаку</small>}
+                <button style={mb(sel.down)} disabled={sel.down} onClick={() => move(() => dropItem(s, sel, g.it))}>⤓ Викласти на землю</button>
+              </div>}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
                 <span>Місце в рюкзаку</span>
                 <span style={{ flex: 1, display: 'grid', gridTemplateColumns: `repeat(${bagOf(sel)}, 1fr)`, gap: 2 }}>{Array.from({ length: bagOf(sel) }, (_, i) => <i key={i} style={{ height: 10, borderRadius: 2, border: '1px solid #16213a', background: i < bagUsed(sel) ? '#4cc3ea' : '#fff' }} />)}</span>
@@ -739,7 +758,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
                 <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><BagIcon kind="kit" size={24} />Аптечки загону: <b>{s.medkits}</b></span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><BagIcon kind="mat" size={24} />Матеріали: <b>{s.mats ?? 0}</b></span>
               </div>
-              <div style={{ opacity: 0.75, fontSize: 11 }}>Натисни магазин чи гранату — передати бійцю поруч (або викласти на землю).</div>
+              <div style={{ opacity: 0.75, fontSize: 11 }}>Натисни річ, щоб використати, передати або викласти. Аптечка — кнопка «Бинт».</div>
             </>);
           })()}
           {(nearStash || wpnHere) && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
