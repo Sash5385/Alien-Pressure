@@ -139,7 +139,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const [logF, setLogF] = useState<'all' | 'mine' | 'fight'>('all'); // фільтр журналу бою
   const botRef = useRef<HTMLDivElement>(null), [botH, setBotH] = useState(0); // висота нижнього блоку (кутові меню стають над ним)
   useEffect(() => { const h = botRef.current?.offsetHeight ?? 0; if (Math.abs(h - botH) > 2) setBotH(h); });
-  const [infoMin, setInfoMinS] = useState(() => { try { return localStorage.getItem('ap_infomin') === '1'; } catch { return false; } }); // телефон: інфопанель згорнута в один рядок
+  const [infoMin, setInfoMinS] = useState(() => { try { const v = localStorage.getItem('ap_infomin'); return v ? v === '1' : innerHeight < 500 || innerWidth < 600; } catch { return false; } }); // на телефоні з новою панеллю — згорнута за замовчуванням // телефон: інфопанель згорнута в один рядок
   const setInfoMin = (v: boolean) => { setInfoMinS(v); try { localStorage.setItem('ap_infomin', v ? '1' : '0'); } catch { /* */ } };
   const [showMap, setShowMap] = useState(true);
   const [uiIdx, setUiIdx] = useState(loadUi);
@@ -846,15 +846,21 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
         </div>
       )}
       {/* ——— верх: лише відряд по краях; центр екрана вільний ——— */}
-      {ph ? ( // телефон: один ряд компактних карток (ім’я + смужка HP)
-        <div style={{ position: 'absolute', top: cardsTop, left: 8, right: 8, display: 'grid', gridTemplateColumns: `repeat(${humans.length}, minmax(0, 1fr))`, gap: 4 }}>
-          {humans.map(u => (
-            <button key={u.id} data-card={u.id} disabled={u.hp <= 0 || !canAct} onClick={() => pick(u.id)} title={`${u.name} · HP ${u.hp}/${u.maxHp}${u.traits.length ? ' · ' + u.traits.map(t => TRAITS[t].name).join(', ') : ''}`}
-              style={{ ...nbBase, borderRadius: 10, boxShadow: OUTS, background: u.id === s.selectedId ? AC : '#fff', color: ONAC, padding: '4px 5px', fontSize: 11, fontWeight: 700, minWidth: 0, minHeight: touch ? 40 : 34, opacity: u.hp <= 0 ? 0.4 : 1, textDecoration: u.hp <= 0 ? 'line-through' : 'none', display: 'grid', gap: 3, alignContent: 'center', cursor: 'pointer' }}>
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.bleeding ? '🩸' : ''}{u.panic ? '⚠' : ''}{u.down ? '⬇' : ''}{u.name}</span>
-              <span style={{ height: 5, borderRadius: 3, background: 'rgba(0,0,0,.25)', position: 'relative' }}><b style={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.max(0, u.hp) / u.maxHp * 100}%`, transition: 'width .35s ease-out', borderRadius: 3, background: u.hp / u.maxHp < 0.5 ? '#ff7a7a' : '#6fe39a' }} /></span>
-            </button>
-          ))}
+      {ph ? ( // телефон: компактні картки — значок класу, ім’я, смужка HP
+        <div style={{ position: 'absolute', top: cardsTop, left: 8, right: 8, display: 'flex', gap: 5, overflow: 'hidden' }}>
+          {humans.map(u => { const cw = Math.max(64, Math.min(112, Math.floor((vwE - 16 - (pb && !narrow ? 70 : 0) - 5 * (humans.length - 1)) / humans.length))), tiny = cw < 92;
+            return (
+            <button key={u.id} data-card={u.id} disabled={u.hp <= 0 || !canAct} onClick={() => pick(u.id)} title={`${u.name} · ${CLASSES[u.cls].name} · HP ${u.hp}/${u.maxHp}${u.traits.length ? ' · ' + u.traits.map(t => TRAITS[t].name).join(', ') : ''}`}
+              style={{ ...nbBase, flex: 'none', width: cw, borderRadius: 10, boxShadow: OUTS, background: u.id === s.selectedId ? AC : '#fff', color: ONAC, padding: '3px 5px', fontSize: 11, fontWeight: 800, minHeight: touch ? 40 : 34, opacity: u.hp <= 0 ? 0.4 : 1, textDecoration: u.hp <= 0 ? 'line-through' : 'none', display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer', boxSizing: 'border-box' }}>
+              {!tiny && <i style={{ flex: 'none', width: 24, height: 24, borderRadius: '50%', display: 'grid', placeItems: 'center', fontStyle: 'normal', fontSize: 13, color: '#fff', background: CLS_BADGE[u.cls][1], border: '2px solid #16213a', boxSizing: 'border-box' }}>{CLS_BADGE[u.cls][0]}</i>}
+              <span style={{ display: 'grid', gap: 3, minWidth: 0, flex: 1, textAlign: 'left' }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.bleeding ? '🩸' : ''}{u.panic ? '⚠' : ''}{u.down ? '⬇' : ''}{u.name}</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                  <span style={{ flex: 1, height: 5, borderRadius: 3, background: 'rgba(0,0,0,.25)', position: 'relative' }}><b style={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.max(0, u.hp) / u.maxHp * 100}%`, transition: 'width .35s ease-out', borderRadius: 3, background: u.hp / u.maxHp < 0.5 ? '#ff7a7a' : '#6fe39a' }} /></span>
+                  {!tiny && <small style={{ fontSize: 9, fontWeight: 700, opacity: 0.75 }}>{Math.max(0, u.hp)}</small>}
+                </span>
+              </span>
+            </button>); })}
         </div>
       ) : [[humans.slice(0, half), 'left'], [humans.slice(half), 'right']].map(([list, side]) => (
         <div key={side as string} style={{ position: 'absolute', top: cardsTop, [side as string]: 8, display: 'flex', flexDirection: 'column', gap: 6, alignItems: side === 'left' ? 'flex-start' : 'flex-end', width: narrow ? vw(46) : undefined }}>
