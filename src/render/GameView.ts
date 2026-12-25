@@ -107,6 +107,13 @@ const GROUND_SKY = { value: new THREE.Color(0x9fb6c8) }; // колір неба 
 const GROUND_SNOW = { value: 0 }; // 1 — сніг: земля біла плямами
 const GROUND_WET = { value: 0 }; // 1 — дощ: земля блищить, у калюжах кола від крапель
 
+/** Точка на ламаній за довжиною дуги p, усереднена у вікні ±L (на кінцях вікно звужується, тож старт і фініш точні). */
+function smoothPath(P: { x: number; z: number }[], cum: number[], p: number, L: number): [number, number] {
+  const end = cum[cum.length - 1]; p = Math.min(end, Math.max(0, p)); const l = Math.min(L, p, end - p);
+  let sx = 0, sz = 0, j = 0; const N = 9;
+  for (let i = 0; i < N; i++) { const a = p - l + (2 * l * i) / (N - 1); while (j < cum.length - 2 && cum[j + 1] < a) j++; while (j > 0 && cum[j] > a) j--; const seg = cum[j + 1] - cum[j], k = seg > 1e-6 ? (a - cum[j]) / seg : 0; sx += P[j].x + (P[j + 1].x - P[j].x) * k; sz += P[j].z + (P[j + 1].z - P[j].z) * k; }
+  return P.length < 2 ? [P[0].x, P[0].z] : [sx / N, sz / N];
+}
 export class GameView {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -151,7 +158,10 @@ export class GameView {
   })();
   private bootMat = new Map<number, THREE.MeshBasicMaterial>();
   /** Шлях відбитками чобіт (по черзі ліва/права) замість лінії. */
-  private bootPath(pts: THREE.Vector3[], color: number, opacity: number) {
+  private bootPath(pts0: THREE.Vector3[], color: number, opacity: number) {
+    const cum = [0]; for (let i = 1; i < pts0.length; i++) cum.push(cum[i - 1] + pts0[i].distanceTo(pts0[i - 1]));
+    const pts: THREE.Vector3[] = [], L = cum[cum.length - 1], n = Math.max(1, Math.ceil(L / 0.2)); // слід ляже тією ж згладженою лінією, якою піде боєць
+    for (let i = 0; i <= n; i++) { const p = L * i / n, q = smoothPath(pts0, cum, p, 0.9), j = Math.min(pts0.length - 1, Math.round(p)); pts.push(new THREE.Vector3(q[0], pts0[j].y, q[1])); }
     let mat = this.bootMat.get(color);
     if (!mat) { mat = new THREE.MeshBasicMaterial({ map: this.bootTex, color, transparent: true, opacity, depthWrite: false, depthTest: false }); /* поверх трави: шлях видно навіть у густій траві */ this.bootMat.set(color, mat); }
     const steps: { x: number; y: number; z: number; a: number }[] = [];
@@ -198,6 +208,28 @@ export class GameView {
   private corpses = new Map<number, THREE.Object3D>(); // трупы остаются на карте
   private clock = new THREE.Clock();
   private goals = new Map<number, THREE.Vector3>();
+  /** Рух навпростець: пройдені клітинки, поточна й наступні — фігура йде згладженою лінією, а гра рахує клітинки як і раніше. */
+  private trails = new Map<number, { past: THREE.Vector3[]; goal: THREE.Vector3; gk: string; fk: string; fut: THREE.Vector3[]; P: THREE.Vector3[]; cum: number[]; p: number; yaw?: number }>();
+  private walkTrail(id: number, u: Unit, g: THREE.Vector3, m: THREE.Object3D) {
+    const s = this.state, fl = flOf(u), gk = `${g.x.toFixed(2)},${g.z.toFixed(2)},${fl}`;
+    let t = this.trails.get(id), dirty = false;
+    if (!t || t.gk !== gk) {
+      if (t && Math.hypot(g.x - t.goal.x, g.z - t.goal.z) < 1.5 && t.gk.endsWith(',' + fl)) t.past.push(t.goal);
+      else t = { past: [new THREE.Vector3(m.position.x, 0, m.position.z)], goal: g, gk, fk: '', fut: [], P: [], cum: [], p: 0 };
+      t.goal = g.clone(); t.gk = gk; dirty = true; this.trails.set(id, t);
+      while (t.past.length > 3) { t.p -= Math.hypot(t.past[1].x - t.past[0].x, t.past[1].z - t.past[0].z); t.past.shift(); }
+      t.p = Math.max(0, t.p);
+    }
+    const d = u.dest, onCell = Math.abs(g.x - u.x - 0.5) < 0.01 && Math.abs(g.z - u.y - 0.5) < 0.01;
+    const fk = d && onCell && (d.fl ?? 0) === fl ? `${u.x},${u.y},${d.x},${d.y}` : '';
+    if (fk !== t.fk) {
+      t.fk = fk; dirty = true;
+      const path = !fk ? [] : s.huge && fl === 0 ? (u.route ?? []).slice(0, 4) : findPath(s, u.x, u.y, d!.x, d!.y, 40, fl).slice(0, 4);
+      t.fut = path.map(([x, y]) => new THREE.Vector3(x + 0.5, 0, y + 0.5));
+    }
+    if (dirty) { t.P = [...t.past, t.goal, ...t.fut]; t.cum = [0]; for (let i = 1; i < t.P.length; i++) t.cum.push(t.cum[i - 1] + Math.hypot(t.P[i].x - t.P[i - 1].x, t.P[i].z - t.P[i - 1].z)); }
+    return t;
+  }
   private highlight = new THREE.Group();
   private floats: Float[] = [];
   private tweens: { t: number; dur: number; fn: (k: number) => void; done: () => void }[] = [];
@@ -458,17 +490,21 @@ export class GameView {
         const u = byId.get(id);
         if (g && !this.dying.has(id)) {
           // постоянная скорость к цели (без рывков); при большом отставании догоняем быстрее
-          const dx = g.x - m.position.x, dz = g.z - m.position.z, dist = Math.hypot(dx, dz);
+          const tr = u && u.hp > 0 ? this.walkTrail(id, u, g, m) : null, gi = tr ? tr.past.length : 0;
+          const dx = g.x - m.position.x, dz = g.z - m.position.z, dist = tr ? Math.max(0, tr.cum[gi] - tr.p) : Math.hypot(dx, dz);
           // разгон и торможение; бег ускоряется вместе со скоростью
           const vel = this.vel.get(id) ?? 0;
           const want = (dist > 1.6 ? dist * 5 : dist > 0.04 ? speedOf(u) : 0) * TS;
           const nv = vel + (want - vel) * (1 - Math.exp(-(want > vel ? 14 : 22) * dt));
           this.vel.set(id, nv);
           if (dist > 0.001) {
-            const turn = u ? Math.abs(Math.atan2(Math.sin(u.facing - m.rotation.y), Math.cos(u.facing - m.rotation.y))) : 0; // спершу розвертається, потім іде (без ковзання боком)
+            const fy = tr?.yaw ?? u?.facing ?? 0, turn = u ? Math.abs(Math.atan2(Math.sin(fy - m.rotation.y), Math.cos(fy - m.rotation.y))) : 0; // спершу розвертається, потім іде (без ковзання боком)
             const step = Math.min(dist, nv * dt) * (dist > 1.6 ? 1 : Math.max(0.15, Math.min(1, 1 - (turn - 0.6) / 1.2)));
-            m.position.x += (dx / dist) * step;
-            m.position.z += (dz / dist) * step;
+            if (tr) { // згладжена лінія: середнє точок шляху навколо поточної позиції
+              tr.p += step; const q = smoothPath(tr.P, tr.cum, tr.p, 0.9), k = 1 - Math.exp(-30 * dt), ex = q[0] - m.position.x, ez = q[1] - m.position.z;
+              if (Math.hypot(ex, ez) > 0.003) tr.yaw = Math.atan2(ex, ez);
+              m.position.x += ex * k; m.position.z += ez * k;
+            } else { m.position.x += (dx / dist) * step; m.position.z += (dz / dist) * step; }
           }
           m.position.y += (g.y - m.position.y) * (1 - Math.exp(-14 * dt)); // плавный подъём/спуск по рельефу
           const rg = this.rigs.get(id), slow = !!rg?.actions.has('Walk') && u?.stance !== 'prone' && speedOf(u) < 2.5 && dist <= 1.6; // повільно — крок, а не сповільнений біг
@@ -523,8 +559,9 @@ export class GameView {
           const rc = this.recoil.get(id) ?? 0; // отдача при выстреле
           if (rc > 0) { sp.inner.position.z -= rc * 0.05; sp.inner.position.y += rc * 0.012; this.recoil.set(id, Math.max(0, rc - dt * 9)); }
         }
-        if (u) { // плавный поворот по кратчайшей дуге
-          const d = Math.atan2(Math.sin(u.facing - m.rotation.y), Math.cos(u.facing - m.rotation.y));
+        if (u) { // плавный поворот по кратчайшей дуге; на ходу — за напрямком руху
+          const tr = this.trails.get(id), fy = tr?.yaw !== undefined && (this.vel.get(id) ?? 0) > 0.3 ? tr.yaw : u.facing; if (tr && (this.vel.get(id) ?? 0) <= 0.3) tr.yaw = undefined;
+          const d = Math.atan2(Math.sin(fy - m.rotation.y), Math.cos(fy - m.rotation.y));
           m.rotation.y += d * (1 - Math.exp(-10 * dt));
         }
         if (sp?.modBase) { sp.mod.forEach((b, i) => b.quaternion.copy(sp.modBase![i])); sp.modBase = undefined; } // микшер пишет кости только при смене позы
@@ -2093,14 +2130,15 @@ void main(){
   private footprint(u: Unit) {
     if (u.team === 'alien' && !isVisible(this.state, u)) return;
     if (this.state.terrain[u.y]?.[u.x] === 'water') { this.wade(u); return; }
-    const crawl = u.stance === 'prone', f = u.facing;
+    const um = this.unitMeshes.get(u.id), tr = this.trails.get(u.id), crawl = u.stance === 'prone', f = um && tr?.yaw !== undefined ? um.rotation.y : u.facing; // слід там, де фігура йде зараз
+    const cx = um && tr?.yaw !== undefined ? um.position.x : u.x + 0.5, cz = um && tr?.yaw !== undefined ? um.position.z : u.y + 0.5;
     const sx = Math.cos(f), sz = -Math.sin(f); // вбок от направления взгляда
     this.printSide = -this.printSide || 1;
     const off = crawl ? 0 : 0.11 * this.printSide;
     const snow = GROUND_SNOW.value > 0, col = snow ? 0x56637a : this.state.biome === 'ruins' ? 0x4a4234 : 0x1d2a14; // на снігу — сині вдавлені сліди, тримаються довше
     const m = new THREE.Mesh(crawl ? this.printGeo : this.bootGeo, new THREE.MeshLambertMaterial({ color: col, map: crawl ? null : this.bootTex, transparent: true, opacity: snow ? 0.55 : 0.38, depthWrite: false })); // с освещением: ночью след не светится; стоячи — відбиток чобота
     if (crawl) { m.rotation.x = -Math.PI / 2; m.rotation.z = f; m.scale.set(2.4, 1.2, 1); } else m.rotation.y = f + Math.PI;
-    m.position.set(u.x + 0.5 + sx * off - Math.sin(f) * 0.12, this.uy(u) + 0.025, u.y + 0.5 + sz * off - Math.cos(f) * 0.12);
+    m.position.set(cx + sx * off - Math.sin(f) * 0.12, this.uy(u) + 0.025, cz + sz * off - Math.cos(f) * 0.12);
     this.scene.add(m);
     this.prints.push({ m, t0: this.clock.elapsedTime });
     if (this.prints.length > (snow ? 520 : 260)) { const o = this.prints.shift()!; this.scene.remove(o.m); (o.m.material as THREE.Material).dispose(); }

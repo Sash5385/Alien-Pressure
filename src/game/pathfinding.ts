@@ -51,10 +51,18 @@ export function findPath(s: GameState, sx: number, sy: number, tx: number, ty: n
   let i = (ty - oy) * W + (tx - ox);
   if (dist[i] < 0) return [];
   const out: [number, number][] = [];
-  const start = (sy - oy) * W + (sx - ox);
-  while (i !== start) {
-    out.push([(i % W) + ox, ((i / W) | 0) + oy]);
-    i = prev[i];
+  const start = (sy - oy) * W + (sx - ox), lx = tx - sx, ly = ty - sy, ll = Math.hypot(lx, ly) || 1;
+  while (i !== start) { // з усіх найкоротших шляхів — найближчий до прямої: боєць іде навпростець, а не літерою «Г»
+    const x = i % W, y = (i / W) | 0, d = dist[i];
+    out.push([x + ox, y + oy]);
+    let best = prev[i], bd = Infinity;
+    for (let k = 0; k < 4; k++) {
+      const nx = x + DX[k], ny = y + DY[k]; if (nx < 0 || ny < 0 || nx >= W || ny >= W) continue;
+      const j = ny * W + nx; if (dist[j] !== d - 1) continue;
+      const e = Math.abs((nx + ox - sx) * ly - (ny + oy - sy) * lx) / ll;
+      if (e < bd - 1e-9) { bd = e; best = j; }
+    }
+    i = best;
     if (i < 0) return [];
   }
   return out.reverse();
