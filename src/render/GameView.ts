@@ -2022,6 +2022,7 @@ void main(){
       }
     }
     if (this.batchDirty) { this.batchDirty = false; this.batchCover(); }
+    if (this.holes.length) this.pruneHoles();
     this.syncTactics();
     for (const b of this.state.beacons) {
       const m = this.beaconMeshes.get(`${b.x},${b.y}`);
@@ -2524,6 +2525,60 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       if (m.visible && Math.random() < 0.6) this.fxA.spawn({ x: p.x + (Math.random() - 0.5) * 0.7, y: p.y + 0.1 + Math.random() * 0.3, z: p.z + (Math.random() - 0.5) * 0.7, vy: 0.6 + Math.random() * 0.8, c0: 0x9dffb0, c1: 0x1a6a3a, life: 0.9, size: 0.09, grow: -0.5, a: 0.9, drag: 1.5, buoy: 0.4, wind: 0.3 });
     }).then(() => { this.scene.remove(m); this.corpses.delete(id); for (const c of mats) c.dispose(); });
   }
+  /** Сліди куль на стінах і укриттях: спільна геометрія й текстура, не більше HOLES_MAX. */
+  private holes: { m: THREE.Mesh; owner: THREE.Object3D }[] = [];
+  private holeGeo = new THREE.PlaneGeometry(1, 1);
+  private holeMat = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
+    const rg = g.createRadialGradient(32, 32, 2, 32, 32, 30); // відкол: світліший обідок, що тане назовні
+    rg.addColorStop(0, 'rgba(20,18,16,1)'); rg.addColorStop(0.22, 'rgba(30,27,24,1)'); rg.addColorStop(0.3, 'rgba(120,112,100,.75)'); rg.addColorStop(0.62, 'rgba(150,142,128,.35)'); rg.addColorStop(1, 'rgba(150,142,128,0)');
+    g.fillStyle = rg; g.beginPath(); for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, rr = 18 + Math.random() * 12; g.lineTo(32 + Math.cos(a) * rr, 32 + Math.sin(a) * rr); } g.fill();
+    g.strokeStyle = 'rgba(25,22,20,.7)'; g.lineWidth = 1.2; for (let i = 0; i < 4; i++) { const a = Math.random() * Math.PI * 2; g.beginPath(); g.moveTo(32 + Math.cos(a) * 6, 32 + Math.sin(a) * 6); g.lineTo(32 + Math.cos(a + 0.2) * 20, 32 + Math.sin(a + 0.2) * 20); g.stroke(); } // тріщинки
+    const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  })();
+  private rayHit = new THREE.Raycaster(); private treeK = new Set<string>(); private treeN = -1;
+  /** Куди насправді влучить куля, що пролетіла повз ціль: стіна будинку чи укриття на лінії (з нормаллю), або null. */
+  private impact(from: THREE.Vector3, to: THREE.Vector3): { p: THREE.Vector3; n: THREE.Vector3; o: THREE.Object3D; cover: THREE.Object3D | null } | null {
+    if (this.treeN !== this.treeSpots.length) { this.treeN = this.treeSpots.length; this.treeK = new Set(this.treeSpots.map(q => q.k)); }
+    const dir = to.clone().sub(from), len = dir.length() + 2.5; dir.normalize();
+    const cand: THREE.Object3D[] = [], seen = new Set<string>(), owner = new Map<THREE.Object3D, THREE.Object3D>();
+    for (let d = 0.6; d <= len; d += 0.5) { // клітинки вздовж лінії польоту
+      const cx = Math.floor(from.x + dir.x * d), cz = Math.floor(from.z + dir.z * d);
+      for (const [ox, oz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const k = `${cx + ox},${cz + oz}`; if (seen.has(k)) continue; seen.add(k);
+        const o = this.coverMeshes.get(k); if (!o || this.treeK.has(k)) continue;
+        cand.push(o); o.traverse(c => owner.set(c, o));
+      }
+    }
+    const x0 = Math.min(from.x, from.x + dir.x * len) - 1, x1 = Math.max(from.x, from.x + dir.x * len) + 1, z0 = Math.min(from.z, from.z + dir.z * len) - 1, z1 = Math.max(from.z, from.z + dir.z * len) + 1;
+    for (const ch of this.chunks.values()) for (const e of ch.blds) if (e.x < x1 && e.x + e.w > x0 && e.y < z1 && e.y + e.d > z0 && e.b.parent) cand.push(e.b);
+    if (!cand.length) return null;
+    this.rayHit.set(from, dir); this.rayHit.far = len; this.rayHit.near = 0.3;
+    const vis = (o: THREE.Object3D | null) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+    for (const h of this.rayHit.intersectObjects(cand, true)) {
+      const m = h.object as THREE.Mesh, mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material | undefined;
+      if (!m.isMesh || !h.face || (mat && (mat.transparent || (mat as THREE.MeshBasicMaterial).isMeshBasicMaterial))) continue; // скло, світіння — повз
+      const cov = owner.get(m) ?? null;
+      if (!cov && !vis(m)) continue; // прихований поверх будинку
+      const n = h.face.normal.clone().transformDirection(m.matrixWorld); if (n.dot(dir) > 0) n.negate();
+      return { p: h.point, n, o: m, cover: cov };
+    }
+    return null;
+  }
+  private bulletHole(p: THREE.Vector3, n: THREE.Vector3, o: THREE.Object3D, cover: THREE.Object3D | null) {
+    const m = new THREE.Mesh(this.holeGeo, this.holeMat), s = 0.07 + Math.random() * 0.05;
+    m.position.copy(p).addScaledVector(n, 0.004); m.lookAt(p.clone().add(n)); m.rotateZ(Math.random() * 6.28); m.scale.setScalar(s);
+    m.renderOrder = 2;
+    if (cover) this.scene.add(m); else o.attach(m); // укриття малюються пачками — дірку тримаємо окремо; у будинку вона ховається разом зі стіною
+    this.holes.push({ m, owner: cover ?? o });
+    if (this.holes.length > 200) this.holes.shift()!.m.removeFromParent();
+  }
+  /** Прибрати сліди з укриттів і стін, яких уже немає. */
+  private pruneHoles() {
+    const live = (o: THREE.Object3D) => { for (let q: THREE.Object3D | null = o; q; q = q.parent) if (q === this.scene) return true; return false; };
+    this.holes = this.holes.filter(h => { if (live(h.owner)) return true; h.m.removeFromParent(); return false; });
+  }
   private decal(x: number, z: number, color: number, r: number, opacity = 0.6) {
     const m = new THREE.Mesh(new THREE.CircleGeometry(r, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
     m.rotation.x = -Math.PI / 2;
@@ -2980,6 +3035,8 @@ void main(){ vec2 off = vec2(0.0);
     { const pan = this.panOf(from.x, from.z); if (variant) sfx('shot', { variant, pan }); else sfx(human ? 'shot' : 'alienShot', { pan }); } // постріл чути з його боку
     this.muzzleFlash(from);
     if (human && by) this.casing(by, from, to);
+    const imp = hit ? null : this.impact(from, to); // промах летить далі — у стіну чи укриття
+    if (imp) to = imp.p;
     const bullet = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.6), new THREE.MeshBasicMaterial({ color: human ? 0xffe9a8 : 0x9dff7a })); // трасер: люди — жовтий, прибульці — зелений
     bullet.position.copy(from);
     bullet.lookAt(to);
@@ -2989,6 +3046,7 @@ void main(){ vec2 off = vec2(0.0);
     bullet.geometry.dispose(); (bullet.material as THREE.Material).dispose();
     this.burst(to, hit ? 0xff5533 : 0xffd27a, hit ? 14 : 8, hit ? 2.6 : 1.8);
     if (hit) this.decal(to.x + (Math.random() - 0.5) * 0.3, to.z + (Math.random() - 0.5) * 0.3, human ? 0x1f4a12 : 0x5a0e0e, 0.14 + Math.random() * 0.1, 0.55); // влучили люди — у прибульця (зелена пляма)
+    else if (imp) this.bulletHole(imp.p, imp.n, imp.o, imp.cover);
     else this.decal(to.x + (Math.random() - 0.5) * 0.5, to.z + (Math.random() - 0.5) * 0.5, 0x1a1a14, 0.07 + Math.random() * 0.05, 0.7);
     if (last && !hit) sfx('miss');
   }
