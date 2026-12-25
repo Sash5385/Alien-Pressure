@@ -21,7 +21,8 @@ const cache = new Map<ModelName, Loaded>();
 export { weaponIcon, gunForWeapon, rawGun as gunModel } from './guns';
 import { applyHold, makeHold, type Hold, type HoldPose } from './hold';
 import { buildGun, gunForWeapon, loadGunFile, type Att as GunAtt } from './guns';
-import { ARMORS } from '../game/weapons';
+import { ARMORS, isAlienWeapon } from '../game/weapons';
+import { alienGunOf } from './alienGuns';
 import { catOf } from '../game/catalog';
 import { HELMETS } from '../game/gear';
 import { uniformOf } from '../game/uniform';
@@ -404,8 +405,15 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
       if (catOf(who.sec) === 'pistol' || /pistol|revolver/i.test(who.sec)) { put(box(0.13, 0.3, 0.2), std(0x1b1d1a, 0.8), 0.37, 0.1, 0.0, hips); put(box(0.06, 0.12, 0.14), std(0x3a3d42, 0.5, 0.5), 0.37, 0.3, 0.0, hips); }
       else { put(box(0.1, 0.12, 0.9), std(0x25282a, 0.6, 0.4), -0.14, hc.y - 0.7, -0.4, torso, [0.0, 0.0, 0.5]); put(box(0.07, 0.07, 0.3), std(0x15171a, 0.5), -0.14, hc.y - 0.7, -0.95, torso, [0, 0, 0.5]); }
     }
-    for (let i = 0; i < Math.min(3, who.mags ?? 2); i++) put(box(0.11, 0.17, 0.08), std(0x23271c, 0.9), -0.2 + i * 0.13, 0.5, 0.3, hips);
-    for (let i = 0; i < Math.min(3, who.grenades ?? 0); i++) { const g2 = put(sph(0.065), std(0x2f4a23, 0.6), 0.1 + i * 0.12, hc.y - 0.78, 0.31, torso); g2.scale.y = 1.25; }
+    { // підсумки на поясі: тканина, клапан із застібкою, з-під клапана видно край магазина (у трофейної енергозброї — світна комірка)
+      const cell = isAlienWeapon(who.weapon), pch = soft(0x343b28), flp = soft(0x3e4630), magTop = cell ? new THREE.MeshBasicMaterial({ color: 0x6cf0ff }) : std(0x1d2024, 0.5, 0.5), clip = std(0x15171a, 0.6);
+      for (let i = 0; i < Math.min(3, who.mags ?? 2); i++) { const x = -0.2 + i * 0.13;
+        put(rbox(0.11, 0.16, 0.085), pch, x, 0.49, 0.3, hips); put(rbox(0.12, 0.045, 0.095), flp, x, 0.575, 0.3, hips); put(box(0.08, 0.03, 0.05), magTop, x, 0.615, 0.29, hips); put(box(0.03, 0.03, 0.01), clip, x, 0.555, 0.35, hips); }
+    }
+    for (let i = 0; i < Math.min(3, who.grenades ?? 0); i++) { // гранати на розвантаженні: корпус, запал, чека й кільце
+      const x = 0.1 + i * 0.12, y = hc.y - 0.78, g2 = put(sph(0.062), std(0x3d4f2a, 0.55), x, y, 0.31, torso); g2.scale.y = 1.25;
+      put(cyl(0.022, 0.04, 8), std(0x2a2d30, 0.5, 0.5), x, y + 0.085, 0.31, torso); put(box(0.014, 0.07, 0.012), std(0x8c8f93, 0.4, 0.7), x + 0.035, y + 0.05, 0.33, torso);
+      const ring = put(new THREE.TorusGeometry(0.02, 0.005, 5, 10), std(0xb8bcc2, 0.3, 0.8), x - 0.03, y + 0.1, 0.32, torso); ring.rotation.y = Math.PI / 2; }
     if (gset.includes('flask')) put(cyl(0.06, 0.2, 10), std(0x5a6a3a, 0.7), 0.3, 0.42, -0.25, hips);
     if (gset.includes('sling')) put(box(0.06, 0.8, 0.04), std(0x1b1d1a, 0.8), 0.06, hc.y - 0.55, 0.28, torso, [0, 0, 0.7]);
     if (gset.includes('headset')) put(cyl(0.012, 0.35, 4), std(0x15171a), hc.x + 0.32, hc.y + 0.2, hc.z - 0.15, head);
@@ -520,7 +528,7 @@ function addWeaponParts(node: THREE.Object3D, kind: string, f: NonNullable<Retur
 
 /** Ставит модель оружия из пакета вместо родной: по длинной оси, направлению ствола и «верху» исходного узла. */
 function mountGun(node: THREE.Object3D, weapon: string, f: NonNullable<ReturnType<typeof weaponFrame>>, att?: Att, enemy = false, wid?: string): boolean {
-  const gun = enemy
+  const gun = enemy && wid ? gunForWeapon(wid) : enemy
     ? buildGun({ body: ({ AK: 'AssaultRifle2_1', Sniper_2: 'SniperRifle_3', Revolver: 'Revolver_1', Revolver_Small: 'Pistol_1' } as Record<string, string>)[weapon] ?? '', finish: 'black', len: 1 })
     : wid ? gunForWeapon(wid, att) : null;
   if (!gun) return false;
@@ -654,7 +662,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
       const act = actions.get('Idle'); if (act) { act.play(); mixer.update(0); }
       inner.updateMatrixWorld(true);
       const f = weaponFrame(node, rigR.wrist.getWorldPosition(new THREE.Vector3()));
-      if (f) { mountGun(node, weapon, f, undefined, true); const g = node.getObjectByName('gun')?.children[0]; if (rigL) hold = makeHold(node, f, g?.userData.body ?? weapon, g?.userData.size as number[] | undefined, height, [rigL, rigR]); }
+      if (f) { mountGun(node, weapon, f, undefined, true, alienGunOf(who?.kind, weapon)); /* прибульці тримають свою зброю — ту саму, що з них випадає */ const g = node.getObjectByName('gun')?.children[0]; if (rigL) hold = makeHold(node, f, g?.userData.body ?? weapon, g?.userData.size as number[] | undefined, height, [rigL, rigR]); }
       if (act) act.stop();
     }
   } else if (name === 'Soldier' && weapon && rigR) {

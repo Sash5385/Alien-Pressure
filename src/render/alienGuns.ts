@@ -60,3 +60,8 @@ export function alienGun(id: string, size?: number[]): THREE.Group | null {
   cache.set(id, g);
   const c = g.clone(true); c.userData = { ...g.userData }; return c;
 }
+
+/** Чим озброєний прибулець (і що з нього випадає): за видом, а без виду — за вузлом зброї в моделі. */
+export const alienGunOf = (kind?: string, node?: string): string =>
+  kind === 'sniper' ? 'laser' : kind === 'heavy' ? 'plasma' : kind === 'commander' || kind === 'psi' ? 'blaster' : kind ? 'pulse'
+  : node === 'Sniper_2' ? 'laser' : /Revolver/.test(node ?? '') ? 'blaster' : 'pulse';

@@ -39,6 +39,7 @@ import { bldgAt, coverAt, flOf } from '../game/floors';
 import { encumbrance } from '../game/inventory';
 import { SMOKE, throwSmokeKind, type SmokeId } from '../game/smoke';
 import { lootModel } from './lootModels';
+import { alienGunOf } from './alienGuns';
 import { isAlienWeapon } from '../game/weapons';
 const ALIEN_GLOW: Record<string, number> = { blaster: 0x6cf0ff, pulse: 0x5ff6d8, laser: 0xff4f6e, plasma: 0xb07bff };
 import { nodeOf } from '../game/catalog';
@@ -3078,13 +3079,13 @@ void main(){ vec2 off = vec2(0.0);
   /** Один патрон: вспышка, летящая пуля и попадание/рикошет. */
   private async fireRound(from: THREE.Vector3, to: THREE.Vector3, delayMs: number, hit: boolean, last: boolean, human: boolean, variant?: string, by?: Unit) {
     if (delayMs) await sleep(delayMs);
-    const aw = human && by && isAlienWeapon(by.weapon) ? ALIEN_GLOW[by.weapon] : 0; // боєць стріляє трофейною зброєю прибульців: енергетичний промінь
+    const aw = human && by && isAlienWeapon(by.weapon) ? ALIEN_GLOW[by.weapon] : 0, ag = !human && by ? ALIEN_GLOW[alienGunOf(by.kind)] : 0; // прибулець — промінь кольору його зброї // боєць стріляє трофейною зброєю прибульців: енергетичний промінь
     { const pan = this.panOf(from.x, from.z); if (variant && !aw) sfx('shot', { variant, pan }); else sfx(human && !aw ? 'shot' : 'alienShot', { pan }); } // постріл чути з його боку
     this.muzzleFlash(from);
     if (human && by && !aw) this.casing(by, from, to);
     const imp = hit ? null : this.impact(from, to); // промах летить далі — у стіну чи укриття
     if (imp) to = imp.p;
-    const bullet = new THREE.Mesh(new THREE.BoxGeometry(aw ? 0.04 : 0.025, aw ? 0.04 : 0.025, aw ? 0.9 : 0.6), new THREE.MeshBasicMaterial({ color: aw || (human ? 0xffe9a8 : 0x9dff7a) })); // трофейна зброя — колір її енергії // трасер: люди — жовтий, прибульці — зелений
+    const bullet = new THREE.Mesh(new THREE.BoxGeometry(aw ? 0.04 : 0.025, aw ? 0.04 : 0.025, aw ? 0.9 : 0.6), new THREE.MeshBasicMaterial({ color: aw || ag || (human ? 0xffe9a8 : 0x9dff7a) })); // трофейна зброя — колір її енергії // трасер: люди — жовтий, прибульці — зелений
     bullet.position.copy(from);
     bullet.lookAt(to);
     this.scene.add(bullet);
