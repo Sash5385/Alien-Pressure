@@ -94,7 +94,7 @@ function Scene() {
   }
   const star = (cx: number, cy: number, r: number, k = 8) => Array.from({ length: k * 2 }, (_, i) => { const a = (i / (k * 2)) * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? r * 0.55 : r; return `${cx + Math.cos(a) * rr},${cy + Math.sin(a) * rr}`; }).join(' ');
   return (
-    <svg viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMax slice" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} aria-hidden="true">
+    <svg viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMax slice" style={{ position: 'fixed', inset: 0, width: '100%', height: '100%' }} aria-hidden="true">
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2f8fff" /><stop offset="0.62" stopColor="#7cc8ff" /><stop offset="1" stopColor="#c9eeff" /></linearGradient>
         <linearGradient id="grass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#56c25a" /><stop offset="1" stopColor="#2f8f3a" /></linearGradient>
@@ -134,7 +134,7 @@ function Scene() {
 
 const css = `
 .tt{position:fixed;inset:0;overflow:auto;font-family:'Onest',system-ui,sans-serif;color:${INK};background:#2f8fff}
-.tt .in{position:relative;min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:clamp(10px,3vh,28px) 14px clamp(10px,2.5vh,22px);gap:10px}
+.tt .in{position:relative;box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:clamp(10px,3vh,28px) 14px clamp(10px,2.5vh,22px);gap:10px}
 .tt .burst{position:absolute;left:50%;top:clamp(120px,26vh,300px);width:min(980px,150vw);transform:translate(-50%,-50%);z-index:0;pointer-events:none}
 .tt .logo{position:relative;z-index:1;text-align:center;line-height:.92;margin-top:clamp(4px,2vh,26px)}
 .tt .w{display:block;font-family:'Rubik Mono One','Onest',sans-serif;position:relative;letter-spacing:.01em;text-transform:uppercase;font-weight:900}
@@ -142,9 +142,9 @@ const css = `
 .tt .w .bk,.tt .w .ft{display:block}
 .tt .w .bk{position:absolute;left:0;right:0;top:0;color:${INK};-webkit-text-stroke:calc(var(--fs) * .2) ${INK};text-shadow:0 calc(var(--fs) * .09) 0 ${INK},0 calc(var(--fs) * .16) 0 ${INK},calc(var(--fs) * .07) calc(var(--fs) * .13) 0 ${INK}}
 .tt .w .ft{position:relative;background:linear-gradient(180deg,var(--a) 0 50%,var(--b) 50% 100%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;-webkit-text-stroke:0}
-.tt .l1{--fs:clamp(54px,15.5vw,150px);font-size:var(--fs);--a:#ffe14d;--b:#ff9a1f}
-.tt .l2{--fs:clamp(40px,12.4vw,122px);font-size:var(--fs);--a:#ff7ac8;--b:#ff3fa8;margin-top:calc(var(--fs) * .08)}
-.tt .l3{--fs:clamp(30px,8.6vw,84px);font-size:var(--fs);--a:#8fe4ff;--b:#2bb6ff;margin-top:calc(var(--fs) * .14)}
+.tt .l1{--fs:clamp(54px,min(15.5vw,12vh),150px);font-size:var(--fs);--a:#ffe14d;--b:#ff9a1f}
+.tt .l2{--fs:clamp(40px,min(12.4vw,9.7vh),122px);font-size:var(--fs);--a:#ff7ac8;--b:#ff3fa8;margin-top:calc(var(--fs) * .08)}
+.tt .l3{--fs:clamp(30px,min(8.6vw,6.7vh),84px);font-size:var(--fs);--a:#8fe4ff;--b:#2bb6ff;margin-top:calc(var(--fs) * .14)}
 .tt .sub{position:relative;z-index:1;margin-top:clamp(6px,1.6vh,14px);font-weight:800;font-size:clamp(11px,2.8vw,16px);letter-spacing:.1em;text-transform:uppercase;background:#fff;border:4px solid ${INK};border-radius:999px;padding:5px 16px;box-shadow:4px 4px 0 ${INK};transform:rotate(-1.5deg)}
 .tt .menu{position:relative;z-index:2;display:grid;gap:12px;width:min(480px,100%);margin-bottom:6px}
 .tt .btn{appearance:none;font:inherit;cursor:pointer;border:5px solid ${INK};border-radius:18px;padding:12px 16px;font-weight:900;font-size:clamp(15px,4.2vw,22px);letter-spacing:.04em;text-transform:uppercase;color:${INK};box-shadow:0 7px 0 ${INK};transition:transform .08s,box-shadow .08s;display:block;width:100%}
@@ -157,7 +157,7 @@ const css = `
 .tt .sb{background:linear-gradient(180deg,#9fe9ff,#35b9ff)}
 .tt .row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 @media (max-width:420px){.tt .row{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.tt .row .btn{padding:10px 4px;font-size:clamp(12px,3.4vw,20px)}
+.tt .row .btn{padding:10px 4px;font-size:clamp(12px,3.4vw,15px);letter-spacing:0}
 .tt .menu{box-sizing:border-box}
 .tt .d1{background:linear-gradient(180deg,#9df0a8,#43c25a)}
 .tt .d2{background:linear-gradient(180deg,#ffd9a0,#ffa23d)}

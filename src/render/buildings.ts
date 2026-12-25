@@ -15,7 +15,7 @@ export type BuildingSpec = {
   sunk?: number; // скільки верхніх поверхів уже обвалилося
   id?: number; x?: number; y?: number; // положение на карте (клетки)
 };
-export type BuildingObj = THREE.Group & { userData: { floors: THREE.Group[]; roof: THREE.Group | null; storey: number } };
+export type BuildingObj = THREE.Group & { userData: { floors: THREE.Group[]; roof: THREE.Group | null; storey: number; inner?: THREE.Mesh[] } };
 
 export const STOREY = 1.5; // высота этажа в клетках
 const T = 0.4; // толщина наружной стены (половина клетки)
@@ -143,7 +143,7 @@ export function footprint(sp: BuildingSpec): { dx: number; dy: number; cover: 'n
   }
   return out;
 }
-const partX = (sp: BuildingSpec) => (sp.w >= 6 && sp.d >= 4 ? Math.floor((sp.w - 2) / 2) : -1);
+export const partX = (sp: BuildingSpec) => (sp.w >= 6 && sp.d >= 4 ? Math.floor((sp.w - 2) / 2) : -1);
 
 /** Строит здание в локальных координатах: x∈[0,w], z∈[0,d], y=0 — земля. Вход — в стене z=d (лицевая). */
 export function buildBuilding(spec: BuildingSpec): BuildingObj {
@@ -232,7 +232,10 @@ export function buildBuilding(spec: BuildingSpec): BuildingObj {
       const steps = 8, sx0 = w - 2 + 0.05, sx1 = w - 1 - 0.05;
       for (let i = 0; i < steps; i++) P.floor.box(sx0, y + SLAB + (i / steps) * H, 1 + (i / steps) * slen, sx1, y + SLAB + ((i + 1) / steps) * H, 1 + ((i + 1) / steps) * slen);
     }
-    if (f === 0) P.trim.box(-0.03, 0, -0.03, w + 0.03, 0.18, d + 0.03);
+    if (f === 0) { // цоколь — лише по периметру, щоб не ховав підлогу; біля дверей розрив
+      const e = 0.03, dc = Math.floor(w / 2) + 0.5, B = (x0: number, z0: number, x1: number, z1: number) => P.trim.box(x0, 0, z0, x1, 0.18, z1);
+      B(-e, -e, w + e, T); B(-e, T, T, d - T); B(w - T, T, w + e, d - T); B(-e, d - T, dc - 0.28, d + e); B(dc + 0.28, d - T, w + e, d + e);
+    }
     if (dmg < 0.6 && w >= 4 && d >= 3) { // меблі вздовж стін (лише вигляд): шафа, ліжко або диван, стіл зі стільцями
       const s = spec.seed ?? 7, fy = y + SLAB, xr = (px >= 0 ? px + 0.5 - 0.1 : w - 2 - 0.1), L = T + 0.04;
       const legs = (x0: number, z0: number, x1: number, z1: number, h: number) => { for (const [lx, lz] of [[x0, z0], [x1 - 0.05, z0], [x0, z1 - 0.05], [x1 - 0.05, z1 - 0.05]]) P.frame.box(lx, fy, lz, lx + 0.05, fy + h, lz + 0.05); };

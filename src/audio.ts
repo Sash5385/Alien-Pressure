@@ -3,7 +3,7 @@ import { sndProfile } from './game/catalog';
 export type Sfx =
   | 'alert' | 'throw' | 'pin' | 'grenade' | 'shot' | 'alienShot' | 'hit' | 'miss' | 'psi' | 'death' | 'panic'
   | 'reload' | 'click' | 'select' | 'step' | 'dig' | 'heal' | 'bandage' | 'stance' | 'stanceProne' | 'roll' | 'emerge' | 'mine' | 'charge'
-  | 'kick' | 'radio' | 'launcher' | 'mortar' | 'overwatch' | 'fire' | 'collapse' | 'splash' | 'crumble' | 'wound' | 'turnPlayer' | 'turnEnemy' | 'win' | 'lose' | 'ring' | 'thunder';
+  | 'kick' | 'radio' | 'launcher' | 'mortar' | 'overwatch' | 'fire' | 'collapse' | 'splash' | 'crumble' | 'wound' | 'turnPlayer' | 'turnEnemy' | 'win' | 'lose' | 'ring' | 'thunder' | 'carBoom' | 'carAlarm' | 'glass' | 'sink' | 'cityFar';
 
 export interface SfxOpts { vol?: number; pitch?: number; variant?: string; pan?: number; slow?: number }
 
@@ -29,12 +29,12 @@ let P = 1; // высота (множитель частот)
 let muted = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
 
 export const isMuted = () => muted;
-let amb: { src: AudioBufferSourceNode; gain: GainNode; base: number } | null = null;
+let amb: { src: AudioBufferSourceNode; gain: GainNode; base: number; osc: OscillatorNode[] } | null = null;
 
 /** Фоновый звук локации и погоды: дождь, ветер в лесу, вода у реки, гул руин. */
 export function setAmbient(kind: 'rain' | 'wind' | 'water' | 'drone' | null) {
   if (kind === 'drone') kind = null; // постійний гул у руїнах прибрано
-  if (amb) { try { amb.src.stop(); } catch { /* уже остановлен */ } amb.src.disconnect(); amb = null; }
+  if (amb) { try { amb.src.stop(); } catch { /* уже остановлен */ } amb.src.disconnect(); for (const o of amb.osc) o.stop(); amb = null; }
   if (roof) { try { roof.src.stop(); } catch { /* */ } roof.src.disconnect(); roof = null; }
   if (!kind) return;
   const c = ac();
@@ -46,10 +46,11 @@ export function setAmbient(kind: 'rain' | 'wind' | 'water' | 'drone' | null) {
   const cfg = { rain: ['highpass', 1800, 0.018], wind: ['bandpass', 520, 0.06], water: ['lowpass', 700, 0.035], drone: ['lowpass', 200, 0.03] }[kind] as [BiquadFilterType, number, number];
   f.type = cfg[0]; f.frequency.value = cfg[1];
   const g = c.createGain(); g.gain.value = muted ? 0 : cfg[2];
-  if (kind === 'wind') { const o = c.createOscillator(), og = c.createGain(); o.frequency.value = 0.12; og.gain.value = 0.03; o.connect(og).connect(g.gain); o.start(); }
-  src.connect(f).connect(g).connect(bus);
+  const lfo = c.createGain(), osc: OscillatorNode[] = []; // пориви вітру; хлюпіт, що набігає й відступає (до регулятора гучності, тож «без звуку» глушить усе)
+  for (const [hz, a] of kind === 'wind' ? [[0.12, 0.5]] : kind === 'water' ? [[0.31, 0.32], [0.47, 0.24]] : []) { const o = c.createOscillator(), og = c.createGain(); o.frequency.value = hz; og.gain.value = a; o.connect(og).connect(lfo.gain); o.start(); osc.push(o); }
+  src.connect(f).connect(lfo).connect(g).connect(bus);
   src.start();
-  amb = { src, gain: g, base: cfg[2] };
+  amb = { src, gain: g, base: cfg[2], osc };
   if (kind === 'rain') { // стукіт по дахах: нижчий шар, гучність задає roofRain()
     const s2 = c.createBufferSource(); s2.buffer = buf; s2.loop = true; s2.playbackRate.value = 0.7;
     const f2 = c.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 950; f2.Q.value = 1.4;
@@ -122,6 +123,11 @@ function tone(c: AudioContext, t: number, dur: number, f0: number, f1: number, g
 function pops(c: AudioContext, t: number, n: number, span: number, gain: number, lo: number, hi: number) {
   for (let i = 0; i < n; i++) noise(c, t + Math.random() * span, 0.02 + Math.random() * 0.04, gain * (0.5 + Math.random() * 0.8), 'highpass', lo + Math.random() * (hi - lo));
 }
+
+/** Удар металу: кілька негармонійних обертонів, що гаснуть. */
+function clang(c: AudioContext, t: number, f: number, gain: number, dur: number) { for (const [m, g] of [[1, 1], [2.76, 0.6], [5.4, 0.35], [8.9, 0.2]]) tone(c, t, dur / Math.sqrt(m), f * m, f * m * 0.985, gain * g); noise(c, t, 0.03, gain * 1.2, 'highpass', 1800); }
+/** Скалки скла: високі короткі дзвіночки врозсип. */
+function shards(c: AudioContext, t: number, n: number, span: number, gain: number) { for (let i = 0; i < n; i++) { const f = 2400 + Math.random() * 5200; tone(c, t + Math.random() ** 1.6 * span, 0.05 + Math.random() * 0.12, f, f * 0.97, gain * (0.3 + Math.random() * 0.7)); } }
 
 /** Выстрел по профилю оружия: резкий щелчок, «бум» по калибру, хвост эха; глушитель глушит; пулемёт — с разбросом тона. */
 function gun(c: AudioContext, t: number, variant: string) {
@@ -230,6 +236,17 @@ function sfxRaw(kind: Sfx, o: SfxOpts = {}) {
     case 'grenade': if (samp(c, t, pick(['boom1', 'boom2']), 1.0, 1)) { samp(c, t, 'boom_low', 0.8, 0.9); break; } noise(c, t, 0.9, 0.7, 'lowpass', 350); tone(c, t, 0.7, 90, 28, 0.6); noise(c, t, 0.15, 0.5, 'bandpass', 2000); break;
     case 'launcher': noise(c, t, 0.35, 0.8, 'lowpass', 500); tone(c, t, 0.3, 160, 60, 0.5); noise(c, t + 0.05, 0.5, 0.25, 'bandpass', 1800); break;
     case 'mortar': tone(c, t, 0.5, 110, 38, 0.6); noise(c, t, 0.4, 0.6, 'lowpass', 260); tone(c, t + 0.35, 0.6, 1400, 300, 0.05, 'sawtooth'); break;
+    case 'carBoom': // глухий удар, бак, що рветься, і бляха, яка падає на асфальт
+      if (!samp(c, t, 'boom_low', 0.9, 0.8)) noise(c, t, 0.9, 0.6, 'lowpass', 320); samp(c, t, 'boom1', 0.6, 0.8); tone(c, t, 0.8, 75, 24, 0.55); noise(c, t + 0.05, 0.8, 0.2, 'bandpass', 700);
+      for (let i = 0; i < 6; i++) { const q = t + 0.35 + Math.random() * 1.1; clang(c, q, 260 + Math.random() * 700, 0.05 + Math.random() * 0.05, 0.25 + Math.random() * 0.3); } shards(c, t + 0.12, 12, 0.5, 0.05); break;
+    case 'carAlarm': for (let i = 0; i < 4; i++) { tone(c, t + i * 0.34, 0.17, 780, 800, 0.11, 'square'); tone(c, t + 0.17 + i * 0.34, 0.16, 590, 600, 0.11, 'square'); } break;
+    case 'glass': noise(c, t, 0.12, 0.14, 'highpass', 3800); shards(c, t, 22, 0.7, 0.07); break;
+    case 'sink': // стогін бетону, тріск, важкий удар плити, довгий обсип
+      tone(c, t, 0.7, 62, 48, 0.3, 'sawtooth'); noise(c, t, 0.8, 0.2, 'bandpass', 190); pops(c, t, 12, 0.7, 0.2, 400, 1400);
+      noise(c, t + 0.75, 1.3, 0.75, 'lowpass', 170); tone(c, t + 0.75, 0.9, 58, 22, 0.65); if (!samp(c, t + 0.75, 'crumble', 0.9, 0.7)) noise(c, t + 0.75, 0.8, 0.3, 'lowpass', 600);
+      pops(c, t + 0.85, 30, 1.9, 0.16, 500, 2200); shards(c, t + 0.7, 14, 1.0, 0.045); noise(c, t + 1.1, 2.4, 0.13, 'lowpass', 480); break;
+    case 'cityFar': // далекий звук порожнього міста: скрегіт бляхи, удар дверей або собака
+      switch (Math.floor(Math.random() * 3)) { case 0: for (let i = 0; i < 3; i++) clang(c, t + i * (0.5 + Math.random() * 0.4), 170 + Math.random() * 90, 0.025, 0.9); break; case 1: noise(c, t, 0.25, 0.09, 'lowpass', 260); tone(c, t, 0.2, 95, 55, 0.08); noise(c, t + 0.5, 0.2, 0.05, 'lowpass', 240); break; default: for (let i = 0; i < 3; i++) { const q = t + i * 0.42 + Math.random() * 0.06; tone(c, q, 0.13, 420, 230, 0.022, 'sawtooth'); noise(c, q, 0.11, 0.03, 'bandpass', 700); } } break;
     case 'fire': noise(c, t, 0.9, 0.16, 'lowpass', 300); pops(c, t, 14, 0.8, 0.14, 1500, 3500); break;
     case 'collapse': noise(c, t, 1.1, 0.5, 'lowpass', 250); tone(c, t, 0.9, 70, 30, 0.4); pops(c, t + 0.1, 8, 0.9, 0.25, 500, 1500); break;
     case 'splash': noise(c, t, 0.5, 0.3, 'bandpass', 1200); tone(c, t, 0.2, 300, 150, 0.2); break;

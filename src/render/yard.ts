@@ -86,13 +86,13 @@ float kn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   diffuseColor.a = max(1.0 - smoothstep(0.5, 0.62, r + (g - 0.5) * 0.16), smoothstep(1.0, 0.45, r + (1.0 - ray) * 0.42) * 0.85) * smoothstep(1.0, 0.9, r);
   if (uWet > 0.0 && vColor.b < 0.5) { // дощ: вода збирається на дні й за пів хвилини піднімається до валу
     float lv = 0.36 * sqrt(clamp((uTime - vColor.r) / 30.0, 0.0, 1.0)) * uWet, e = r + (kn(q * 5.0 + sd) - 0.5) * 0.07; pud = smoothstep(lv, lv - 0.035, e) * step(0.02, lv);
-    diffuseColor.rgb *= 1.0 - 0.35 * uWet; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.042, 0.03), pud * 0.85); diffuseColor.a = max(diffuseColor.a, pud);
+    diffuseColor.rgb *= 1.0 - 0.35 * uWet; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.055, 0.034), pud * 0.92); diffuseColor.a = max(diffuseColor.a, pud);
     for (int i = 0; i < 2; i++) { vec2 c = q * (5.0 + float(i) * 2.3) + float(i) * 3.7, f = fract(c) - 0.5; float ph = kh(floor(c) + sd), t = fract(uTime * 0.9 + ph), l = length(f), w = (1.0 - smoothstep(0.0, 0.07, abs(l - t * 0.45))) * (1.0 - t); rip += f / max(l, 0.01) * w; diffuseColor.rgb += vec3(0.5, 0.55, 0.6) * w * pud * 0.14; }
   }
   if (vColor.b > 0.5) { diffuseColor.rgb = soot * (1.0 + g); diffuseColor.a = smoothstep(0.95, 0.15, r + (1.0 - ray) * 0.42) * (0.75 + 0.25 * g) * 0.88; } }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, pud);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (pud > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(rip.x * 0.35, 1.0, rip.y * 0.35, 0.0)).xyz), pud));')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (pud > 0.0) totalEmissiveRadiance += uSkyRef * pud * 0.2 * (0.25 + 0.75 * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0));');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (pud > 0.0) totalEmissiveRadiance += uSkyRef * pud * 0.6 * (0.05 + 0.95 * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0));');
   };
   return fireLit(m);
 }

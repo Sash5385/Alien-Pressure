@@ -836,6 +836,15 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
         {more && (
           <div data-nodrag="1" style={{ ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 10, boxSizing: 'border-box', display: 'grid', gap: 8, fontSize: 12, maxHeight: `calc(100vh / ${z} - ${nBar ? cornerBottom + 20 : cornerBottom + 70}px)`, overflowY: 'auto' }}>
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) { const q = v.getQuality(); v.setQuality(q === 'high' ? 'mid' : q === 'mid' ? 'low' : 'high'); } rerender(); }}>Графіка: {({ high: 'висока', mid: 'середня', low: 'економна' } as const)[view.current?.getQuality() ?? 'high']}{view.current?.perfNote ? ' (знижено: низький FPS)' : ''}</button>
+            {matchMedia('(pointer: fine)').matches && view.current && <>
+              <label style={{ display: 'grid', gap: 3, fontSize: 11, fontWeight: 700 }} title="У якій роздільності малювати гру: менша — швидше, більша — чіткіше">Роздільність
+                <select value={view.current.getRes()} onChange={e => { view.current?.setRes(Number(e.target.value)); e.target.blur(); rerender(); }} style={{ ...nb(false, false), width: '100%', cursor: 'pointer' }}>
+                  <option value={0} style={{ color: '#111', background: '#fff' }}>Авто (за швидкістю)</option>
+                  {view.current.resOptions().map(([r, l]) => <option key={r} value={r} style={{ color: '#111', background: '#fff' }}>{l}</option>)}
+                </select>
+              </label>
+              {document.fullscreenEnabled && <button style={nb(!!document.fullscreenElement, false)} onClick={() => { const d = document; void (d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen()).catch(() => {}).then(() => setTimeout(rerender, 150)); }}>Повний екран: {document.fullscreenElement ? 'так' : 'ні'}</button>}
+            </>}
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) v.setAutoCam(!v.getAutoCam()); rerender(); }}>Камера: {view.current?.getAutoCam() === false ? 'ручна' : 'авто'}</button>
             <button style={nb(false, false)} title="Швидкість обертання, пересування й наближення камери" onClick={() => { const v = view.current; if (v) v.setCamSens(v.camSens < 0.8 ? 1 : v.camSens < 1.2 ? 1.5 : 0.6); rerender(); }}>Чутливість камери: {view.current ? (view.current.camSens < 0.8 ? 'низька' : view.current.camSens < 1.2 ? 'звичайна' : 'висока') : ''}</button>
             <button style={nb(!!view.current?.follow, false)} title="Камера їде за вибраним бійцем, поки він рухається (клавіша C)" onClick={() => { const v = view.current; if (v) v.setFollow(!v.follow); rerender(); }}>За бійцем: {view.current?.follow ? 'так' : 'ні'}</button>

@@ -26,6 +26,8 @@ import { cottage, cottageMaterial, rubbleGeo, WINDOW_GLOW } from './cottage';
 import { CAR_KINDS, carGeo, carMaterial, ROAD_WET, ROAD_Y, streetGeo, streetMaterial, streetProps } from './streets';
 import { addFacade, facadeOn } from './facade';
 import { bareMaterial, clods, craterGeo, craterMaterial, groundLitter, pathStones, wellGeo, yard } from './yard';
+import { buildInterior } from './interior';
+import { shorePlants, waterMaterial } from './lake';
 import { COLLAPSE_SECS, type Fall } from './collapse';
 import { buildOutskirts, OUT_Y, VIEW } from './outskirts';
 import { compactGroups, mergeStatic } from './merge';
@@ -232,7 +234,8 @@ export class GameView {
   private dustLight = new THREE.Color(1, 1, 1);
   private fxA = new Particles(2400, true); private fxN = new Particles(1600, false); // вогонь/іскри (світяться) і дим/пил
   private scorchMeshes = new Map<string, THREE.Object3D>();
-  private waterTex: THREE.CanvasTexture | null = null;
+  private lilies: THREE.Object3D[] = [];
+  private cityT = 15;
   private raf = 0;
   private down = { x: 0, y: 0 };
 
@@ -430,6 +433,7 @@ export class GameView {
         if (!this.boltLight.parent) this.scene.add(this.boltLight);
         if (this.boltAge >= 1) this.boltLight.intensity = 0;
       }
+      if (this.state.huge && !this.state.rt?.paused && (this.cityT -= rawDt) < 0) { this.cityT = 22 + Math.random() * 30; sfx('cityFar', { pan: Math.random() * 1.6 - 0.8 }); } // порожнє місто зрідка озивається
       if (this.frameNo % 30 === 15 && this.weatherOn && weatherNow(this.state) === 'rain') { // дощ по дахах: гучніше біля будинків
         const s = this.state, tx = Math.floor(this.controls.target.x), tz = Math.floor(this.controls.target.z); let best = 99;
         for (let y = Math.max(0, tz - 8); y <= Math.min(s.size - 1, tz + 8); y += 2) for (let x = Math.max(0, tx - 8); x <= Math.min(s.size - 1, tx + 8); x += 2) { const lk = s.look[y][x]; if (lk === 'house' || lk === 'wall' || lk === 'window') best = Math.min(best, Math.hypot(x - tx, y - tz)); }
@@ -536,7 +540,8 @@ export class GameView {
       const tt = this.clock.elapsedTime;
       for (const g of this.fireMeshes.values()) { // полум'я частинками (без окремих ламп: зміна кількості світла гальмує телефон)
         fireEmit(this.fxA, this.fxN, g.position.x, g.position.y, g.position.z, this.quality === 'low' ? dt * 0.45 : this.quality === 'mid' ? dt * 0.75 : dt);
-        const at = g.userData.at as number | undefined; if (at !== undefined) { const left = this.state.rt ? Math.max(0, at - this.state.rt.clock) : 3, k = 0.5 + 0.5 * Math.sin(tt * (left < 2 ? 22 : left < 4 ? 12 : 6)); ((g.children[1] as THREE.Mesh).material as THREE.Material).opacity = 0.35 + 0.6 * k; ((g.children[0] as THREE.Mesh).material as THREE.Material).opacity = 0.08 + 0.16 * k; } // що ближче вибух, то частіше блимає
+        const at = g.userData.at as number | undefined; if (at !== undefined && !this.state.rt?.paused && tt - (g.userData.alarm ?? -9) > 1.5) { g.userData.alarm = tt; const l = Math.hypot(g.position.x - this.controls.target.x, g.position.z - this.controls.target.z); if (l < 26) sfx('carAlarm', { vol: 1 - l / 28, pan: this.panOf(g.position.x, g.position.z) }); }
+        if (at !== undefined) { const left = this.state.rt ? Math.max(0, at - this.state.rt.clock) : 3, k = 0.5 + 0.5 * Math.sin(tt * (left < 2 ? 22 : left < 4 ? 12 : 6)); ((g.children[1] as THREE.Mesh).material as THREE.Material).opacity = 0.35 + 0.6 * k; ((g.children[0] as THREE.Mesh).material as THREE.Material).opacity = 0.08 + 0.16 * k; } // що ближче вибух, то частіше блимає
         // на слабкій графіці — менше частинок
       }
       if (this.embers.length) { const now = this.clock.elapsedTime; this.embers = this.embers.filter(e => { const k = (now - e.t0) / e.life; if (k >= 1) return false; fireEmit(this.fxA, this.fxN, e.x, e.y, e.z, dt * 0.22 * (1 - k) * (this.quality === 'low' ? 0.5 : 1)); return true; }); } // трава тліє після вибуху
@@ -564,7 +569,6 @@ export class GameView {
       if (this.waveMarks) this.waveMarks.children.forEach((c, i) => { const t = this.clock.elapsedTime * 3 + i; if (i % 2) c.position.y += Math.sin(t) * 0.004; else c.scale.setScalar(1 + 0.18 * Math.sin(t)); });
       for (const g of this.lootMeshes.values()) g.rotation.y += 0.01;
       if (this.mistTex) { this.mistTex.offset.x += rawDt * 0.004; this.mistTex.offset.y += rawDt * 0.0015; }
-      if (this.waterTex) { this.waterTex.offset.x += rawDt * 0.03; this.waterTex.offset.y += rawDt * 0.015; }
       this.stepCamera(dt);
       if (!this.twoOn && Math.abs(this.spin) > 0.02) { this.orbit(this.spin * rawDt, 0, 1); this.spin *= Math.exp(-rawDt * 5); }
       this.controls.update(); this.fogPlane.position.y = Math.min(4.2, Math.max(this.controls.target.y + 0.4, this.camera.position.y - 1.2)); // туман завжди нижче камери
@@ -1142,9 +1146,10 @@ export class GameView {
       }
       const inb = (u: Unit) => u.x >= e.x && u.x < e.x + e.w && u.y >= e.y && u.y < e.y + e.d;
       const occ = who.filter(inb);
-      if (!occ.length) { showFloors(e.b, 99, true); continue; }
+      if (!occ.length) { showFloors(e.b, 99, true); if (e.b.userData.inner) for (const m of e.b.userData.inner) if (m) m.visible = false; continue; }
       const lvl = sel && inb(sel) ? flOf(sel) : Math.max(...occ.map(flOf));
       showFloors(e.b, lvl, lvl >= e.b.userData.floors.length);
+      if (this.quality !== 'low') { const L = (e.b.userData.inner ??= []); if (lvl < e.b.userData.floors.length && !L[lvl]) { L[lvl] = buildInterior(e.sp, lvl, this.sharedMat('rubble', cottageMaterial)); e.b.add(L[lvl]); } L.forEach((m, i) => { if (m) m.visible = i === lvl; }); } // оздоблення лише відкритого поверху
     }
   }
 
@@ -1155,7 +1160,7 @@ export class GameView {
     const H = STOREY, n = b.userData.floors.length, top = b.userData.floors[n - 1], roof = b.userData.roof, g = new THREE.Group(), p = b.position, y0 = (n - 1) * H, tilt = p.x % 2 ? 0.035 : -0.035;
     g.position.copy(p); g.add(top); if (roof) g.add(roof); this.scene.add(g);
     if (!this.fxN.points.parent) this.scene.add(this.fxA.points, this.fxN.points);
-    const low = this.quality === 'low', cx = p.x + w / 2, cz = p.z + d / 2; sfx('collapse'); this.shake = Math.max(this.shake, 0.8 * (1 - Math.hypot(cx - this.controls.target.x, cz - this.controls.target.z) / 26));
+    const low = this.quality === 'low', cx = p.x + w / 2, cz = p.z + d / 2; sfx('sink', { pan: this.panOf(cx, cz) }); this.shake = Math.max(this.shake, 0.8 * (1 - Math.hypot(cx - this.controls.target.x, cz - this.controls.target.z) / 26));
     collapseDust(this.fxN, cx, p.y + y0, cz, w, d, low); this.debris(new THREE.Vector3(cx, p.y + y0 + 0.6, p.z + d + 0.2), 0x7a6a5a, low ? 6 : 14, 4);
     void this.tween(1000, k => { const q = k * k, r = 1 - 0.85 * Math.max(0, k - 0.45) / 0.55, s = 1 - 0.93 * q; top.scale.y = s; top.position.y = y0 * (1 - s); if (roof) { roof.scale.y = r; roof.position.y = (y0 + H) * (1 - r) - H * 0.93 * q; roof.rotation.z = tilt * q; } })
       .then(() => { this.scene.remove(g); g.traverse(o => (o as THREE.Mesh).geometry?.dispose()); collapseDust(this.fxN, cx, p.y + y0, cz, w, d, true); });
@@ -1490,32 +1495,21 @@ void main(){
     const tiles: [number, number][] = [];
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (terrain[y][x] === 'water') tiles.push([x, y]);
     if (!tiles.length) return;
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = 128;
-    const c2 = cv.getContext('2d')!;
-    c2.fillStyle = '#2d78b6'; c2.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 70; i++) {
-      c2.strokeStyle = `rgba(190,225,255,${0.12 + Math.random() * 0.2})`;
-      c2.lineWidth = 1 + Math.random() * 1.5;
-      const x = Math.random() * 128, y = Math.random() * 128, w = 8 + Math.random() * 22;
-      c2.beginPath(); c2.moveTo(x, y); c2.quadraticCurveTo(x + w / 2, y - 4, x + w, y); c2.stroke();
-    }
-    this.waterTex = new THREE.CanvasTexture(cv);
-    this.waterTex.wrapS = this.waterTex.wrapT = THREE.RepeatWrapping;
     let x0 = n, x1 = 0, y0 = n, y1 = 0;
     for (const [x, y] of tiles) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
     x0 -= 2; y0 -= 2; x1 += 2; y1 += 2; // вода шире русла: берег там, где рельеф уходит под воду (кромка плавная и неровная)
-    this.waterTex.repeat.set((x1 - x0) / 2, (y1 - y0) / 2);
     const wg = new THREE.PlaneGeometry(x1 - x0, y1 - y0, (x1 - x0) * 3, (y1 - y0) * 3), wp = wg.attributes.position, wc = new Float32Array(wp.count * 3), wcx = (x0 + x1) / 2, wcz = (y0 + y1) / 2;
-    for (let i = 0; i < wp.count; i++) { // мілководдя світле й бірюзове (видно дно), глибина темніша
+    for (let i = 0; i < wp.count; i++) { // мілкість: від неї колір і прозорість
       const sh = Math.exp(-Math.max(0, -0.3 - this.hs(wcx + wp.getX(i), wcz - wp.getY(i))) * 2.2);
-      wc.set([0.72 + 0.5 * sh, 0.8 + 0.5 * sh, 0.9 + 0.22 * sh], i * 3);
+      wc.set([sh, sh, sh], i * 3);
     }
     wg.setAttribute('color', new THREE.BufferAttribute(wc, 3));
-    const water = new THREE.Mesh(wg, (this.waterMat = this.ripple(new THREE.MeshStandardMaterial({ map: this.waterTex, color: 0xaad4ff, vertexColors: true, transparent: true, opacity: 0.85, roughness: 0.15, metalness: 0.25, emissive: 0x0a2236 }))));
+    const water = new THREE.Mesh(wg, (this.waterMat = waterMaterial({ wet: GROUND_WET, snow: GROUND_SNOW, sky: GROUND_SKY, sky2: () => this.skyU ? { top: this.skyU.top, hor: this.skyU.hor } : null })));
     water.rotation.x = -Math.PI / 2; water.position.set((x0 + x1) / 2, -0.3, (y0 + y1) / 2);
     water.receiveShadow = true;
     this.scene.add(water);
+    { const near = tiles.flatMap(([x, y]) => [[x, y], [x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as [number, number][]), seen = new Set<string>(), cells = near.filter(([x, y]) => { const k = `${x},${y}`; return !seen.has(k) && !!seen.add(k); });
+      const br = this.state.bridges; for (const o of shorePlants(cells, (x, z) => -0.3 - this.hs(x, z), (x, z) => x < 0.3 || z < 0.3 || x > n - 0.3 || z > n - 0.3 || br.some(b => Math.abs(b.x + 0.5 - x) < 0.85 && Math.abs(b.y + 0.5 - z) < 0.85), -0.3, this.quality === 'low')) { this.scene.add(o); if (o.userData.lily) this.lilies.push(o); } }
   }
 
   private buildCover() {
@@ -2072,51 +2066,6 @@ void main(){
     if (this.sndReady) sfx('splash', { vol: 0.35 });
   }
 
-  /** Брижі води: другий шар тієї ж текстури, повернутий і зсунутий у часі — візерунок «живе», а не просто їде. */
-  private ripple(mat: THREE.MeshStandardMaterial) {
-    mat.onBeforeCompile = sh => {
-      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uSkyRef = GROUND_SKY; sh.uniforms.uSnow = GROUND_SNOW;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vIW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvIW = (modelMatrix * vec4(position, 1.0)).xz;');
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>
-uniform float uTime; uniform vec3 uSkyRef; uniform float uSnow; varying vec2 vIW;
-float ih(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float in2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ih(i), ih(i + vec2(1, 0)), f.x), mix(ih(i + vec2(0, 1)), ih(i + vec2(1, 1)), f.x), f.y); }`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
-#ifdef USE_COLOR
-if (uSnow > 0.0) { // зима: темна холодна вода, від берегів — нерухома крига з тріщинами
-  float shal = clamp((vColor.r - 0.72) / 0.5, 0.0, 1.0), e = shal + (in2(vIW * 1.3) - 0.5) * 0.45 + (in2(vIW * 4.0) - 0.5) * 0.15;
-  float ice = smoothstep(0.42, 0.47, e), rim = ice * (1.0 - smoothstep(0.47, 0.56, e));
-  float cr = 1.0 - smoothstep(0.0, 0.035, abs(in2(vIW * 1.7 + 9.0) - 0.5));
-  vec3 ic = mix(vec3(0.34, 0.44, 0.52), vec3(0.56, 0.61, 0.67), smoothstep(0.35, 0.7, in2(vIW * 2.2 + 4.0))) * (1.0 - 0.3 * cr) + rim * 0.12;
-  diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.24, 0.25, 0.27), ic, ice); diffuseColor.a = mix(diffuseColor.a, 0.97, ice); }
-else { // мілина прозора й бірюзова, глибина темна; біля берега рвана піна, що накочує хвилями
-  float sh = clamp((vColor.r - 0.72) / 0.5, 0.0, 1.0), lum = dot(sampledDiffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-  vec3 wc = mix(vec3(0.012, 0.075, 0.105), vec3(0.05, 0.25, 0.27), smoothstep(0.1, 0.85, sh)); wc *= 0.75 + 1.3 * lum;
-  float ca = 1.0 - smoothstep(0.0, 0.16, abs(in2(vIW * 2.6 + vec2(uTime * 0.25, -uTime * 0.2)) - in2(vIW * 2.9 - vec2(uTime * 0.22, uTime * 0.17) + 7.0))); // сонячна сітка на дні мілини
-  wc += vec3(0.16, 0.24, 0.2) * ca * smoothstep(0.45, 0.8, sh) * 0.35;
-  float br = in2(vIW * 3.1 + uTime * 0.12) * 0.65 + in2(vIW * 8.0 - uTime * 0.2) * 0.35, wv = fract(sh * 2.4 + uTime * 0.11 + in2(vIW * 0.6) * 0.8);
-  float fo = max(smoothstep(0.86, 0.97, sh + (br - 0.5) * 0.16), smoothstep(0.9, 1.0, wv) * smoothstep(0.5, 0.8, sh) * 0.6) * smoothstep(0.38, 0.6, br);
-  diffuseColor.rgb = mix(wc, vec3(0.62, 0.7, 0.72), fo * 0.75); diffuseColor.a = max(mix(0.95, 0.5, smoothstep(0.3, 1.0, sh)), fo * 0.85); }
-#endif`)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  { float fres = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.5); // відбиття неба: сильніше під кутом
-    totalEmissiveRadiance += uSkyRef * (0.03 + 0.5 * fres); }`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-  if (uSnow < 0.5) { vec2 a = vIW * 1.9 + vec2(uTime * 0.35, uTime * 0.2), b = vIW * 4.3 + vec2(-uTime * 0.4, uTime * 0.5); const float E = 0.12; // брижі
-    float a0 = in2(a), b0 = in2(b); vec2 gr = vec2(in2(a + vec2(E, 0.0)) - a0, in2(a + vec2(0.0, E)) - a0) * 1.3 + vec2(in2(b + vec2(E, 0.0)) - b0, in2(b + vec2(0.0, E)) - b0) * 0.8;
-    normal = normalize((viewMatrix * vec4(normalize(vec3(-gr.x, 1.0, -gr.y)), 0.0)).xyz); }`)
-        .replace('#include <map_fragment>', `#ifdef USE_MAP
-  vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 1.37 + vec2(-uTime * 0.021, uTime * 0.033);
-  vec4 sampledDiffuseColor = mix(texture2D(map, vMapUv), texture2D(map, uv2), 0.5);
-  float glint = smoothstep(0.78, 0.95, sampledDiffuseColor.r * sampledDiffuseColor.g * 1.6);
-  sampledDiffuseColor.rgb += glint * 0.35; // відблиски на гребенях
-  diffuseColor *= sampledDiffuseColor;
-#endif`);
-    };
-    return mat;
-  }
-
   /** Следы: чередуются левая и правая нога, тёмные пятна, на песке и руинах светлее; медленно исчезают. Ползком — борозда. */
   private footprint(u: Unit) {
     if (u.team === 'alien' && !isVisible(this.state, u)) return;
@@ -2338,7 +2287,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     this.nightAmt = w === 'night' ? 1 : w === 'dusk' ? 0.3 : 0;
     WINDOW_GLOW.value = this.nightAmt; setWeatherVisuals(this.nightAmt, w === 'rain');
     GROUND_WET.value = ROAD_WET.value = w === 'rain' ? 1 : 0;
-    GROUND_SNOW.value = SNOW.value = w === 'snow' ? 1 : 0;
+    GROUND_SNOW.value = SNOW.value = w === 'snow' ? 1 : 0; for (const o of this.lilies) o.visible = w !== 'snow';
     if (this.grassMat) this.grassMat.visible = w !== 'snow'; // трава під снігом
     for (const b of this.grassChunks) b.visible = w !== 'snow';
     this.mistAmt = w === 'dawn' ? 1 : w === 'fog' ? 0.6 : 0;
@@ -2675,7 +2624,7 @@ void main(){ vec2 off = vec2(0.0);
   /** Адаптивное разрешение: если кадры медленные — снижаем, если быстрые — возвращаем. */
   private adaptDpr(rawDt: number) {
     this.ft = this.ft * 0.95 + Math.min(rawDt, 0.2) * 0.05;
-    if (++this.frames < 90) return;
+    if (this.res || ++this.frames < 90) return; // роздільність обрано вручну — не чіпаємо
     this.frames = 0;
     const max = Math.min(devicePixelRatio, 2);
     let d = this.dpr;
@@ -3101,7 +3050,8 @@ void main(){ vec2 off = vec2(0.0);
   private async explode(res: GrenadeResult) {
     const s = this.state;
     const to = new THREE.Vector3(res.x + 0.5, 0.1 + this.hy(res.x, res.y), res.y + 0.5);
-    sfx('grenade'); this.boom.copy(to); this.boomT = performance.now();
+    { const pan = this.panOf(to.x, to.z), wreck = !!s.wrecks?.some(w => w.x === res.x && w.y === res.y) && s.look[res.y]?.[res.x] === 'car'; sfx(wreck ? 'carBoom' : 'grenade', wreck ? { pan } : {}); if (res.broken.some(b => bldgAt(s, b.x, b.y) >= 0)) setTimeout(() => sfx('glass', { pan }), 90); }
+    this.boom.copy(to); this.boomT = performance.now();
     { const pw = Math.min(2, 0.7 + (res.r ?? 1.5) * 0.4); windBlast(to.x, to.z, pw); this.leaves?.burst(to.x, to.z, this.treeSpots.filter(t => this.coverMeshes.has(t.k)), pw); }
     if (s.terrain[res.y]?.[res.x] === 'water') this.ripples(to.x, to.z, (res.r ?? BLAST) + 1); // взрыв в воде: брызги и круги
     const light = this.flashLight(new THREE.Vector3(to.x, to.y + 0.9, to.z), 0xffc070, 16); light.intensity = 70;
@@ -3458,8 +3408,23 @@ void main(){ vec2 off = vec2(0.0);
     this.onChange();
   }
 
+  /** Роздільність картинки: 0 — авто (підлаштовується під швидкість), інакше висота кадру в пікселях. */
+  private res = (() => { try { const r = Number(localStorage.getItem('ap_res')); return [720, 900, 1080, 1440, 2160].includes(r) ? r : 0; } catch { return 0; } })();
+  getRes() { return this.res; }
+  /** Доступні варіанти для цього екрана: [висота, підпис]; більше за екран — немає сенсу. */
+  resOptions(): [number, string][] {
+    const w = this.host.clientWidth, h = Math.max(1, this.host.clientHeight), max = h * devicePixelRatio;
+    return [720, 900, 1080, 1440, 2160].filter(r => r < max * 1.02 || r === this.res).map(r => [r, `${Math.round(w / h * r)}×${r}`]);
+  }
+  setRes(r: number) {
+    this.res = r; try { localStorage.setItem('ap_res', String(r)); } catch { /* ignore */ }
+    if (!r) { this.dpr = Math.min(devicePixelRatio, 2); this.frames = 0; this.ft = 0.02; this.renderer.setPixelRatio(this.dpr); this.composer?.setPixelRatio(this.dpr); }
+    this.resize();
+  }
+
   private resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
+    if (this.res && h > 0) { const d = Math.min(this.res / h, devicePixelRatio); if (Math.abs(d - this.dpr) > 0.001) { this.dpr = d; this.renderer.setPixelRatio(d); this.composer?.setPixelRatio(d); } }
     this.renderer.setSize(w, h);
     this.composer?.setSize(w, h);
     this.camera.aspect = w / h;
