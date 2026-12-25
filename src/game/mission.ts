@@ -325,6 +325,9 @@ export function createMission(o: MissionOpts): GameState {
     if (!connected({ cover, terrain, height }, n, zone)) { cover[y][x] = 'none'; continue; }
     barrels.push({ x, y });
   }
+  // бочки прибрано з карти (гравцю не потрібні); жеребкування лишаємо, щоб решта мапи за тим самим зерном не змінилась
+  for (const b of barrels) cover[b.y][b.x] = 'none';
+  barrels.length = 0;
 
   // криниця у дворі: кам'яне півукриття; місце — від хешу, щоб решта мапи не змінилась
   if (o.biome !== 'ruins') for (const hs of houses) {
