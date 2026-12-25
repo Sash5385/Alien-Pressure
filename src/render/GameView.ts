@@ -2537,11 +2537,18 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   })();
+  private sootMat = (() => { // кіптява від вибуху: нерівна темна пляма, що тане до країв
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
+    for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, d = Math.random() * 34, x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d, rr = 18 + Math.random() * 26;
+      const rg = g.createRadialGradient(x, y, 0, x, y, rr); rg.addColorStop(0, 'rgba(14,12,10,.5)'); rg.addColorStop(1, 'rgba(14,12,10,0)'); g.fillStyle = rg; g.fillRect(0, 0, 128, 128); }
+    const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  })();
   private rayHit = new THREE.Raycaster(); private treeK = new Set<string>(); private treeN = -1;
   /** Куди насправді влучить куля, що пролетіла повз ціль: стіна будинку чи укриття на лінії (з нормаллю), або null. */
-  private impact(from: THREE.Vector3, to: THREE.Vector3): { p: THREE.Vector3; n: THREE.Vector3; o: THREE.Object3D; cover: THREE.Object3D | null } | null {
+  private impact(from: THREE.Vector3, to: THREE.Vector3, extra = 2.5): { p: THREE.Vector3; n: THREE.Vector3; o: THREE.Object3D; cover: THREE.Object3D | null } | null {
     if (this.treeN !== this.treeSpots.length) { this.treeN = this.treeSpots.length; this.treeK = new Set(this.treeSpots.map(q => q.k)); }
-    const dir = to.clone().sub(from), len = dir.length() + 2.5; dir.normalize();
+    const dir = to.clone().sub(from), len = dir.length() + extra; dir.normalize();
     const cand: THREE.Object3D[] = [], seen = new Set<string>(), owner = new Map<THREE.Object3D, THREE.Object3D>();
     for (let d = 0.6; d <= len; d += 0.5) { // клітинки вздовж лінії польоту
       const cx = Math.floor(from.x + dir.x * d), cz = Math.floor(from.z + dir.z * d);
@@ -2566,13 +2573,39 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     }
     return null;
   }
-  private bulletHole(p: THREE.Vector3, n: THREE.Vector3, o: THREE.Object3D, cover: THREE.Object3D | null) {
-    const m = new THREE.Mesh(this.holeGeo, this.holeMat), s = 0.07 + Math.random() * 0.05;
-    m.position.copy(p).addScaledVector(n, 0.004); m.lookAt(p.clone().add(n)); m.rotateZ(Math.random() * 6.28); m.scale.setScalar(s);
-    m.renderOrder = 2;
+  private bulletHole(p: THREE.Vector3, n: THREE.Vector3, o: THREE.Object3D, cover: THREE.Object3D | null, s = 0.07 + Math.random() * 0.05, mat: THREE.Material = this.holeMat) {
+    const m = new THREE.Mesh(this.holeGeo, mat);
+    m.position.copy(p).addScaledVector(n, mat === this.sootMat ? 0.003 : 0.005); m.lookAt(p.clone().add(n)); m.rotateZ(Math.random() * 6.28); m.scale.setScalar(s);
+    m.renderOrder = mat === this.sootMat ? 1 : 2; // дірки поверх кіптяви
     if (cover) this.scene.add(m); else o.attach(m); // укриття малюються пачками — дірку тримаємо окремо; у будинку вона ховається разом зі стіною
     this.holes.push({ m, owner: cover ?? o });
     if (this.holes.length > 200) this.holes.shift()!.m.removeFromParent();
+  }
+  /** Найбільший розмір плями (≤ s), щоб її кути лежали на тій самій поверхні, а не висіли за рогом. */
+  private fitOnWall(p: THREE.Vector3, n: THREE.Vector3, o: THREE.Object3D, s: number) {
+    const u = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0), t1 = u.clone().cross(n).normalize(), t2 = n.clone().cross(t1), q = new THREE.Vector3(), back = n.clone().negate();
+    for (let k = 0; k < 3; k++, s *= 0.65) {
+      let ok = true;
+      for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        q.copy(p).addScaledVector(t1, a * s * 0.4).addScaledVector(t2, b * s * 0.4).addScaledVector(n, 0.2);
+        this.rayHit.set(q, back); this.rayHit.near = 0; this.rayHit.far = 0.35;
+        if (!this.rayHit.intersectObject(o, false).length) { ok = false; break; }
+      }
+      if (ok) return s;
+    }
+    return 0;
+  }
+  /** Вибух лишає на стінах і укриттях поруч кіптяву й посічки від осколків. */
+  private scorch(c: THREE.Vector3, r: number) {
+    const o = c.clone(); o.y += 0.45; const tgt = new THREE.Vector3(); let soot = 0;
+    for (let i = 0, N = 30; i < N; i++) {
+      const a = i / N * Math.PI * 2 + Math.random() * 0.2, el = (Math.random() - 0.25) * 0.8;
+      tgt.set(o.x + Math.cos(a) * Math.cos(el), o.y + Math.sin(el), o.z + Math.sin(a) * Math.cos(el));
+      const h = this.impact(o, tgt, r + 0.5); if (!h) continue;
+      const dist = h.p.distanceTo(o);
+      if (soot < 3 && dist < r) { const s = this.fitOnWall(h.p, h.n, h.o, (1.3 - dist / r * 0.6) * 1.3); if (s > 0.3) { soot++; this.bulletHole(h.p, h.n, h.o, h.cover, s, this.sootMat); } } // кіптява ближче до центру
+      if (Math.random() < 0.8) this.bulletHole(h.p, h.n, h.o, h.cover, 0.035 + Math.random() * 0.04); // посічки від осколків
+    }
   }
   /** Прибрати сліди з укриттів і стін, яких уже немає. */
   private pruneHoles() {
@@ -3044,7 +3077,8 @@ void main(){ vec2 off = vec2(0.0);
     await this.tween(Math.max(260, (from.distanceTo(to) / BULLET_SPEED) * 1000), k => bullet.position.lerpVectors(from, to, k));
     this.scene.remove(bullet);
     bullet.geometry.dispose(); (bullet.material as THREE.Material).dispose();
-    this.burst(to, hit ? 0xff5533 : 0xffd27a, hit ? 14 : 8, hit ? 2.6 : 1.8);
+    if (imp) { this.burst(to, 0xffd27a, 4, 1.6, 200); this.burst(to.clone().addScaledVector(imp.n, 0.05), 0xb8ae9a, 12, 1.2, 650); } // у стіну: коротка іскра й пил із крихтами
+    else this.burst(to, hit ? 0xff5533 : 0xffd27a, hit ? 14 : 8, hit ? 2.6 : 1.8);
     if (hit) this.decal(to.x + (Math.random() - 0.5) * 0.3, to.z + (Math.random() - 0.5) * 0.3, human ? 0x1f4a12 : 0x5a0e0e, 0.14 + Math.random() * 0.1, 0.55); // влучили люди — у прибульця (зелена пляма)
     else if (imp) this.bulletHole(imp.p, imp.n, imp.o, imp.cover);
     else this.decal(to.x + (Math.random() - 0.5) * 0.5, to.z + (Math.random() - 0.5) * 0.5, 0x1a1a14, 0.07 + Math.random() * 0.05, 0.7);
@@ -3171,6 +3205,7 @@ void main(){ vec2 off = vec2(0.0);
     const to = new THREE.Vector3(res.x + 0.5, 0.1 + this.hy(res.x, res.y), res.y + 0.5);
     { const pan = this.panOf(to.x, to.z), wreck = !!s.wrecks?.some(w => w.x === res.x && w.y === res.y) && s.look[res.y]?.[res.x] === 'car'; sfx(wreck ? 'carBoom' : 'grenade', wreck ? { pan } : {}); if (res.broken.some(b => bldgAt(s, b.x, b.y) >= 0)) setTimeout(() => sfx('glass', { pan }), 90); }
     this.boom.copy(to); this.boomT = performance.now();
+    this.scorch(to, res.r ?? BLAST);
     { const pw = Math.min(2, 0.7 + (res.r ?? 1.5) * 0.4); windBlast(to.x, to.z, pw); this.leaves?.burst(to.x, to.z, this.treeSpots.filter(t => this.coverMeshes.has(t.k)), pw); }
     if (s.terrain[res.y]?.[res.x] === 'water') this.ripples(to.x, to.z, (res.r ?? BLAST) + 1); // взрыв в воде: брызги и круги
     const light = this.flashLight(new THREE.Vector3(to.x, to.y + 0.9, to.z), 0xffc070, 16); light.intensity = 70;
