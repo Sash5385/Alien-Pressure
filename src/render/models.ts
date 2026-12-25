@@ -186,6 +186,29 @@ vec3 fabric(vec3 base, vec3 p, float camo, float sc){
   float w=.955+.045*sin(q.x*260.+q.z*260.)*sin(q.y*260.); // плетіння
   return c*w;
 }`;
+/** Шкіра «сірих»: вологий блиск, темні прожилки й світні цятки, що повільно пульсують. Діє лише на світло-сірі (шкіряні) ділянки —
+ *  костюм і очі не чіпає, тож годиться й для злитих деталей голови. */
+export function alienSkin(mat: THREE.MeshStandardMaterial) {
+  if (mat.userData.askin) return; mat.userData.askin = true; // матеріал буває спільним для кількох деталей
+  const prev = mat.onBeforeCompile, pk = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (sh, rr) => { prev.call(mat, sh, rr); sh.uniforms.uAT = WIND.uTime;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAS;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAS = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vAS; uniform float uAT; float ash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}\nfloat avn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(ash(i),ash(i+vec3(1,0,0)),f.x),mix(ash(i+vec3(0,1,0)),ash(i+vec3(1,1,0)),f.x),f.y),mix(mix(ash(i+vec3(0,0,1)),ash(i+vec3(1,0,1)),f.x),mix(ash(i+vec3(0,1,1)),ash(i+vec3(1,1,1)),f.x),f.y),f.z);}\nfloat aSkin;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{ vec3 c = diffuseColor.rgb; float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+  aSkin = smoothstep(.28, .42, mx) * (1. - smoothstep(.08, .18, mx - mn)); // світло-сіре й ненасичене — шкіра
+  float vein = 1. - smoothstep(.0, .035, abs(avn(vAS * 7.) - .5)); // тонкі прожилки
+  float mott = avn(vAS * 2.5) * .5 + avn(vAS * 13.) * .5; // плямистість
+  diffuseColor.rgb = mix(c, c * (.9 + .2 * mott) * vec3(.94, 1.03, 1.0) * (1. - .42 * vein), aSkin); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .3, aSkin);')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{ float sp = smoothstep(.86, .93, avn(vAS * 19. + 4.)) * aSkin * (.55 + .45 * sin(uAT * 1.8 + vAS.y * 6.));
+  totalEmissiveRadiance += vec3(.25, .95, .75) * sp * .8; }`);
+  };
+  mat.customProgramCacheKey = () => pk + '|askin';
+}
+
 /** Форма бійця: камуфляж із кольору однострою (міняється з вибором форми в таборі). */
 export function camo(mat: THREE.MeshStandardMaterial) {
   mat.customProgramCacheKey = () => 'camo3';
@@ -649,7 +672,9 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
   if (name === 'Soldier') inner.traverse(o => { if ((o as THREE.Bone).isBone && o.name === 'Head') o.scale.setScalar(0.8); }); // пропорции ближе к реальным: голова меньше
   if (name === 'Soldier') addGear(inner, mixer, actions.get('Idle'), armor);
   if (who) dressCharacter(inner, mixer, actions.get('Idle'), name, who);
-  if (name === 'Enemy') inner.traverse(o => { const m = o as THREE.Mesh; if (m.userData?.gearMerged) (m.material as THREE.MeshStandardMaterial).emissive?.setHex(0x161a24); });
+  if (name === 'Enemy') inner.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const mm = m.material as THREE.MeshStandardMaterial;
+    if (m.userData?.gearMerged) mm.emissive?.setHex(0x161a24);
+    if ((m.userData?.gearMerged && !mm.flatShading) || mm.name === 'Skin') alienSkin(mm); }); // голова й руки «сірого»: живий блиск, прожилки, цятки
   // оружие в руках: детали, хват второй рукой; АГС — отдельная станковая модель
   const rigL = findArm(inner, 'L') ?? undefined, rigR = findArm(inner, 'R') ?? undefined;
   let hold: Hold | undefined, agsRig: Spawned['ags'];

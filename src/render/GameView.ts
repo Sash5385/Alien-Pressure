@@ -41,6 +41,24 @@ import { SMOKE, throwSmokeKind, type SmokeId } from '../game/smoke';
 import { lootModel } from './lootModels';
 import { alienGunOf } from './alienGuns';
 import { isAlienWeapon } from '../game/weapons';
+/** Деталі дерев у шейдері: на бурій корі — вертикальні борозни й лишайник, у зеленій кроні — купки листя зі світлішими краями й тінню всередині. */
+function treeDetail(mat: THREE.MeshStandardMaterial) {
+  const prev = mat.onBeforeCompile, pk = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (sh, r) => { prev.call(mat, sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTD;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTD = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTD; float tdh(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}\nfloat tdn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(tdh(i),tdh(i+vec3(1,0,0)),f.x),mix(tdh(i+vec3(0,1,0)),tdh(i+vec3(1,1,0)),f.x),f.y),mix(mix(tdh(i+vec3(0,0,1)),tdh(i+vec3(1,0,1)),f.x),mix(tdh(i+vec3(0,1,1)),tdh(i+vec3(1,1,1)),f.x),f.y),f.z);}')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{ vec3 c = diffuseColor.rgb; float bark = smoothstep(.0, .06, c.r - c.g), leaf = smoothstep(.0, .06, c.g - c.r - .02);
+  float an = atan(vTD.z, vTD.x), gr = tdn(vec3(an * 5., vTD.y * 1.2, 0.)) * .6 + tdn(vec3(an * 14., vTD.y * 3., 2.)) * .4; // борозни кори
+  float lich = smoothstep(.62, .75, tdn(vTD * 6.)) * step(vTD.y, 1.2);
+  c = mix(c, c * (.62 + .55 * gr) + vec3(.05, .08, .02) * lich, bark);
+  float cl = tdn(vTD * 4.2), fine = tdn(vTD * 17.); // купки листя і дрібні листки
+  c = mix(c, c * (.6 + .75 * cl) * (.85 + .3 * fine) + vec3(.03, .05, -.01) * smoothstep(.65, .8, cl), leaf);
+  diffuseColor.rgb = c; }`);
+  };
+  mat.customProgramCacheKey = () => pk + '|tdet';
+}
 const ALIEN_GLOW: Record<string, number> = { blaster: 0x6cf0ff, pulse: 0x5ff6d8, laser: 0xff4f6e, plasma: 0xb07bff };
 import { nodeOf } from '../game/catalog';
 
@@ -1031,6 +1049,7 @@ export class GameView {
     this.treeGeo = treeGeo(2, 0.55); this.oakGeo = treeGeo(0, 0.5); this.deadGeo = deadGeo();
     this.treeMat = fireLit(snowTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })));
     sway(this.treeMat, { amp: 0.05, h: 2.1, base: 0, oh: 2.1 });
+    if (this.quality !== 'low') treeDetail(this.treeMat as THREE.MeshStandardMaterial); // кора з борознами, крона з купками листя
     this.bushGeo = shrubGeo(0, 0.6);
     this.bushMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }); sway(this.bushMat, { amp: 0.025, h: 0.7, base: 0, oh: 0.7 }); fireLit(snowTop(this.bushMat));
     this.rockGeo = stoneGeo(41, true);
@@ -1148,9 +1167,45 @@ export class GameView {
       fl.forEach(([px, pz], i) => { fm.setMatrixAt(i, m4.compose(v.set(px, this.hs(px, pz), pz), q.identity(), sc.set(1, 0.8 + nhash(i, 5) * 0.6, 1))); fm.setColorAt(i, c.set(fc[i % 5])); });
       fm.computeBoundingSphere(); grp.add(fm);
     }
+    if (this.quality !== 'low') for (const o of this.clutter(x0, x1, z0, z1)) grp.add(o); // камінці, гілки, опале листя
     for (const o of this.shrubs(x0, x1, z0, z1)) grp.add(o);
     this.scene.add(grp);
     return grp;
+  }
+
+  private clutterG: THREE.BufferGeometry[] | null = null; private clutterM: THREE.Material[] | null = null;
+  /** Дрібниці на землі: камінці (більше на голому ґрунті), гілочки й опале листя (у лісі й біля дерев). Інстанси на шматок карти. */
+  private clutter(x0: number, x1: number, z0: number, z1: number): THREE.InstancedMesh[] {
+    const s = this.state, n = s.size;
+    this.clutterG ??= [new THREE.IcosahedronGeometry(0.045, 0), new THREE.CylinderGeometry(0.007, 0.012, 0.36, 4).rotateZ(Math.PI / 2), new THREE.PlaneGeometry(0.075, 0.05).rotateX(-Math.PI / 2)];
+    this.clutterM ??= [snowTop(new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true })), new THREE.MeshStandardMaterial({ color: 0x5a4430, roughness: 1 }), new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide })];
+    if (this.treeN !== this.treeSpots.length) { this.treeN = this.treeSpots.length; this.treeK = new Set(this.treeSpots.map(q => q.k)); }
+    const P: [number, number, number][][] = [[], [], []];
+    for (let y = z0; y < z1; y++) for (let x = x0; x < x1; x++) {
+      if (s.terrain[y][x] === 'water' || s.roadm?.[y * n + x] || s.bidx?.[y * n + x]) continue;
+      const c = s.cover[y][x], tree = c !== 'none' && this.treeK.has(`${x},${y}`) || s.look[y]?.[x] === 'tree';
+      if (c !== 'none' && !tree) continue;
+      const bare = Math.max(0, Math.min(1, (vnoise((x + 0.5) * 0.16 + 9, (y + 0.5) * 0.16 + 4) - 0.58) / 0.26)), h = (k: number) => nhash(x * 13 + k, y * 7 + k * 3);
+      for (let i = 0; i < 3; i++) if (h(i) < 0.12 + bare * 0.4 + (s.biome === 'ruins' ? 0.25 : 0)) P[0].push([x + h(i + 10), y + h(i + 20), i]);
+      if (h(40) < (tree ? 0.5 : 0.05)) P[1].push([x + h(41), y + h(42), 0]);
+      for (let i = 0; i < (tree ? 5 : 1); i++) if (h(50 + i) < (tree ? 0.8 : 0.06)) P[2].push([x + h(60 + i), y + h(70 + i), i]);
+    }
+    const out: THREE.InstancedMesh[] = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+    const PC = [0x8a8780, 0x6f6b62, 0x9c9486, 0x5e5a52], LC = [0x8a5a2a, 0xa8742e, 0x6b4a22, 0xb8903a, 0x5f6a2e];
+    P.forEach((list, k) => {
+      if (!list.length) return;
+      const im = new THREE.InstancedMesh(this.clutterG![k], this.clutterM![k], list.length);
+      list.forEach(([px, pz, j], i) => {
+        const r = nhash(i * 3 + k, px * 100 | 0);
+        if (k === 0) { e.set(r * 6, r * 9, r * 4); const sz = 0.6 + r * 1.3; sc.set(sz, sz * (0.5 + r * 0.4), sz * (0.8 + r * 0.4)); }
+        else if (k === 1) { e.set(0, r * 6.28, (r - 0.5) * 0.2); const sz = 0.6 + r * 0.8; sc.set(sz, 1, 1); }
+        else { e.set((r - 0.5) * 0.5, r * 6.28, (nhash(j, i) - 0.5) * 0.5); const sz = 0.8 + r * 0.6; sc.set(sz, 1, sz); }
+        q.setFromEuler(e); v.set(px, this.hs(px, pz) + (k === 0 ? 0.01 : 0.015), pz); im.setMatrixAt(i, m4.compose(v, q, sc));
+        if (k !== 1) im.setColorAt(i, col.set(k === 0 ? PC[i % 4] : LC[i % 5]));
+      });
+      im.receiveShadow = true; im.castShadow = false; im.computeBoundingSphere(); out.push(im);
+    });
+    return out;
   }
 
   /** Декоративні низенькі кущі (не укриття): біля дерев, каменів і стін, по берегах — на краю клітинки, ближче до перешкоди; не на дорогах і в будинках. */
