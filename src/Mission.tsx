@@ -1,5 +1,5 @@
 import { newRec, recFrame, Replay, type Rec } from './Replay';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { runAlienTurn } from './game/ai';
 import { tickCars, breachTile, setBreach, fireBreach, setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
 import { CLASSES } from './game/classes';
@@ -633,6 +633,34 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
     root.addEventListener('pointerdown', down); root.addEventListener('pointermove', move); root.addEventListener('pointerup', up); root.addEventListener('pointercancel', up); root.addEventListener('contextmenu', noMenu);
     return () => { root.removeEventListener('click', stopClick, true); window.clearTimeout(timer); root.removeEventListener('pointerdown', down); root.removeEventListener('pointermove', move); root.removeEventListener('pointerup', up); root.removeEventListener('pointercancel', up); root.removeEventListener('contextmenu', noMenu); };
   }, [z, dkMode]);
+  // Вікна на ПК (рюкзак, журнал, налаштування, мінікарта): тягнути за смужку зверху; подвійний клік — на своє місце.
+  // Зберігаємо частку вільного місця екрана (0…1), тож вікно не губиться, коли змінився розмір вікна браузера.
+  const winOn = !ph && matchMedia('(pointer: fine)').matches;
+  const winPos = useRef<Record<string, [number, number]>>((() => { try { return JSON.parse(localStorage.getItem('ap_winpos') ?? '{}') ?? {}; } catch { return {}; } })());
+  const placeWins = useRef(() => {}); placeWins.current = () => hudRef.current?.querySelectorAll<HTMLElement>('[data-win]').forEach(w => {
+    if (!winOn) { w.style.translate = ''; return; }
+    const id = w.dataset.win!, p = winPos.current[id], st = w.style; st.translate = '';
+    if (id === 'set' || id === 'log') { // журнал і налаштування стоять стовпчиком: пересунуте вікно не повинно займати там місце
+      st.position = ''; if (id === 'set') st.width = '';
+      if (p) { if (id === 'set') st.width = `${w.offsetWidth}px`; st.position = 'absolute'; }
+    }
+    const q = w.getBoundingClientRect(), fw = Math.max(0, innerWidth - q.width), fh = Math.max(0, innerHeight - q.height);
+    const x = p ? p[0] * fw : Math.min(fw, Math.max(0, q.left)), y = p ? p[1] * fh : Math.min(fh, Math.max(0, q.top)); // непересунуте — лише не за край екрана
+    if (Math.abs(x - q.left) > 0.5 || Math.abs(y - q.top) > 0.5) st.translate = `${(x - q.left) / z}px ${(y - q.top) / z}px`;
+  });
+  useLayoutEffect(() => placeWins.current());
+  useEffect(() => { const f = () => placeWins.current(); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
+  const saveWins = () => { try { localStorage.setItem('ap_winpos', JSON.stringify(winPos.current)); } catch { /* */ } placeWins.current(); };
+  const grip = (id: string, name: string) => winOn && <div data-grip={id} title="Тягни, щоб пересунути вікно. Подвійний клік — повернути на місце"
+    style={{ position: 'sticky', top: -10, zIndex: 2, margin: id === 'map' ? '-6px -6px 4px' : '-10px -10px 0', padding: '3px 10px', borderRadius: '11px 11px 0 0', background: '#dfe6f2', color: '#16213a', fontSize: 11, fontWeight: 800, cursor: 'move', userSelect: 'none', touchAction: 'none', pointerEvents: 'auto' }}
+    onDoubleClick={() => { delete winPos.current[id]; saveWins(); }}
+    onPointerDown={e => {
+      if (e.button) return; const g = e.currentTarget, w = g.closest<HTMLElement>('[data-win]')!, q = w.getBoundingClientRect(), ox = e.clientX - q.left, oy = e.clientY - q.top, sx = e.clientX, sy = e.clientY; let on = false;
+      g.setPointerCapture(e.pointerId);
+      const fr = (v: number, free: number) => free > 0 ? Math.min(1, Math.max(0, v / free)) : 0;
+      g.onpointermove = m => { if (!on && Math.hypot(m.clientX - sx, m.clientY - sy) < 4) return; on = true; winPos.current[id] = [fr(m.clientX - ox, innerWidth - q.width), fr(m.clientY - oy, innerHeight - q.height)]; placeWins.current(); };
+      g.onpointerup = g.onpointercancel = () => { g.onpointermove = g.onpointerup = g.onpointercancel = null; if (on) saveWins(); };
+    }}>⠿ {name}</div>;
   const scaleSel = (d: number | null) => { if (!selKey) return; const pos = loadPos(), c = pos[selKey] ?? [0, 0]; pos[selKey] = [c[0], c[1], d === null ? 1 : Math.min(2.2, Math.max(0.6, Math.round(((c[2] ?? 1) + d) * 100) / 100))]; try { localStorage.setItem('ap_btnpos', JSON.stringify(pos)); } catch { /* */ } setBtnEpoch(n => n + 1); };
   void btnEpoch;
   return (
@@ -672,7 +700,8 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
         </div>
       )}
       {invOpen && sel && (
-        <div data-nodrag="1" style={{ position: 'absolute', top: narrow ? 92 : 64, left: narrow ? 8 : 'max(8px, calc(50% - 560px))', width: narrow ? vw(94) : 280, boxSizing: 'border-box', maxWidth: `calc(${vw(100)} - 16px)`, maxHeight: `calc(100vh / ${z} - ${narrow ? 104 : 76}px)`, overflowY: 'auto', ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 10, display: 'grid', gap: 8, pointerEvents: 'auto', fontSize: 12, zIndex: 7 }}>
+        <div data-nodrag="1" data-win="inv" style={{ position: 'absolute', top: narrow ? 92 : 64, left: narrow ? 8 : 'max(8px, calc(50% - 560px))', width: narrow ? vw(94) : 280, boxSizing: 'border-box', maxWidth: `calc(${vw(100)} - 16px)`, maxHeight: `calc(100vh / ${z} - ${narrow ? 104 : 76}px)`, overflowY: 'auto', ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 10, display: 'grid', gap: 8, pointerEvents: 'auto', fontSize: 12, zIndex: 7 }}>
+          {grip('inv', 'Рюкзак')}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><b style={{ fontSize: 14 }}>🎒 {sel.name}</b><button style={{ ...nb(false), minWidth: 0, width: 36, minHeight: 30, padding: 0 }} onClick={() => setInvOpen(false)}>✕</button></div>
           <div style={{ display: 'grid', gap: 4, padding: 6, borderRadius: 10, background: '#f1f4fa', border: '2px solid #16213a' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{weaponIcon(sel.weapon) ? <img src={weaponIcon(sel.weapon)!} alt="" style={{ width: 76, height: 38, objectFit: 'contain' }} /> : '🔫'}<span><b>{WEAPONS[sel.weapon].name}</b><br />{sel.ammo}/{sel.maxAmmo}</span></span>
@@ -822,19 +851,22 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
       </div>
       {/* ——— низ: миникарта и меню по углам, диск действий по центру ——— */}
       {showMap && (
-        <div style={{ position: 'absolute', left: 8, bottom: cornerBottom, ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 6 }}>
+        <div data-win="map" style={{ position: 'absolute', left: 8, bottom: cornerBottom, ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 6 }}>
+          {grip('map', 'Мінікарта')}
           <Minimap s={s} narrow={ph} onPick={(x, y) => view.current?.panTo(x, y)} />
         </div>
       )}
       <div style={{ position: 'absolute', right: 8, bottom: cornerBottom, display: 'flex', flexDirection: nBar ? 'row' : 'column', gap: 8, alignItems: 'flex-end', zIndex: 6 }}>
         {showLog && (
-          <div data-nodrag="1" style={{ ...nbBase, boxSizing: 'border-box', borderRadius: 16, boxShadow: OUT, padding: 10, width: narrow ? `calc(${vw(100)} - ${nBar ? 70 : 16}px)` : 340, maxHeight: `min(260px, calc(100vh / ${z} - ${cornerBottom + 70}px))`, overflowY: 'auto', fontSize: 12, lineHeight: 1.45, pointerEvents: 'auto' }}>
-            <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>{([['all', 'Усе'], ['mine', 'Мої'], ['fight', 'Влучання']] as const).map(([k, n]) => <button key={k} style={{ ...nb(logF === k, false), minWidth: 0, minHeight: 28, padding: '2px 8px', fontSize: 11, flex: 1 }} onClick={() => setLogF(k)}>{n}</button>)}</div>
+          <div data-nodrag="1" data-win="log" style={{ ...nbBase, boxSizing: 'border-box', borderRadius: 16, boxShadow: OUT, padding: 10, width: narrow ? `calc(${vw(100)} - ${nBar ? 70 : 16}px)` : 340, maxHeight: `min(260px, calc(100vh / ${z} - ${cornerBottom + 70}px))`, overflowY: 'auto', fontSize: 12, lineHeight: 1.45, pointerEvents: 'auto' }}>
+            {grip('log', 'Журнал бою')}
+            <div style={{ display: 'flex', gap: 4, margin: winOn ? '8px 0 6px' : '0 0 6px' }}>{([['all', 'Усе'], ['mine', 'Мої'], ['fight', 'Влучання']] as const).map(([k, n]) => <button key={k} style={{ ...nb(logF === k, false), minWidth: 0, minHeight: 28, padding: '2px 8px', fontSize: 11, flex: 1 }} onClick={() => setLogF(k)}>{n}</button>)}</div>
             {[...s.log].reverse().filter(l => logF === 'all' || l.startsWith('—') ? true : logF === 'mine' ? s.units.some(u => u.team === 'human' && l.includes(u.name)) : /→|влуч|поран|загин|вбит|помер|−\d|промах/i.test(l)).slice(0, 60).map((l, i) => <div key={i} style={{ opacity: l.startsWith('—') ? 0.55 : 1, borderTop: l.startsWith('—') ? '1px solid #2a3348' : undefined, paddingTop: l.startsWith('—') ? 4 : 0 }}>{l}</div>)}
           </div>
         )}
         {more && (
-          <div data-nodrag="1" style={{ ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 10, boxSizing: 'border-box', display: 'grid', gap: 8, fontSize: 12, maxHeight: `calc(100vh / ${z} - ${nBar ? cornerBottom + 20 : cornerBottom + 70}px)`, overflowY: 'auto' }}>
+          <div data-nodrag="1" data-win="set" style={{ ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 10, boxSizing: 'border-box', display: 'grid', gap: 8, fontSize: 12, maxHeight: `calc(100vh / ${z} - ${nBar ? cornerBottom + 20 : cornerBottom + 70}px)`, overflowY: 'auto' }}>
+            {grip('set', 'Налаштування')}
             <button style={nb(false, false)} onClick={() => { const v = view.current; if (v) { const q = v.getQuality(); v.setQuality(q === 'high' ? 'mid' : q === 'mid' ? 'low' : 'high'); } rerender(); }}>Графіка: {({ high: 'висока', mid: 'середня', low: 'економна' } as const)[view.current?.getQuality() ?? 'high']}{view.current?.perfNote ? ' (знижено: низький FPS)' : ''}</button>
             {matchMedia('(pointer: fine)').matches && view.current && <>
               <label style={{ display: 'grid', gap: 3, fontSize: 11, fontWeight: 700 }} title="У якій роздільності малювати гру: менша — швидше, більша — чіткіше">Роздільність
@@ -870,7 +902,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
             <button style={nb(false, false)} onClick={() => { setHelp(true); setMore(false); }}>📖 Довідка: як усе працює</button>
             {s.status === 'playing' && <button style={nb(false, false)} title="Покинути бій: місію буде провалено, нагороди не буде (полеглі лишаються полеглими)" onClick={() => { if (!confirm(daily ? 'Покинути місію дня? Рекорд не зарахується.' : 'Відступити в табір? Місію буде провалено, нагороди не буде.')) return; s.status = 'lost'; s.retreat = true; log(s, 'Загін відступив.'); onExit(s, false); }}>🏳 {daily ? 'Покинути (до меню)' : 'Відступити в табір'}</button>}
             <button style={nb(false, false)} onClick={() => { resetTutorial(); setTutKey(k => k + 1); setMore(false); }}>Повторити навчання</button>
-            <button style={nb(false, false)} onClick={() => { try { localStorage.removeItem('ap_btnpos'); } catch { /* */ } setBtnEpoch(n => n + 1); }}>Скинути позиції кнопок</button>
+            <button style={nb(false, false)} onClick={() => { try { localStorage.removeItem('ap_btnpos'); } catch { /* */ } winPos.current = {}; saveWins(); setBtnEpoch(n => n + 1); }}>Скинути позиції кнопок{winOn ? ' і вікон' : ''}</button>
             <div style={{ opacity: 0.6, maxWidth: 200, lineHeight: 1.35 }}>{touch ? '1 палець — рухати карту, 2 — обертати, щипок — масштаб, довге натискання — повернути бійця. Довге натискання на кнопці — підказка. Переставити кнопки: ⚙ → «Налаштувати кнопки».' : 'ЛКМ із затисканням — рухати карту, ПКМ із затисканням — обертати, колесо — масштаб, затиснуте колесо — пауза (в реальному часі). Клік ПКМ — повернути бійця.'}</div>
             <div style={{ opacity: 0.45, textAlign: 'center' }}>{VERSION}</div>
           </div>
