@@ -2011,6 +2011,7 @@ void main(){
       } else { m.rotation.z = Math.PI / 2; m.position.y += 0.15; this.corpses.set(id, m); this.unitMeshes.delete(id); this.goals.delete(id); }
     }
     for (const m of this.corpses.values()) { const cx = Math.floor(m.position.x), cy = Math.floor(m.position.z); m.visible = !!this.state.seen[cy]?.[cx]; }
+    if (this.worldHold) return; // граната ще летить: дим, вогонь, руйнування — лише після вибуху
     this.syncSmoke();
     this.syncCaptives();
     if (this.state.zone && !this.zoneBuilt) this.buildZone();
@@ -2268,6 +2269,20 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     return m;
   }
   private smokeMeshes = new Map<string, THREE.Mesh>();
+  private worldHold = 0;
+  /** Кидок: замах, граната вилітає з руки на звуці кидка й летить дугою; повертається, коли впала. */
+  private async lob(u: Unit, x: number, y: number, color: number) {
+    this.play(u.id, 'Punch', true);
+    sfx('pin'); await sleep(200); sfx('throw');
+    const am = this.unitMeshes.get(u.id), yaw = Math.atan2(x - u.x, y - u.y);
+    const from = new THREE.Vector3(am?.position.x ?? u.x + 0.5, 1.15 + this.uy(u), am?.position.z ?? u.y + 0.5).add(new THREE.Vector3(Math.sin(yaw) * 0.3, 0, Math.cos(yaw) * 0.3)); // з руки, трохи попереду
+    const to = new THREE.Vector3(x + 0.5, 0.1 + this.hy(x, y), y + 0.5), dist = from.distanceTo(to);
+    const g = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), new THREE.MeshStandardMaterial({ color }));
+    this.scene.add(g);
+    await this.tween(350 + dist * 60, k => { g.position.lerpVectors(from, to, k); g.position.y += Math.sin(k * Math.PI) * (1.2 + dist * 0.15); g.rotation.x += 0.3; });
+    this.scene.remove(g); g.geometry.dispose(); (g.material as THREE.Material).dispose();
+    return to;
+  }
   private decals: THREE.Mesh[] = [];
   private pathLine: THREE.InstancedMesh | null = null;
   /** Екранні координати (px відносно полотна) точки над юнітом або клітинкою: для інтерфейсу прямо на карті. */
@@ -3179,20 +3194,8 @@ void main(){ vec2 off = vec2(0.0);
     const hids = this.hitIds(res); this.hold(hids);
     this.focusOn(x, y);
     this.blast.visible = false;
-    this.play(u.id, 'Punch', true);
-    sfx('pin');
-    setTimeout(() => sfx('throw'), 220);
-    const from = new THREE.Vector3(u.x + 0.5, 1.0 + this.uy(u), u.y + 0.5);
-    const to = new THREE.Vector3(x + 0.5, 0.1 + this.hy(x, y), y + 0.5);
-    const dist = from.distanceTo(to);
-    const g = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), new THREE.MeshStandardMaterial({ color: 0x3c4a2a }));
-    this.scene.add(g);
-    await this.tween(350 + dist * 60, k => {
-      g.position.lerpVectors(from, to, k);
-      g.position.y += Math.sin(k * Math.PI) * (1.2 + dist * 0.15);
-    });
-    this.scene.remove(g);
-    g.geometry.dispose();
+    this.worldHold++;
+    try { await this.lob(u, x, y, 0x3c4a2a); } finally { this.worldHold--; }
     await this.explode(res);
     s.busy = false;
     this.syncUnits();
@@ -3240,7 +3243,7 @@ void main(){ vec2 off = vec2(0.0);
     this.crater(to.x, to.z, craterR(res.r ?? BLAST));
     if (res.ignited.length) setTimeout(() => sfx('fire'), 250);
     if (res.alerted.length) this.alertFx(res.alerted);
-    this.release(res.hits.map(h => h.id)); this.syncUnits(); // снаряд упал: теперь показываем гибель
+    this.release(res.hits.map(h => h.id)); { const wh = this.worldHold; this.worldHold = 0; this.syncUnits(); this.worldHold = wh; } // снаряд упал: теперь показываем гибель
     for (const h of res.hits) {
       const tu = s.units.find(v => v.id === h.id)!;
       this.floatText(tu.x + 0.5, tu.y + 0.5, `−${h.dmg}`, '#ff6b6b');
@@ -3264,7 +3267,8 @@ void main(){ vec2 off = vec2(0.0);
     this.focusOn(x, y);
     this.blast.visible = false;
     this.play(u.id, 'Idle_Shoot', true);
-    for (let i = 0; i < results.length; i++) {
+    this.worldHold++; // вибухи по черзі: руйнування — коли падає відповідний снаряд
+    try { for (let i = 0; i < results.length; i++) {
       const res = results[i];
       const from = new THREE.Vector3(u.x + 0.5 + Math.sin(u.facing) * 0.5, this.eye(u) + this.uy(u), u.y + 0.5 + Math.cos(u.facing) * 0.5);
       const to = new THREE.Vector3(res.x + 0.5, 0.2 + this.hy(res.x, res.y), res.y + 0.5);
@@ -3281,7 +3285,7 @@ void main(){ vec2 off = vec2(0.0);
       this.scene.remove(shell); shell.geometry.dispose();
       await this.explode(res);
       if (i < results.length - 1) await sleep(180);
-    }
+    } } finally { this.worldHold--; }
     s.busy = false;
     this.syncUnits();
     this.onChange();
@@ -3295,14 +3299,8 @@ void main(){ vec2 off = vec2(0.0);
     if (!throwSmokeKind(s, u, x, y, sk)) { s.busy = false; return; }
     this.focusOn(x, y);
     this.blast.visible = false;
-    this.play(u.id, 'Punch', true);
-    sfx('pin'); setTimeout(() => sfx('throw'), 220);
-    const from = new THREE.Vector3(u.x + 0.5, 1.0 + this.uy(u), u.y + 0.5), to = new THREE.Vector3(x + 0.5, 0.1 + this.hy(x, y), y + 0.5);
-    const g = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), new THREE.MeshStandardMaterial({ color: 0x9aa0a4 }));
-    this.scene.add(g);
-    const dist = from.distanceTo(to);
-    await this.tween(350 + dist * 60, k => { g.position.lerpVectors(from, to, k); g.position.y += Math.sin(k * Math.PI) * (1.2 + dist * 0.15); });
-    this.scene.remove(g); g.geometry.dispose();
+    this.worldHold++;
+    let to: THREE.Vector3; try { to = await this.lob(u, x, y, 0x9aa0a4); } finally { this.worldHold--; }
     this.burst(to.clone().setY(to.y + 0.3), SMOKE[sk].color, 24, 1.6, 900);
     if (sk === 'violet') { this.burst(to.clone().setY(to.y + 0.4), 0xffffff, 40, 5, 300); sfx('grenade'); } else if (sk === 'wp') this.burst(to.clone().setY(to.y + 0.3), 0xffa040, 30, 3, 700);
     sfx('splash');
@@ -3339,7 +3337,8 @@ void main(){ vec2 off = vec2(0.0);
     const f = a.facing;
     const muzzle = new THREE.Vector3(a.x + 0.5 + Math.sin(f) * 0.5, this.eye(a) + this.uy(a), a.y + 0.5 + Math.cos(f) * 0.5);
     this.play(a.id, 'Idle_Shoot', true);
-    await this.fireRound(muzzle, new THREE.Vector3(res.x + 0.5, 0.4 + this.hy(res.x, res.y), res.y + 0.5), 0, true, true, a.team === 'human', undefined, a);
+    this.hold(this.hitIds(res)); this.worldHold++; // бочка стоїть, доки куля не долетіла
+    try { await this.fireRound(muzzle, new THREE.Vector3(res.x + 0.5, 0.4 + this.hy(res.x, res.y), res.y + 0.5), 0, true, true, a.team === 'human', undefined, a); } finally { this.worldHold--; }
     await this.explode(res);
     this.syncUnits();
   }
@@ -3361,6 +3360,8 @@ void main(){ vec2 off = vec2(0.0);
   /** Взрыв, начатый ИИ (мина). */
   async blastFx(res: GrenadeResult) {
     this.focusOn(res.x, res.y);
+    const th = res.thrown ? this.state.units.find(v => v.id === res.thrower) : undefined;
+    if (th) { this.hold(this.hitIds(res)); this.worldHold++; try { await this.lob(th, res.x, res.y, 0x5a6a3a); } finally { this.worldHold--; } } // прибулець кидає: спершу політ
     await this.explode(res);
     this.syncUnits();
   }

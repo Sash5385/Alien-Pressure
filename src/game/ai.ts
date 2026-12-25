@@ -199,7 +199,7 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
       u.grenades -= 1; u.ap -= 1; u.overwatch = false; faceToward(u, pick.x, pick.y);
       const same = bldgAt(s, pick.x, pick.y) >= 0 && bldgAt(s, pick.x, pick.y) === bldgAt(s, u.x, u.y);
       const r = blast(s, u, pick.x, pick.y, `${u.name} кидає гранату`, false, undefined, same ? flOf(pick) : 0);
-      await h.blast?.(r); return 'next';
+      r.thrown = true; await h.blast?.(r); return 'next';
     }
   }
   // під вогнем у відкритому місці — спершу в укриття, з якого ще видно ціль, і лише потім стріляємо

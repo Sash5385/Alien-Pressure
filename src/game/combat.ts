@@ -615,6 +615,7 @@ export interface GrenadeResult {
   chain: GrenadeResult[]; // цепные взрывы бочек
   r?: number; // радиус взрыва (по умолчанию BLAST)
   launch?: LaunchKind; // чем выпущено
+  thrown?: boolean; // кинуто рукою (показуємо політ до вибуху)
 }
 
 /** Можно ли кинуть гранату в клетку: дальность и исследованная клетка. */
