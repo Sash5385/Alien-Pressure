@@ -38,6 +38,7 @@ import { CD_PER_AP, orderAttack, orderMove } from '../game/rt';
 import { bldgAt, coverAt, flOf } from '../game/floors';
 import { encumbrance } from '../game/inventory';
 import { SMOKE, throwSmokeKind, type SmokeId } from '../game/smoke';
+import { lootModel } from './lootModels';
 import { nodeOf } from '../game/catalog';
 
 let TS = 1; // масштаб времени (реальный режим: ×0.5 / ×1)
@@ -613,7 +614,7 @@ export class GameView {
       }
       this.floats = this.floats.filter(f => { if (f.t < 1.1) return true; this.scene.remove(f.sprite); const sm = f.sprite.material as THREE.SpriteMaterial; sm.map?.dispose(); sm.dispose(); return false; }); // текстура напису щоразу нова — звільняємо
       if (this.waveMarks) this.waveMarks.children.forEach((c, i) => { const t = this.clock.elapsedTime * 3 + i; if (i % 2) c.position.y += Math.sin(t) * 0.004; else c.scale.setScalar(1 + 0.18 * Math.sin(t)); });
-      for (const g of this.lootMeshes.values()) g.rotation.y += 0.01;
+      for (const g of this.lootMeshes.values()) if (!g.userData.still) g.rotation.y += 0.01; else { const b = g.children[0]?.children.find(c => c.userData.badge); if (b) b.position.y = 0.55 + Math.sin(tt * 2.4 + g.position.x) * 0.04; } // речі лежать, значок легенько гойдається
       if (this.mistTex) { this.mistTex.offset.x += rawDt * 0.004; this.mistTex.offset.y += rawDt * 0.0015; }
       this.stepCamera(dt);
       if (!this.twoOn && Math.abs(this.spin) > 0.02) { this.orbit(this.spin * rawDt, 0, 1); this.spin *= Math.exp(-rawDt * 5); }
@@ -918,14 +919,9 @@ export class GameView {
         const mag = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.07), new THREE.MeshStandardMaterial({ color: 0x1a1c1f })); mag.position.set(0.02, -0.09, 0);
         const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.4, 20), new THREE.MeshBasicMaterial({ color: 0xff9f43, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.y = -0.1;
         body.castShadow = true; g.add(body, stock, mag, ring); g.rotation.y = (l.x * 7 + l.y * 3) % 6;
-      } else if (l.kind === 'kit') {
-        const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.26), new THREE.MeshStandardMaterial({ color: 0xf0f0ea, roughness: 0.7 }));
-        const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.06), new THREE.MeshBasicMaterial({ color: 0xe03a3a })), c2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 0.2), new THREE.MeshBasicMaterial({ color: 0xe03a3a }));
-        c1.position.y = c2.position.y = 0.11; box.castShadow = true; g.add(box, c1, c2);
-      } else {
-        const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.26), new THREE.MeshStandardMaterial({ color: 0x4a4f3a, roughness: 0.8 }));
-        const top = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.22), new THREE.MeshBasicMaterial({ color: l.kind === 'smoke' ? (SMOKE[(l.sm ?? 'white') as SmokeId]?.color ?? 0xcccccc) : { mag: 0xffd34d, gren: 0x6fe39a, mat: 0xc98a4a, gear: 0x7ee0ff }[l.kind as 'mag' | 'gren' | 'mat' | 'gear'] }));
-        top.position.y = 0.12; box.castShadow = true; g.add(box, top);
+      } else { // магазини, гранати, димові, аптечка, матеріали, спорядження — впізнавані моделі зі значком
+        const lm = lootModel(l.kind, l.n ?? 1, l.kind === 'smoke' ? SMOKE[(l.sm ?? 'white') as SmokeId]?.color : undefined);
+        lm.position.y = -0.11; lm.rotation.y = (l.x * 5 + l.y * 11 + i) % 6; g.add(lm); g.userData.still = true;
       }
       this.scene.add(g); this.lootMeshes.set(l as unknown as string, g);
     });
