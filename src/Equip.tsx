@@ -13,7 +13,7 @@ const hex = (n?: number, d = '#4a5a34') => (n === undefined ? d : '#' + n.toStri
 const ARMOR_COL: Record<string, string> = { jacket: '#4a5a34', vest: '#3b3f45', carrier: '#4a4f3a', stealth: '#3d5a3a', ghillie: '#5a5a30', plate: '#4a4e55', assault: '#33373d', exo: '#5a6068', heavy: '#2f3338', sapper: '#6a4a2a', riot: '#2b2e33' };
 
 /** 3D-значок (рендер бійця в цій речі); поки готується — намальований. */
-function Icon(p: { kind: EquipTab; id: string; size?: number }) {
+export function Icon(p: { kind: EquipTab; id: string; size?: number }) {
   const [, tick] = useState(0);
   const url = thumb(p.kind, p.id, () => tick(n => n + 1));
   if (url) return <img src={url} alt="" width={p.size ?? 72} height={p.size ?? 72} style={{ display: 'block', borderRadius: 8 }} />;
@@ -126,9 +126,13 @@ function Chips({ s, base, small }: { s: ReturnType<typeof statsOf>; base?: Retur
 }
 
 /** Вікно екіпірування: зліва (на телефоні — вгорі) боєць приміряє вибране, порівняння з надягнутим і кнопка дії; справа список речей. */
-export function Equip({ c, soldier, tab: t0, onEquip, onBuy, onClose }: {
+/** Телефон боком: ширина колонки з бійцем і колонки показників. */
+export const landCols = () => { const w = window.innerWidth; return { sw: Math.round(Math.max(150, Math.min(200, w * 0.24))), rw: Math.round(Math.max(170, Math.min(220, w * 0.26))) }; };
+export type EquipPreview = { helmet?: string; armor: Soldier['armor']; gear: string[] };
+export function Equip({ c, soldier, tab: t0, onEquip, onBuy, onClose, side, onPreview }: {
   c: Campaign; soldier: Soldier; tab: EquipTab;
   onEquip: (kind: EquipTab, id: string) => void; onBuy: (kind: EquipTab, id: string) => void; onClose: () => void;
+  side?: boolean; onPreview?: (pv: EquipPreview) => void; // side: телефон боком — панель праворуч, приміряє боєць на екрані загону
 }) {
   const [tab, setTab] = useState<EquipTab>(t0);
   const [pick, setPick] = useState<string | null>(null);
@@ -155,12 +159,14 @@ export function Equip({ c, soldier, tab: t0, onEquip, onBuy, onClose }: {
   const doAct = () => { if (actOff) return; if (sel.own) onEquip(tab, sel.id); else onBuy(tab, sel.id); };
   const kgDelta = tab === 'gear' ? (sel.on ? -sel.d.kg : full ? 0 : sel.d.kg) : sel.d.kg - (cur.kg ?? 0);
   const tr = tier(sel.d.cost);
+  const pvKey = JSON.stringify(pv);
+  useEffect(() => { onPreview?.(JSON.parse(pvKey)); }, [pvKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const preview = (
     <div style={{ ...panel, padding: narrow ? 8 : 12, display: 'grid', gridTemplateColumns: narrow ? `${vw < 360 ? 104 : 124}px minmax(0,1fr)` : '1fr', gap: narrow ? 8 : 10, alignItems: 'start', position: 'sticky', top: narrow ? 0 : 8, zIndex: 2, boxShadow: '0 6px 18px rgba(0,0,0,.25)' }}>
-      <div style={{ display: 'grid', justifyItems: 'center', background: 'radial-gradient(circle at 50% 40%, #3b5378, #16213a 75%)', borderRadius: 10 }}>
+      {!side && <div style={{ display: 'grid', justifyItems: 'center', background: 'radial-gradient(circle at 50% 40%, #3b5378, #16213a 75%)', borderRadius: 10 }}>
         <SoldierView weapon={soldier.weapon} armor={pv.armor} helmet={pv.helmet} gear={pv.gear} sec={soldier.sec} grenades={3} mags={2} width={narrow ? (vw < 360 ? 104 : 124) : 276} height={narrow ? (vw < 360 ? 150 : 172) : 300} />
-      </div>
+      </div>}
       <div style={{ display: 'grid', gap: narrow ? 5 : 8, minWidth: 0 }}>
         <div>
           <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.14em', textTransform: 'uppercase', color: tr.c }}>{tr.n}{sel.on ? ' · надягнуто' : sel.own ? ' · твоє' : ''}</div>
@@ -201,6 +207,19 @@ export function Equip({ c, soldier, tab: t0, onEquip, onBuy, onClose }: {
     </div>
   );
 
+  if (side) return ( // телефон боком: вибір праворуч, 3D-боєць ліворуч лишається видно
+    <div style={{ position: 'fixed', left: landCols().sw + 16, top: 54, right: 8, bottom: 8, zIndex: 60, background: 'rgba(22,33,58,.97)', border: `3px solid ${HN.line}`, borderRadius: 14, boxShadow: `0 3px 0 ${HN.line}`, padding: 8, fontFamily: HUDF, color: HN.fg, boxSizing: 'border-box', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr)', gap: 6 }}>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        {TABS.map(([k, ic, n]) => <button key={k} style={{ ...btn(tab === k), flex: 1, padding: '5px 4px', fontSize: 12 }} onClick={() => { setTab(k); setPick(null); }}>{ic} {n}</button>)}
+        <b style={{ background: HN.sel, color: HN.fg, borderRadius: 8, padding: '3px 8px', fontSize: 12, border: `2px solid ${HN.line}`, whiteSpace: 'nowrap' }}>🏆 {c.scrap}</b>
+        <button style={{ ...btn(false), padding: '4px 10px' }} onClick={onClose} aria-label="Закрити">✕</button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: `${window.innerWidth < 760 ? 170 : 200}px minmax(0,1fr)`, gap: 8, minHeight: 0 }}>
+        <div style={{ overflowY: 'auto', minHeight: 0 }}>{preview}</div>
+        <div style={{ overflowY: 'auto', minHeight: 0 }}>{list}</div>
+      </div>
+    </div>
+  );
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(22,33,58,.96)', overflow: 'auto', padding: narrow ? 8 : 14, fontFamily: HUDF, color: HN.fg, boxSizing: 'border-box' }} onClick={onClose}>
       <div style={{ maxWidth: 1060, margin: '0 auto', display: 'grid', gap: 8 }} onClick={e => e.stopPropagation()}>

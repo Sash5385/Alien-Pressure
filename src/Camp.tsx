@@ -5,7 +5,7 @@ import { LOCATIONS } from './game/locations';
 import { ACH, emptyStats } from './game/achievements';
 import { weaponIcon } from './render/models';
 import { Arsenal } from './Arsenal';
-import { Equip, type EquipTab } from './Equip';
+import { Equip, Icon as ItemIcon, landCols, type EquipPreview, type EquipTab } from './Equip';
 import { ATT, setSec, setHelmet, toggleAtt, toggleGearItem, unlockGear, type AttId } from './game/campaign';
 import { chooseOption, sandboxMission, setMapSize, setLoc, setRt, buy, choosePerk, COST, DEPLOY, equip, heal, setClass, maxHpOf, MAX_ROSTER, OBJECTIVE_NAME, recruit, TECH_INFO, unlock, type Campaign } from './game/campaign';
 import { BIOME_NAME, DIFF } from './game/difficulty';
@@ -42,6 +42,9 @@ export function Camp({ c, onChange, onStart, onMenu }: {
   const [tab, setTab] = useState<'mission' | 'squad' | 'store'>('squad');
   const [open, setOpen] = useState<'weapon' | 'armor' | 'helm' | 'gear' | 'cls' | 'att' | 'sec' | null>(null);
   const narrow = typeof window !== 'undefined' && window.innerWidth < 600;
+  const land = typeof window !== 'undefined' && window.innerHeight < 500 && window.innerWidth >= 600; // телефон боком: загін на одному екрані
+  const [prev, setPrev] = useState<EquipPreview | null>(null); // приміряне у вікні вибору
+  const [deck, setDeck] = useState(true); // false — звичайна сторінка бази (☰)
   const ids = deploy.filter(id => c.roster.some(s => s.id === id));
 
   const [uni, setUni] = useState(loadUniform);
@@ -107,7 +110,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
         </div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-        {([['mission', '🗺 Місія'], ['squad', '🪖 Загін'], ['store', '🛠 Склад']] as const).map(([k, n]) => <button key={k} style={{ ...btn(tab === k), padding: '10px 6px' }} onClick={() => setTab(k)}>{n}</button>)}
+        {([['mission', '🗺 Місія'], ['squad', '🪖 Загін'], ['store', '🛠 Склад']] as const).map(([k, n]) => <button key={k} style={{ ...btn(tab === k), padding: '10px 6px' }} onClick={() => { setTab(k); if (k === 'squad') setDeck(true); }}>{n}</button>)}
       </div>
       {tab === 'mission' && (<>
       {c.sandbox && (() => {
@@ -189,7 +192,7 @@ export function Camp({ c, onChange, onStart, onMenu }: {
           <span style={{ opacity: 0.7 }}>{UNIFORMS.find(f => f.id === uni)?.name}</span></div>
       </div>
       </>)}
-      {equipTab && (() => { const sd = c.roster.find(x => x.id === selId) ?? c.roster[0]; if (!sd) return null; return <Equip c={c} soldier={sd} tab={equipTab} onClose={() => setEquipTab(null)}
+      {equipTab && (() => { const sd = c.roster.find(x => x.id === selId) ?? c.roster[0]; if (!sd) return null; return <Equip c={c} soldier={sd} tab={equipTab} side={land && deck && tab === 'squad'} onPreview={setPrev} onClose={() => { setEquipTab(null); setPrev(null); }}
         onEquip={(kind, id) => act(cc => kind === 'helm' ? setHelmet(cc, sd.id, id) : kind === 'armor' ? equip(cc, sd.id, 'armor', id) : toggleGearItem(cc, sd.id, id))}
         onBuy={(kind, id) => act(cc => { const e = unlockGear(cc, kind === 'helm' ? 'helmet' : kind, id); if (e) return e; if (kind === 'helm') setHelmet(cc, sd.id, id); else if (kind === 'armor') equip(cc, sd.id, 'armor', id); else toggleGearItem(cc, sd.id, id); return null; })} />; })()}
       {arsenal && (() => { const sd = c.roster.find(x => x.id === selId) ?? c.roster[0]; if (!sd) return null; return <Arsenal c={c} soldier={sd} mode={arsenal} onClose={() => setArsenal(null)} onPick={id => { act(cc => arsenal === 'weapon' ? equip(cc, sd.id, 'weapon', id!) : setSec(cc, sd.id, id)); if (id) setArsenal(null); }} onBuy={id => act(cc => unlock(cc, 'weapon', id))} />; })()}
@@ -262,6 +265,79 @@ export function Camp({ c, onChange, onStart, onMenu }: {
         const Rr: [K, string, string, string][] = [['weapon', 'Зброя', w.name, ''], ['sec', 'Запасна', s.sec ? WEAPONS[s.sec].name : 'немає', ''], ['att', 'Обвіс зброї', (s.att?.length ?? 0) ? s.att!.map(a2 => ATT[a2].name).join(', ') : 'немає', '🔧']];
         const ammoVal = `💣${grenades} ▮2 ✚${DIFF[c.difficulty].kits + (c.tech.kits ? 1 : 0)}`;
         const bar = (lab: string, pct: number, col = '#4cc3ea') => <div key={lab} style={{ fontSize: 10, letterSpacing: '.14em', color: HN.dim, textTransform: 'uppercase' }}>{lab}<i style={{ display: 'block', background: HN.track, border: `2px solid ${HN.line}`, borderRadius: 6, height: 10, overflow: 'hidden', marginTop: 3, position: 'relative' }}><i style={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.max(2, Math.min(100, pct))}%`, background: col }} /></i></div>;
+        if (land && deck) { // телефон боком: усе на одному екрані — боєць, 8 комірок із картинками, показники, «До місії»
+          const CB: Record<string, [string, string]> = { assault: ['⚔', '#d9534f'], sniper: ['◎', '#3a7bd5'], medic: ['✚', '#2fa86a'], engineer: ['⚒', '#e08a1e'] };
+          const H = HELMETS[s.helmet ?? 'none'], g0 = s.gear?.[0];
+          const pic = (n: React.ReactNode) => <span style={{ width: 46, height: 46, borderRadius: 9, background: '#e8eef8', display: 'grid', placeItems: 'center', flex: 'none', overflow: 'hidden', fontSize: 24 }}>{n}</span>;
+          const none = <span style={{ width: 46, height: 46, borderRadius: 9, border: '2px dashed #9aa6bd', background: '#f5f7fb', display: 'grid', placeItems: 'center', flex: 'none', fontSize: 20, color: '#7a879e', boxSizing: 'border-box' }}>＋</span>;
+          const wi = weaponIcon(s.weapon), si = s.sec ? weaponIcon(s.sec) : null;
+          const slots: [K | null, string, string, string, React.ReactNode, boolean][] = [
+            ['helm', 'Шолом', H?.name ?? 'немає', H?.desc ?? '', (s.helmet ?? 'none') !== 'none' ? pic(<ItemIcon kind="helm" id={s.helmet!} size={46} />) : none, (s.helmet ?? 'none') !== 'none'],
+            ['weapon', 'Зброя', w.name, `${w.dmg[0]}–${w.dmg[1]} шкоди · ${w.ammo} наб.`, pic(wi ? <img src={wi} alt="" style={{ width: 46, height: 30, objectFit: 'contain' }} /> : '🔫'), true],
+            ['armor', 'Броня', ar.name, ar.desc ?? '', s.armor !== 'none' ? pic(<ItemIcon kind="armor" id={s.armor} size={46} />) : none, s.armor !== 'none'],
+            ['sec', 'Запасна', s.sec ? WEAPONS[s.sec].name : 'немає', s.sec ? `${WEAPONS[s.sec].dmg[0]}–${WEAPONS[s.sec].dmg[1]} шкоди` : '', s.sec ? pic(si ? <img src={si} alt="" style={{ width: 46, height: 30, objectFit: 'contain' }} /> : '🔫') : none, !!s.sec],
+            ['gear', 'Спорядження', (s.gear?.length ?? 0) ? s.gear!.map(g => GEARS[g]?.name).join(', ') : 'немає', (s.gear?.length ?? 0) > 1 ? `${s.gear!.length} речі` : g0 ? GEARS[g0]?.desc ?? '' : '', g0 ? pic(<ItemIcon kind="gear" id={g0} size={46} />) : none, !!g0],
+            ['att', 'Обвіс зброї', (s.att?.length ?? 0) ? s.att!.map(a2 => ATT[a2].name).join(', ') : 'немає', '', (s.att?.length ?? 0) ? pic(ATT[s.att![0]].icon) : none, !!s.att?.length],
+            ['cls', 'Клас', CLASSES[s.cls].name, '', pic(<b style={{ width: 34, height: 34, borderRadius: '50%', background: CB[s.cls][1], color: '#fff', display: 'grid', placeItems: 'center', border: `2px solid ${HN.line}`, fontSize: 17 }}>{CB[s.cls][0]}</b>), true],
+            [null, 'Боєкомплект', ammoVal, '', pic('💣'), true],
+          ];
+          const tap = (k: K | null) => { if (!k) return; if (k === 'helm' || k === 'armor' || k === 'gear') setEquipTab(k); else if (k === 'weapon' || k === 'sec') setArsenal(k); else setOpen(open === k ? null : k); };
+          const card: React.CSSProperties = { background: '#fff', border: `3px solid ${HN.line}`, borderRadius: 12, boxShadow: `0 3px 0 ${HN.line}`, color: HN.fg, font: 'inherit', boxSizing: 'border-box' };
+          const top = (label: React.ReactNode, f?: () => void, on2 = false) => <button onClick={f} disabled={!f} style={{ ...card, background: on2 ? HN.sel : '#fff', height: 38, padding: '0 12px', fontWeight: 900, fontSize: 13, cursor: f ? 'pointer' : 'default', whiteSpace: 'nowrap' }}>{label}</button>;
+          const sb = (lab: string, val: string, pct: number, col: string) => <div key={lab} style={{ display: 'grid', gridTemplateColumns: '56px 1fr 40px', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800 }}>{lab}<i style={{ height: 8, borderRadius: 4, background: '#e3e8f0', position: 'relative', overflow: 'hidden' }}><i style={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.max(3, Math.min(100, pct))}%`, background: col, borderRadius: 4 }} /></i><span style={{ textAlign: 'right' }}>{val}</span></div>;
+          const mv = 5 + w.move + ar.move, { sw: SW, rw: RW } = landCols();
+          return (
+            <div style={{ position: 'fixed', inset: 0, zIndex: 40, background: 'linear-gradient(#7cc4ff,#9ed7ff 55%,#4cb85a 55%)', fontFamily: 'inherit', color: HN.fg, overflow: 'hidden' }}>
+              <div style={{ position: 'absolute', left: 8, top: 8, right: 296, display: 'flex', gap: 5, overflowX: 'auto' }}>
+                {c.roster.map(x => <button key={x.id} onClick={() => { setSelId(x.id); setOpen(null); }} title={`${x.name} · ${CLASSES[x.cls].name}${ids.includes(x.id) ? ' · у загоні' : ''}`}
+                  style={{ ...card, flex: 'none', width: Math.max(84, Math.min(104, Math.floor((window.innerWidth - 312 - 5 * (c.roster.length - 1)) / c.roster.length))), height: 38, padding: '3px 6px', display: 'flex', gap: 5, alignItems: 'center', background: x.id === s.id ? HN.sel : '#fff', cursor: 'pointer', fontWeight: 800, fontSize: 11.5, textAlign: 'left' }}>
+                  <b style={{ flex: 'none', width: 24, height: 24, borderRadius: '50%', border: `2px solid ${HN.line}`, background: CB[x.cls][1], color: '#fff', display: 'grid', placeItems: 'center', fontSize: 12, boxSizing: 'border-box' }}>{CB[x.cls][0]}</b>
+                  <span style={{ minWidth: 0, flex: 1 }}><span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.name}{ids.includes(x.id) ? ' ✓' : ''}</span>
+                    <i style={{ display: 'block', height: 5, borderRadius: 3, marginTop: 3, background: x.hpLoss ? '#f0b13a' : '#62d98b', width: `${Math.max(10, 100 - x.hpLoss / maxHpOf(x, c.tech) * 100)}%` }} /></span>
+                </button>)}
+              </div>
+              <div style={{ position: 'absolute', right: 8, top: 8, display: 'flex', gap: 6 }}>
+                {top(c.sandbox ? '🏆 ∞' : `🏆 ${c.scrap}`)}{top('🗺 Місія', () => setTab('mission'))}{top('🛠 Склад', () => setTab('store'))}{top('☰', () => setDeck(false))}
+              </div>
+              <div style={{ position: 'absolute', left: 8, top: 54, bottom: 8, width: SW, borderRadius: 14, border: `3px solid ${HN.line}`, boxShadow: `0 3px 0 ${HN.line}`, background: 'radial-gradient(circle at 50% 70%, #3a4e72, #1d2840)', overflow: 'hidden', display: 'grid', placeItems: 'end center' }}>
+                <div style={{ position: 'absolute', left: 8, top: 6, color: '#fff', textShadow: `0 2px 0 ${HN.line}`, zIndex: 1 }}><div style={{ ...hudH, fontSize: 16, WebkitTextStroke: `4px ${HN.line}` }}>{s.name}</div><div style={{ fontSize: 10, fontWeight: 700, opacity: 0.9 }}>{RANKS[s.rank]} · {CLASSES[s.cls].name} · місій {s.missions}</div></div>
+                <SoldierView weapon={s.weapon} armor={equipTab && prev ? prev.armor : s.armor} helmet={equipTab && prev ? prev.helmet : s.helmet} gear={equipTab && prev ? prev.gear : s.gear} sec={s.sec} grenades={grenades} mags={2} width={SW - 6} height={300} />
+              </div>
+              <div style={{ position: 'absolute', left: SW + 16, right: RW + 16, top: 54, bottom: 8, display: 'grid', gridTemplateColumns: '1fr 1fr', gridAutoRows: 'minmax(0,1fr)', gap: 6 }}>
+                {slots.map(([k, lab, val, fx, ic, has]) => <button key={lab} disabled={!k} onClick={() => tap(k)} title={fx || val}
+                  style={{ ...card, display: 'flex', alignItems: 'center', gap: 8, padding: '3px 8px 3px 4px', minWidth: 0, textAlign: 'left', cursor: k ? 'pointer' : 'default', background: open === k && k ? '#fff3b8' : '#fff', borderColor: open === k && k ? '#e0a800' : HN.line }}>
+                  {ic}<span style={{ minWidth: 0, display: 'grid', gap: 1 }}>
+                    <small style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: '.03em', textTransform: 'uppercase', color: HN.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{lab}</small>
+                    <b style={{ fontSize: 12.5, lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: has ? 1 : 0.55 }}>{val}</b>
+                    {fx && <span style={{ fontSize: 10, fontWeight: 700, color: '#1f8a4c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fx}</span>}
+                  </span>
+                </button>)}
+              </div>
+              <div style={{ position: 'absolute', right: 8, top: 54, bottom: 116, width: RW, ...card, padding: 10, display: 'grid', gap: 7, alignContent: 'start', overflowY: 'auto' }}>
+                {open === 'cls' || open === 'att' ? (<>
+                  <b style={{ fontSize: 12 }}>{open === 'cls' ? 'Клас бійця' : 'Обвіс (установка за трофеї, зняття безкоштовне)'}</b>
+                  {open === 'cls' && CLASS_IDS.map(k => <button key={k} title={CLASSES[k].desc} style={{ ...btn(s.cls === k), padding: '6px 8px', fontSize: 12 }} onClick={() => act(cc => setClass(cc, s.id, k))}>{CB[k][0]} {CLASSES[k].name}</button>)}
+                  {open === 'att' && (Object.keys(ATT) as AttId[]).map(a => <button key={a} title={ATT[a].desc} style={{ ...btn(!!s.att?.includes(a)), padding: '6px 8px', fontSize: 12 }} onClick={() => act(cc => toggleAtt(cc, s.id, a))}>{ATT[a].icon} {ATT[a].name}{s.att?.includes(a) ? ' ✓' : ` · ${ATT[a].cost} тр.`}</button>)}
+                  <button style={{ ...btn(false), padding: '4px 8px', fontSize: 12 }} onClick={() => setOpen(null)}>← Показники</button>
+                </>) : (<>
+                  {sb('HP', `${hp}/${max}`, hp / max * 100, hp / max < 0.4 ? HN.warn : HN.good)}
+                  {sb('Броня', `${ar.hp}`, ar.hp * 20, '#7aa0d8')}
+                  {sb('Вага', `${kgTot} кг`, kgTot * 6, kgTot > 11 ? HN.warn : '#f08a3a')}
+                  {sb('Рух', `${mv}`, mv * 12, '#4cc3ea')}
+                  <div style={{ fontSize: 10.5, lineHeight: 1.35, opacity: 0.85 }}>{CLASSES[s.cls].desc}</div>
+                  <div style={{ fontSize: 10.5, lineHeight: 1.35, opacity: 0.7 }}>{s.traits.map(t => TRAITS[t].name).join(', ')}{s.fracture ? ' · перелом' : ''} · вбито {s.kills} · досвід {s.xp}{s.rank < XP_STEPS.length ? `/${XP_STEPS[s.rank]}` : ''}</div>
+                  {s.perkPoints > 0 && <><b style={{ color: '#c47a00', fontSize: 12 }}>Підвищення! Обери вміння:</b>{(Object.keys(PERKS) as PerkId[]).map(p => <button key={p} style={{ ...btn(), padding: '5px 8px', fontSize: 11 }} onClick={() => act(x => choosePerk(x, s.id, p))}>{PERKS[p]}</button>)}</>}
+                  {msg && <div style={{ fontSize: 11, color: '#c0392b', fontWeight: 700 }}>{msg}</div>}
+                </>)}
+              </div>
+              <div style={{ position: 'absolute', right: 8, bottom: 68, width: RW, display: 'flex', gap: 6 }}>
+                <button style={{ ...btn(false, s.hpLoss === 0 && !s.fracture), flex: 1, padding: '6px 4px', fontSize: 12 }} onClick={() => act(x => heal(x, s.id))}>Лікувати ({COST.heal})</button>
+                <button style={{ ...btn(on), flex: 1, padding: '6px 4px', fontSize: 12 }} onClick={() => toggle(s.id)}>{on ? '✓ У загоні' : 'У резерві'}</button>
+              </div>
+              <button style={{ ...cta(ids.length === 0), position: 'absolute', right: 8, bottom: 8, width: RW, height: 52, padding: 0 }} disabled={ids.length === 0} onClick={() => onStart(ids)}>До місії ({ids.length}/{cap})</button>
+            </div>
+          );
+        }
         return (
           <div style={{ ...panel, display: 'grid', gap: 12 }}>
             <div style={{ display: 'grid', gridTemplateColumns: `repeat(${symCols(c.roster.length, narrow ? 3 : 6)}, minmax(0, 1fr))`, gap: 8 }}>
