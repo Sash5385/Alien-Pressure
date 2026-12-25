@@ -13,13 +13,13 @@ const humans = (s: GameState) => s.units.filter(u => u.team === 'human' && u.hp 
 const snap = (s: GameState): Base => ({ pos: humans(s).map(u => `${u.x},${u.y}`).join(';'), ammo: humans(s).reduce((a, u) => a + u.ammo + u.mags * 100, 0), turn: s.turnNo, paused: !!s.rt?.paused });
 
 /** Навчання в першій місії: покрокові підказки, кожна закривається сама, щойно гравець зробив дію. */
-export function Tutorial({ s, narrow, force, top, sandbox }: { s: GameState; narrow: boolean; force?: boolean; top?: number; sandbox?: boolean }) {
+export function Tutorial({ s, narrow, force, top, sandbox, bar }: { s: GameState; narrow: boolean; force?: boolean; top?: number; sandbox?: boolean; bar?: boolean }) {
   const [on, setOn] = useState(() => !!force || (!tutorialDone() && !sandbox && s.missionNo <= 1)); // у пісочниці — лише на вимогу (⚙)
   const [i, setI] = useState(0);
   const base = useRef<Base>(snap(s));
   const rt = !!s.rt;
   const steps: Step[] = [
-    { text: rt ? 'Бій на паузі — роздивись карту. Тапни свого бійця (або його картку вгорі), щоб вибрати. Тапни вибраного бійця ще раз — поруч з’являться його дії (і сховаються так само).' : 'Тапни свого бійця (або його картку вгорі), щоб вибрати. Тапни вибраного бійця ще раз — поруч з’являться його дії (і сховаються так само).', done: x => (x.selectedId != null && x.radialOff === false) || x.units.some(u => u.team === 'human' && !!u.dest) }, // підказка тримається, поки гравець не відкриє коло дій або не віддасть наказ
+    { text: rt ? 'Бій на паузі — роздивись карту. Тапни свого бійця (або його картку вгорі), щоб вибрати.' + (bar ? ' Його дії — на панелі внизу, рідкісні — під «Ще».' : ' Тапни вибраного бійця ще раз — поруч з’являться його дії (і сховаються так само).') : 'Тапни свого бійця (або його картку вгорі), щоб вибрати. Тапни вибраного бійця ще раз — поруч з’являться його дії (і сховаються так само).', done: x => (x.selectedId != null && (bar || x.radialOff === false)) || x.units.some(u => u.team === 'human' && !!u.dest) }, // підказка тримається, поки гравець не відкриє коло дій або не віддасть наказ
     { text: 'Тапни клітинку, куди йти: щит біля клітинки — укриття, за ним влучити у бійця значно важче.' + (rt ? ' Наказ на паузі виконається, щойно натиснеш ▶.' : ''), done: (x, b) => snap(x).pos !== b.pos || x.units.some(u => u.team === 'human' && !!u.dest) },
     ...(rt ? [{ text: 'Натисни ▶, щоб бій пішов. II знову ставить паузу — у паузі можна спокійно віддати накази всім бійцям.', done: (x: GameState, b: Base) => !!x.rt?.paused !== b.paused }] : []),
     { text: 'Прибульці попереду ще не помітили загін. Підійди ближче, тапни ворога (червоне кільце) і натисни ВОГОНЬ: відсоток на кнопці — шанс влучити. Постріл розбудить решту.', done: x => !!x.tutFired },

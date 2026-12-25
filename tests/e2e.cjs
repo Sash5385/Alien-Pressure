@@ -37,7 +37,13 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) failed+
     const dis = await fire.isDisabled();
     ok(!dis || /нема цілі/.test(lab), `${name}: ВОГОНЬ ${dis ? 'вимкнено лише коли нема цілі' : 'активний'} («${lab}»)`);
     // інтерфейс на карті: коло дій біля вибраного бійця (на паузі кнопки лишаються)
-    ok(await p.locator('[data-testid=radial] button').count() >= 1, `${name}: на карті є коло дій навколо бійця`);
+    if (name === 'телефон') { // телефон: панель дій унизу з підписами замість кола
+      const bar = p.locator('[data-testid=actbar] button');
+      ok(await bar.count() >= 4, `${name}: панель дій унизу (${await bar.count()} кнопок)`);
+      await p.locator('button[title="Інші дії бійця"]').click(); await p.waitForTimeout(300);
+      ok(await p.locator('[data-testid=actmore] button').count() >= 1, `${name}: «Ще» відкриває решту дій`);
+      await p.locator('button[title="Інші дії бійця"]').click(); await p.waitForTimeout(200);
+    } else ok(await p.locator('[data-testid=radial] button').count() >= 1, `${name}: на карті є коло дій навколо бійця`);
     // повзунки гучності
     await p.locator('button[title="Налаштування"]').click(); await p.waitForTimeout(300);
     ok(await p.locator('input[type=range]').count() === 2, `${name}: два повзунки гучності`);

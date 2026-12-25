@@ -105,6 +105,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const [help, setHelp] = useState(false);
   const [uiMode, setUiModeS] = useState<'map' | 'classic'>(() => { try { return localStorage.getItem('ap_uimode') === 'classic' ? 'classic' : 'map'; } catch { return 'map'; } });
   const setUiMode = (m: 'map' | 'classic') => { setUiModeS(m); try { localStorage.setItem('ap_uimode', m); } catch { /* */ } };
+  const [moreActs, setMoreActs] = useState(false); // телефон: решта дій за кнопкою «Ще»
   const [allActs, setAllActs] = useState(false); // у режимі «на карті» повна панель дій по кутах — за кнопкою ☰
   const [brief, setBrief] = useState(() => !sandbox && initial.turnNo === 1 && initial.log.length <= 4 && !(initial.rt && initial.rt.clock > 1));
   useEffect(() => { if (brief && state.current.rt) state.current.rt.paused = true; }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -547,7 +548,8 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const nBar = (narrow || short) && !fan && !cornerActs;
   const ph = narrow || short; // телефонна розкладка (вертикально або боком): картки, інфопанель, мінікарта
   const phB = narrow || nBar; // нижня панель у телефонному вигляді (у класичному режимі боком — як на ПК)
-  const cornerBottom = short && nBar ? 8 : fan ? 262 : lift ? (narrow ? (nBar ? (s.rt ? 132 : 186) : Math.max(215, botH + 16)) : 150) : 8;
+  const pb = ph && uiMode === 'map' && !fan; // телефон: панель дій унизу й ВОГОНЬ праворуч
+  const cornerBottom = pb ? (narrow ? 236 : 160) : short && nBar ? 8 : fan ? 262 : lift ? (narrow ? (nBar ? (s.rt ? 132 : 186) : Math.max(215, botH + 16)) : 150) : 8;
   const cardsTop = ph ? 10 : 8, infoTop = ph ? cardsTop + (touch ? 40 : 34) + 8 : 132;
   const txt = (i: Item) => <button key={i.label} style={nb(i.on, i.off)} disabled={i.off} title={i.title} onClick={i.click}><span style={{ fontSize: 15, lineHeight: 1 }}>{i.icon}</span>{i.label}{i.sub && <small style={{ fontWeight: 700, opacity: 0.75, fontSize: 11 }}>{i.sub}</small>}</button>;
   const FR = 150, FC = 70;
@@ -580,6 +582,60 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const rtOrEnd = s.rt ? (
     <div style={{ display: 'flex', gap: 6 }}>{rtPause}{rtInv}{rtOrd}{rtSpeed}</div>
   ) : <button data-dk="end" style={{ ...nb(false, !canAct), background: AC, minWidth: narrow ? 84 : 120 }} disabled={!canAct} onClick={endTurn}>Кінець ходу</button>;
+  // ——— телефон: панель дій вибраного бійця (великі кнопки з підписами) і ВОГОНЬ під правий палець ———
+  const CTX = ['Відкрити', 'Виламати', 'Обшук', 'Взяти', 'Підняти', 'Підірвати', 'Пролом', 'Підрив', 'Сошки'];
+  const phoneBar = () => {
+    const all = [bigL, ...itemsL, ...itemsR], by = (l: string) => all.find(i => i.label === l);
+    const nextSt = (['stand', 'kneel', 'prone'] as const).filter(k => k !== stanceNow && canStance(k));
+    const ST: Record<string, [string, string]> = { stand: ['🧍', 'Стоячи'], kneel: ['🧎', 'Навколішки'], prone: ['🛌', 'Лежачи'] };
+    const stance: Item = it(ST[stanceNow][0], 'Стійка', '', false, !nextSt.length, () => { const o = ['stand', 'kneel', 'prone'] as const, i = o.indexOf(stanceNow as 'stand'); const n = [1, 2].map(d => o[(i + d) % 3]).find(k => canStance(k)); if (n) doStance(n); }, `Стійка: ${ST[stanceNow][1]}. Натисни, щоб змінити`);
+    const ctx = all.filter(i => CTX.includes(i.label) && !i.off);
+    const base = ['Граната', 'Засідка', 'Заряд', 'Бинт'].map(by).filter((i): i is Item => !!i);
+    const k = (sel && CLASSES[sel.cls]) ? all.find(i => i.icon === '★') : undefined;
+    const used = new Set<Item>([...ctx, ...base, ...(k ? [k] : [])]);
+    const rest = all.filter(i => !used.has(i) && !i.off && i.label !== 'Огляд');
+    const und = (() => { const q = s.undo, uu = q && s.units.find(v => v.id === q.id && v.hp > 0); return !!q && !!uu && canAct && `${uu.x},${uu.y},${uu.ap},${uu.ammo},${uu.stance},${uu.overwatch},${s.log.length}` === q.fp; })();
+    const sys: Item[] = [
+      it('🎒', 'Рюкзак', '', invOpen, false, () => { setInvOpen(o => !o); setOrdersOpen(false); setMore(false); setMoreActs(false); sfx('click'); }, 'Інвентар бійця: зброя, рюкзак, обшук'),
+      it('📣', 'Загін', '', ordersOpen, false, () => { setOrdersOpen(o => !o); setInvOpen(false); setMore(false); setMoreActs(false); sfx('click'); }, 'Накази загону: збір, атака, зачистка будівлі, стояти'),
+    ];
+    const extra: Item[] = [
+      it('↻', 'Поворот', '', !!s.turning, !sel, () => { s.turning = !s.turning; s.aiming = null; rerender(); }, 'Повернути бійця: торкнись карти в потрібному напрямку'),
+      ...(und ? [it('↶', 'Назад', '', false, false, () => { if (view.current?.undoMove()) { sfx('click'); rerender(); } }, 'Скасувати останній хід')] : []),
+      ...(s.huge ? [it('🛸', 'Дрон', droneReady(s) > 0 ? `${Math.ceil(droneReady(s))}с` : '', s.aiming === 'drone', droneReady(s) > 0, () => { s.aiming = s.aiming === 'drone' ? null : 'drone'; rerender(); }, 'Розвідник-дрон: обери точку на карті'),
+        it('📻', 'Рація', radioReady(s) > 0 ? `${Math.ceil(radioReady(s))}с` : '', false, radioReady(s) > 0, () => { if (callSupply(s)) { sfx('select'); view.current?.syncUnits(); rerender(); } }, 'Рація: скид постачання')] : []),
+      ...(by('Огляд') ? [by('Огляд')!] : []),
+    ];
+    const list = [stance, ...ctx, ...base, ...sys, ...(k ? [{ ...k, sub: '' }] : []), ...rest, ...extra];
+    const B = 60, G = 6, right = narrow ? 0 : 206, avail = vwE - 16 - right, slots = Math.max(3, Math.floor((avail + G) / (B + G)));
+    const shown = list.length > slots ? list.slice(0, slots - 1) : list, hidden = list.length > slots ? list.slice(slots - 1) : [];
+    const btnP = (i: Item, key: string | number) => { const hint = CTX.includes(i.label) && !i.on;
+      return <button key={key} disabled={i.off} title={i.title} onClick={() => { i.click(); if (hidden.includes(i)) setMoreActs(false); }} style={{ ...nbBase, position: 'relative', width: B, height: B, padding: 0, borderRadius: 12, boxShadow: hint ? '0 3px 0 #c99400' : OUTS, borderColor: hint ? '#e0a800' : undefined, background: i.on ? AC : hint ? '#fff3b8' : nbBase.background, color: ONAC, opacity: i.off ? 0.42 : 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, cursor: i.off ? 'default' : 'pointer', flex: 'none' }}>
+        <span style={{ fontSize: 24, lineHeight: 1 }}>{i.icon}</span><span style={{ fontSize: 10.5, fontWeight: 800, lineHeight: 1, whiteSpace: 'nowrap', maxWidth: B - 4, overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.label}</span>
+        {i.sub && <b style={{ position: 'absolute', top: -7, right: -7, minWidth: 18, height: 18, borderRadius: 9, background: ONAC, color: '#fff', fontSize: 10, display: 'grid', placeItems: 'center', padding: '0 4px', boxSizing: 'border-box' }}>{i.sub}</b>}
+      </button>; };
+    const more = it('⋯', 'Ще', `${hidden.length}`, moreActs, false, () => { setMoreActs(m => !m); sfx('click'); }, 'Інші дії бійця');
+    const wpn = sel && sel.team === 'human' ? `${WEAPONS[sel.weapon].name} ${sel.ammo}/${sel.maxAmmo}${fireC !== null ? ` · ${fireC}%` : ''}` : '';
+    const sideB: React.CSSProperties = { ...nb(false), minWidth: 0, width: 46, minHeight: 46, padding: 0 };
+    return <div data-nodrag="1" style={{ pointerEvents: 'none' }}>
+      <div data-testid="actbar" style={{ position: 'absolute', left: 8, bottom: 8, display: 'flex', gap: G, alignItems: 'flex-end', pointerEvents: 'auto', zIndex: 4 }}>
+        {shown.map((i, n) => btnP(i, n))}{hidden.length > 0 && btnP(more, 'more')}
+      </div>
+      {moreActs && hidden.length > 0 && <div data-testid="actmore" style={{ position: 'absolute', left: 8, bottom: 8 + B + 12, ...nbBase, borderRadius: 14, boxShadow: OUT, padding: 10, display: 'grid', gridTemplateColumns: `repeat(${Math.min(hidden.length, Math.max(3, Math.floor((avail - 20) / (B + G))))}, ${B}px)`, gap: G + 4, pointerEvents: 'auto', zIndex: 7 }}>{hidden.map((i, n) => btnP(i, 'h' + n))}</div>}
+      <div style={{ position: 'absolute', right: 8, bottom: narrow ? 8 + B + 10 : 8, display: 'flex', alignItems: 'flex-end', gap: 8, pointerEvents: 'auto', zIndex: 4 }}>
+        <div style={{ display: 'grid', gap: 6, justifyItems: 'end' }}>
+          {wpn && <div style={{ ...nbBase, borderRadius: 20, boxShadow: OUTS, padding: '3px 10px', fontSize: 12, fontWeight: 800, whiteSpace: 'nowrap' }}>{wpn}</div>}
+          <div style={{ display: 'flex', gap: 6 }}>
+            {s.rt ? <>
+              <button style={{ ...sideB, background: s.rt.paused ? AC : nbBase.background }} title="Пауза (Пробіл)" onClick={() => { s.rt!.paused = !s.rt!.paused; sfx('click'); rerender(); }}><span style={{ fontSize: 18, lineHeight: 1 }}>{s.rt.paused ? '▶' : 'II'}</span><small style={{ fontSize: 9 }}>{s.rt.paused ? 'Бій' : 'Пауза'}</small></button>
+              <button style={sideB} title="Швидкість: ×1 / ×2 / ×0.5" onClick={() => { s.rt!.speed = s.rt!.speed === 1 ? 2 : s.rt!.speed === 2 ? 0.5 : 1; sfx('click'); rerender(); }}><span style={{ fontSize: 16, lineHeight: 1 }}>×{s.rt.speed === 0.5 ? '½' : s.rt.speed}</span><small style={{ fontSize: 9 }}>Швидк.</small></button>
+            </> : <button data-dk="end" style={{ ...nb(false, !canAct), background: AC, minWidth: 0, padding: '4px 10px' }} disabled={!canAct} onClick={endTurn}>Кінець ходу</button>}
+          </div>
+        </div>
+        {fireBtn(92)}
+      </div>
+    </div>;
+  };
   // Перетягування кнопок: довге натискання → рух; позиції зберігаються (CSS translate не конфліктує з transform)
   const hudRef = useRef<HTMLDivElement>(null);
   const [btnEpoch, setBtnEpoch] = useState(0);
@@ -687,7 +743,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
         </div>); })() : <>{gest && !brief && s.status === 'playing' && <div data-nodrag="1" onClick={closeGest} style={{ ...glass, position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 40, borderRadius: 16, padding: '12px 14px', width: 'min(300px, calc(100vw - 32px))', boxSizing: 'border-box', fontSize: 12, lineHeight: 1.45, textAlign: 'left' }}>
           <b style={{ display: 'block', marginBottom: 6, fontSize: 14 }}>Жести</b>
           ☝ Тягни одним пальцем — рух камери<br />✌ Двома пальцями: провести або прокрутити — оберт, звести — масштаб<br />👆 Тап по бійцю — вибрати, по землі — йти<br />⏱ Довге натискання на кнопку — підказка<br />✋ Довге натискання на землю — повернути бійця й побачити, кого він звідти вцілить<br />
-          <span style={{ display: 'block', marginTop: 8, opacity: 0.7, fontSize: 12 }}>Торкнись, щоб закрити</span></div>}{!(gest && !brief && s.status === 'playing') && <Tutorial key={tutKey} s={s} sandbox={sandbox} narrow={narrow} force={tutKey > 0} top={narrow ? (infoTop + 78) * z : undefined} />}</>}
+          <span style={{ display: 'block', marginTop: 8, opacity: 0.7, fontSize: 12 }}>Торкнись, щоб закрити</span></div>}{!(gest && !brief && s.status === 'playing') && <Tutorial bar={pb} key={tutKey} s={s} sandbox={sandbox} narrow={narrow} force={tutKey > 0} top={narrow ? (infoTop + 78) * z : undefined} />}</>}
       {edit && (
         <div data-editbar="1" style={{ position: 'fixed', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 50, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', padding: 8, borderRadius: 14, background: '#0b1220ee', border: '1px solid #7ee0ff', color: '#eaf2ff', fontSize: 12, maxWidth: '94vw' }}>
           <span>{selKey ? 'Тягни кнопку · розмір:' : 'Тягни будь-яку кнопку (крок 10). Тап — вибрати.'}</span>
@@ -820,13 +876,13 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
         const ORDER = ['Відкрити', 'Виламати', 'Обшук', 'Взяти', 'Підняти', 'Підірвати', 'Пролом', 'Підрив', 'Сошки', 'Засідка', 'Заряд', 'Граната', 'Дим', 'Бинт', 'Придуш.', 'Снайп.', 'Лікувати', 'Міна', 'Вміння', 'Окіп', 'Перекат', 'Мішки', 'Зброя', 'Удар', 'Вгору', 'Вниз', 'Підств.', 'Огляд'];
         const all = [bigL, ...itemsL, ...itemsR].filter(i => !i.off).sort((a, b) => (ORDER.indexOf(a.label) < 0 ? 99 : ORDER.indexOf(a.label)) - (ORDER.indexOf(b.label) < 0 ? 99 : ORDER.indexOf(b.label)));
         const radial: RadialItem[] = all.slice(0, 8).map(i => ({ key: i.label, icon: i.icon, label: i.label, sub: i.sub || undefined, on: i.on, title: i.title, click: i.click }));
-        const showRadial = !!sel && s.radialOff === false && !s.turning && !s.aiming && !sel.dest && !help && !invOpen && !ordersOpen && radial.length > 0;
+        const showRadial = !pb && !!sel && s.radialOff === false && !s.turning && !s.aiming && !sel.dest && !help && !invOpen && !ordersOpen && radial.length > 0;
         const target = sel && tgt && !wl ? { u: tgt, chance, peek: !!peek && direct === null, can: canFire && chance !== null, auto: false, parts: hitParts(s, sel, tgt), fire } : null;
         return <MapUI view={view.current} s={s} items={radial} stanceNow={stanceNow} zoom={Math.min(1.25, z)} narrow={narrow} showRadial={showRadial} target={target}
           stances={([['stand', '🧍', 'Стоячи'], ['kneel', '🧎', 'Навколішки'], ['prone', '🛌', 'Лежачи']] as const).map(([k, ic, lb]) => ({ key: k, icon: ic, label: lb, on: stanceNow === k, off: !canStance(k) && stanceNow !== k, click: () => doStance(k) }))} />;
       })()}
       {/* ——— инфо о бойце и цели, по центру ——— */}
-      <div style={{ position: 'absolute', top: infoTop, left: 8, width: narrow ? vw(52) : 250, maxHeight: `max(64px, calc(100% - ${ph ? infoTop + cornerBottom + (showMap ? 150 : 12) : 132 + 160}px))`, overflow: 'hidden', boxSizing: 'border-box', minWidth: 0, display: 'grid', gap: 5, justifyItems: 'start', textAlign: 'left', pointerEvents: 'auto', zIndex: 2, ...nbBase, borderRadius: 14, boxShadow: OUTS, padding: ph ? '6px 18px 6px 8px' : '6px 8px', fontSize: narrow ? 11 : 12, textShadow: 'none', cursor: ph ? 'pointer' : undefined }} onClick={e => { if (ph && !(e.target as HTMLElement).closest('button')) setInfoMin(!infoMin); }} title={ph ? (infoMin ? 'Розгорнути' : 'Згорнути') : undefined}>
+      <div style={{ position: 'absolute', top: infoTop, left: 8, width: narrow ? vw(52) : 250, maxHeight: `max(64px, calc(100% - ${pb ? infoTop + (narrow && showMap ? 340 : 84) + 8 : ph ? infoTop + cornerBottom + (showMap ? 150 : 12) : 132 + 160}px))`, overflow: 'hidden', boxSizing: 'border-box', minWidth: 0, display: 'grid', gap: 5, justifyItems: 'start', textAlign: 'left', pointerEvents: 'auto', zIndex: 2, ...nbBase, borderRadius: 14, boxShadow: OUTS, padding: ph ? '6px 18px 6px 8px' : '6px 8px', fontSize: narrow ? 11 : 12, textShadow: 'none', cursor: ph ? 'pointer' : undefined }} onClick={e => { if (ph && !(e.target as HTMLElement).closest('button')) setInfoMin(!infoMin); }} title={ph ? (infoMin ? 'Розгорнути' : 'Згорнути') : undefined}>
         {ph && infoMin ? (
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', maxWidth: '100%', fontWeight: 700 }}>
             <span style={{ opacity: 0.6, flex: 'none' }}>▸</span>
@@ -877,7 +933,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
       </div>
       {/* ——— низ: миникарта и меню по углам, диск действий по центру ——— */}
       {showMap && (
-        <div data-win="map" style={{ position: 'absolute', left: 8, bottom: cornerBottom, ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 6 }}>
+        <div data-win="map" style={{ position: 'absolute', ...(pb ? (narrow ? { left: 8, bottom: 178 } : { right: 62, top: infoTop }) : { left: 8, bottom: cornerBottom }), ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 6 }}>
           {grip('map', 'Мінікарта')}
           <Minimap s={s} narrow={ph} onPick={(x, y) => view.current?.panTo(x, y)} />
         </div>
@@ -934,21 +990,21 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
           </div>
         )}
         <div style={{ display: 'flex', flexDirection: nBar ? 'column-reverse' : 'row', gap: 8 }}>
-          {uiMode === 'map' && <button style={round(allActs)} title="Усі дії бійця по кутах екрана" onClick={() => setAllActs(!allActs)}>☰</button>}
+          {uiMode === 'map' && !pb && <button style={round(allActs)} title="Усі дії бійця по кутах екрана" onClick={() => setAllActs(!allActs)}>☰</button>}
           <button style={round(showMap)} title="Мінікарта" onClick={() => setShowMap(!showMap)}>🗺</button>
-          {(() => { const k = s.undo, uu = k && s.units.find(v => v.id === k.id && v.hp > 0); const ok = !!k && !!uu && canAct && `${uu.x},${uu.y},${uu.ap},${uu.ammo},${uu.stance},${uu.overwatch},${s.log.length}` === k.fp; return ok ? <button style={round(false)} title="Скасувати останній хід" onClick={() => { if (view.current?.undoMove()) { sfx('click'); } rerender(); }}>↶</button> : null; })()}
-          <button style={round(s.turning)} title="Повернути бійця" onClick={() => { s.turning = !s.turning; s.aiming = null; rerender(); }}>↻</button>
-          {s.huge && <button style={{ ...round(s.aiming === 'drone'), opacity: droneReady(s) > 0 ? 0.5 : 1 }} title={droneReady(s) > 0 ? `Розвідник-дрон: готовий через ${Math.ceil(droneReady(s))} с` : 'Розвідник-дрон: обери точку на карті, 25 секунд видно все в радіусі 24 клітинок'} onClick={() => { if (droneReady(s) > 0) return; s.aiming = s.aiming === 'drone' ? null : 'drone'; rerender(); }}>🛸</button>}
-          {s.huge && <button style={{ ...round(false), opacity: radioReady(s) > 0 ? 0.5 : 1 }} title={radioReady(s) > 0 ? `Рація: скид постачання через ${Math.ceil(radioReady(s))} с` : 'Рація: викликати скид постачання (скрині поруч із загоном)'} onClick={() => { if (callSupply(s)) { sfx('select'); view.current?.syncUnits(); } rerender(); }}>📡</button>}
+          {(() => { const k = s.undo, uu = k && s.units.find(v => v.id === k.id && v.hp > 0); const ok = !!k && !!uu && canAct && `${uu.x},${uu.y},${uu.ap},${uu.ammo},${uu.stance},${uu.overwatch},${s.log.length}` === k.fp; return ok && !pb ? <button style={round(false)} title="Скасувати останній хід" onClick={() => { if (view.current?.undoMove()) { sfx('click'); } rerender(); }}>↶</button> : null; })()}
+          {!pb && <button style={round(s.turning)} title="Повернути бійця" onClick={() => { s.turning = !s.turning; s.aiming = null; rerender(); }}>↻</button>}
+          {s.huge && !pb && <button style={{ ...round(s.aiming === 'drone'), opacity: droneReady(s) > 0 ? 0.5 : 1 }} title={droneReady(s) > 0 ? `Розвідник-дрон: готовий через ${Math.ceil(droneReady(s))} с` : 'Розвідник-дрон: обери точку на карті, 25 секунд видно все в радіусі 24 клітинок'} onClick={() => { if (droneReady(s) > 0) return; s.aiming = s.aiming === 'drone' ? null : 'drone'; rerender(); }}>🛸</button>}
+          {s.huge && !pb && <button style={{ ...round(false), opacity: radioReady(s) > 0 ? 0.5 : 1 }} title={radioReady(s) > 0 ? `Рація: скид постачання через ${Math.ceil(radioReady(s))} с` : 'Рація: викликати скид постачання (скрині поруч із загоном)'} onClick={() => { if (callSupply(s)) { sfx('select'); view.current?.syncUnits(); } rerender(); }}>📡</button>}
           <button style={round(showLog)} title="Журнал бою" onClick={() => setShowLog(!showLog)}>📜</button>
           <button style={round(more)} title="Налаштування" onClick={() => { setMore(!more); setOrdersOpen(false); setInvOpen(false); }}>⚙</button>
         </div>
       </div>
-      <div ref={botRef} style={{ position: 'absolute', left: '50%', bottom: 8, transform: 'translateX(-50%)', display: 'grid', gap: 8, justifyItems: 'center', width: narrow ? `calc(${vw(100)} - 16px)` : nBar ? `min(440px, calc(${vw(100)} - 300px))` : undefined, pointerEvents: 'none' }}>
+      <div ref={botRef} style={{ position: 'absolute', left: '50%', bottom: pb ? (narrow ? 150 : 84) : 8, transform: 'translateX(-50%)', display: 'grid', gap: 8, justifyItems: 'center', width: narrow ? `calc(${vw(100)} - 16px)` : nBar ? `min(440px, calc(${vw(100)} - 300px))` : undefined, pointerEvents: 'none' }}>
         <div style={{ maxWidth: narrow ? vw(34) : ph ? 200 : 420, fontSize: ph ? 9 : 12, textAlign: 'center', textShadow: '0 1px 2px #000', pointerEvents: 'none', maxHeight: ph ? 42 : 64, overflow: 'hidden' }}>
           {s.log.slice(ph ? -1 : -3).map((l, i) => <div key={s.log.length + ':' + i}>{l}</div>)}
         </div>
-        {!fan && narrow && s.rt && !nBar && <div style={{ pointerEvents: 'auto' }}>{rtOrEnd}</div>}
+        {pb ? null : <>{!fan && narrow && s.rt && !nBar && <div style={{ pointerEvents: 'auto' }}>{rtOrEnd}</div>}
         {fan ? <div style={{ pointerEvents: 'auto' }}>{rtOrEnd}</div> : (
           <div style={{ display: phB ? 'grid' : 'flex', gridTemplateColumns: phB ? 'minmax(0,1fr) auto minmax(0,1fr)' : undefined, width: phB ? '100%' : undefined, alignItems: 'flex-end', justifyContent: 'center', gap: phB ? 6 : 14, pointerEvents: 'none' }}>
             <div style={{ display: phB ? 'grid' : 'flex', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, alignItems: 'flex-end', minWidth: 0, ...(!phB && short ? { overflowX: 'auto', width: `calc((${vw(100)} - 160px) / 2)`, flexShrink: 0, pointerEvents: 'auto', paddingBottom: 2 } : {}) /* альбом, класична панель: стрічка з прокруткою, а не за краї екрана */ }}>
@@ -961,8 +1017,9 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
               {nBar && s.rt && <div style={{ display: 'flex', gap: 6, pointerEvents: 'auto', gridColumn: '1 / -1' }}>{rtInv}{rtOrd}</div>}
             </div>
           </div>
-        )}
+        )}</>}
       </div>
+      {pb && s.status === 'playing' && !brief && phoneBar()}
       {fan && (<>
         <div style={{ position: 'absolute', left: 8, bottom: 8, width: 0, height: 0, pointerEvents: 'none' }}>
           <div style={{ position: 'absolute', left: 0, bottom: 0 }}>
