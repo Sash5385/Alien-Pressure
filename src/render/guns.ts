@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { SPEC, type Finish, type GunSpec } from '../game/catalog';
+import { ALIEN_LOOK, alienGun } from './alienGuns';
 
 export type Att = { optic?: boolean; supp?: boolean; mag?: boolean };
 export interface GunBuild { body: string; finish: Finish; len: number; scope?: number; supp?: string; bipod?: boolean; grip?: boolean; light?: boolean; mag?: 'drum' | 'box' }
@@ -12,9 +13,6 @@ const cache = new Map<string, THREE.Object3D>();
 const LEGACY: Record<string, GunBuild> = {
   rifle: { body: 'AssaultRifle_2', finish: 'black', len: 1 }, smg: { body: 'SubmachineGun_2', finish: 'black', len: 1 },
   shotgun: { body: 'Shotgun_1', finish: 'black', len: 1 }, sniper: { body: 'SniperRifle_3', finish: 'black', len: 1, scope: 2 },
-  // зброя прибульців: корпуси з пакета, фіолетовий сплав і світні котушки
-  blaster: { body: 'Pistol_5', finish: 'alien', len: 1.05 }, pulse: { body: 'Bullpup_3', finish: 'alien', len: 1 },
-  laser: { body: 'SniperRifle_5', finish: 'alien', len: 1.08 }, plasma: { body: 'AssaultRifle2_2', finish: 'alien', len: 1, bipod: true, mag: 'drum' },
 };
 export const gunsReady = () => cache.size > 0;
 
@@ -101,6 +99,7 @@ export function buildGun(b: GunBuild): THREE.Object3D | null {
 
 /** Оружие по идентификатору (каталог или старый вид) с накладкой обвеса бойца. */
 export function gunForWeapon(wid: string, att?: Att): THREE.Object3D | null {
+  if (ALIEN_LOOK[wid]) { const px = cache.get(ALIEN_LOOK[wid].proxy); return alienGun(wid, px?.userData.size as number[] | undefined); } // своя модель прибульців
   const sp: GunSpec | undefined = SPEC[wid];
   const b: GunBuild | undefined = sp ? { body: sp.body, finish: sp.finish, len: sp.len, scope: sp.scope, supp: sp.supp, bipod: sp.bipod, grip: sp.grip, light: sp.light, mag: sp.mag } : LEGACY[wid];
   if (!b) return null;
@@ -126,7 +125,7 @@ export function weaponIcon(wid: string): string | null {
     const g = gunForWeapon(wid); if (!g) return null;
     const box = new THREE.Box3().setFromObject(g), sz = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
     const k = 3.1 / Math.max(sz.x, sz.y * 2.2); g.scale.setScalar(k); g.position.set(-ctr.x * k, -ctr.y * k, 0); g.rotation.y = -0.3;
-    g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) (Array.isArray(m.material) ? m.material : [m.material]).forEach(mm => { const s = mm as THREE.MeshStandardMaterial; if (s.color) s.color.multiplyScalar(1.6).lerp(new THREE.Color(0x6a7684), 0.35); if ('metalness' in s) s.metalness = Math.min(s.metalness, 0.15); }); });
+    if (!g.userData.alien) g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) (Array.isArray(m.material) ? m.material : [m.material]).forEach(mm => { const s = mm as THREE.MeshStandardMaterial; if (s.color) s.color.multiplyScalar(1.6).lerp(new THREE.Color(0x6a7684), 0.35); if ('metalness' in s) s.metalness = Math.min(s.metalness, 0.15); }); });
     isc!.add(g); ir.render(isc!, icam!); const url = ir.domElement.toDataURL('image/png'); isc!.remove(g);
     icons.set(wid, url); return url;
   } catch { return null; }
