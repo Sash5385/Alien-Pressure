@@ -71,6 +71,7 @@ export interface Unit {
   falloff: number;
   cut: number; // снижение урона от попадания (броня)
   stance: Stance; // стоя / на колене / лёжа
+  brace?: { x: number; y: number; tx: number; ty: number; st: Stance }; // зброя на сошках: де боєць, на чому стоїть зброя, попередня стійка
   cls: ClassId;
   abilityUsed: number; // применений умения за миссию
   suppressed: boolean; // подавлен: −25% меткости и −1 AP в свой ход

@@ -668,6 +668,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
         addWeaponParts(node, mounted ? 'mounted' : weapon, f, mounted ? { mag: att?.mag } : att);
         const g = node.getObjectByName('gun')?.children[0];
         if (rigL) hold = makeHold(node, f, g?.userData.body ?? weapon, g?.userData.size as number[] | undefined, height, [rigL, rigR]);
+        if (hold) hold.foot = g?.userData.foot as number | undefined;
       }
       if (act) act.stop();
     }

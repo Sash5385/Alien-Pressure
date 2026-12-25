@@ -28,7 +28,7 @@ type Kind = 'long' | 'pistol' | 'tube';
 /** Довжина корпусу в одиницях пакета, для якої рідний розмір вузла підходить: коротші моделі не розтягуємо до повної гвинтівки. */
 const REF: [RegExp, number, number][] = [[/^(Pistol|Revolver)/, 0, 0.8], [/^Submachine/, 4.4, 1.02], [/^Sniper/, 7.2, 0.88], [/^Shotgun/, 0, 0.95], [/^(Assault|Bullpup)/, 5.4, 1]];
 
-export interface Hold { node: THREE.Object3D; kind: Kind; scale: THREE.Vector3; basis: THREE.Quaternion; grip: THREE.Vector3; fore: THREE.Vector3; back: number; h: number; body: string; at: (x: number, y: number) => THREE.Vector3; uv: (v: THREE.Vector3) => [number, number]; len: number; mag?: Mag; ref: [THREE.Object3D, THREE.Quaternion][] }
+export interface Hold { node: THREE.Object3D; kind: Kind; scale: THREE.Vector3; basis: THREE.Quaternion; grip: THREE.Vector3; fore: THREE.Vector3; back: number; h: number; body: string; at: (x: number, y: number) => THREE.Vector3; uv: (v: THREE.Vector3) => [number, number]; len: number; foot?: number; mag?: Mag; ref: [THREE.Object3D, THREE.Quaternion][] }
 interface Frame { ctr: THREE.Vector3; la: 'x' | 'y' | 'z'; ha: 'x' | 'y' | 'z'; mz: number; up: number; len: number }
 
 /** Підготувати хват: викликати, коли модель стоїть у позі «Idle», а зброю вже поставлено на вузол. */
@@ -102,8 +102,8 @@ const F = new THREE.Vector3(), U = new THREE.Vector3(), Z = new THREE.Vector3(),
 const oq = new THREE.Quaternion(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), Mi = new THREE.Matrix4();
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
-/** Що робить боєць: raise 1 — цілиться, 0 — ствол опущено; yaw — поворот до цілі; kick — віддача; free 1 — права рука зайнята (кидок, удар); prone 0..1; reload 0..1 — хід перезаряджання (0 — немає). */
-export interface HoldPose { raise: number; yaw: number; kick: number; free: number; prone: number; reload: number }
+/** Що робить боєць: raise 1 — цілиться, 0 — ствол опущено; yaw — поворот до цілі; kick — віддача; free 1 — права рука зайнята (кидок, удар); prone 0..1; rest 0..1 — сошки стоять на упорі висотою top (світова Y), ahead — як далеко вперед від бійця сошки; reload 0..1 — хід перезаряджання (0 — немає). */
+export interface HoldPose { raise: number; yaw: number; kick: number; free: number; prone: number; reload: number; rest?: number; top?: number; ahead?: number }
 
 export function applyHold(obj: THREE.Object3D, inner: THREE.Object3D, L: ArmRig, R: ArmRig, hd: Hold, p: HoldPose) {
   const own = p.free > 0.01 ? [R.upper.quaternion.clone(), R.lower.quaternion.clone()] : null; // рух руки з анімації
@@ -124,6 +124,12 @@ export function applyHold(obj: THREE.Object3D, inner: THREE.Object3D, L: ArmRig,
   R.upper.getWorldPosition(P);
   T.set(side - p.prone * (pis ? 0.12 : 0.13), down - p.prone * 0.01, 0).multiplyScalar(h).applyQuaternion(oq); P.add(T);
   T.set(Math.sin(yaw * 0.5), Math.sin(pitch) * 0.35, Math.cos(yaw * 0.5)).multiplyScalar((fwd + p.prone * (pis ? 0.06 : 0.14)) * h).applyQuaternion(oq); P.add(T).addScaledVector(F, -p.kick * 0.05 * h);
+  const rest = p.rest ?? 0;
+  if (rest > 0.01) { // сошки: піднімаємо або опускаємо зброю, щоб ніжки стали на упор
+    const ft = hd.at(0.3, hd.foot ?? -0.1).sub(hd.grip).multiply(hd.scale).applyQuaternion(Q).add(P);
+    P.y += Math.max(-0.3 * h, Math.min(0.4 * h, (p.top ?? ft.y) - ft.y)) * rest;
+    inner.getWorldPosition(T); p.ahead = (ft.x - T.x) * F.x + (ft.z - T.z) * F.z;
+  }
   const grip = P.clone();
   // цівка: якщо рука не дістає — береться ближче
   const off = hd.fore.clone().sub(hd.grip).multiply(hd.scale).applyQuaternion(Q);

@@ -36,7 +36,7 @@ export function canSwap(u: Unit) { return !!u.sec && u.ap > 0 && !u.down; }
 export function swapWeapons(s: GameState, u: Unit): boolean {
   if (!canSwap(u)) return false;
   const oldW = u.weapon, oldAmmo = u.ammo, newW = u.sec!, newAmmo = u.secAmmo ?? WEAPONS[newW].ammo;
-  setPrimary(u, newW, newAmmo); u.sec = oldW; u.secAmmo = oldAmmo;
+  setPrimary(u, newW, newAmmo); u.sec = oldW; u.secAmmo = oldAmmo; u.brace = undefined;
   u.ap -= 1; u.overwatch = false;
   log(s, `${u.name} змінює зброю: ${WEAPONS[newW].name}.`);
   return true;

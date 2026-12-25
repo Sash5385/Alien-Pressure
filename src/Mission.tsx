@@ -1,7 +1,7 @@
 import { newRec, recFrame, Replay, type Rec } from './Replay';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { runAlienTurn } from './game/ai';
-import { tickCars, breachTile, setBreach, fireBreach, setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
+import { braceGun, isBraced, restSpot, unbrace, tickCars, breachTile, setBreach, fireBreach, setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
 import { CLASSES } from './game/classes';
 import type { GameState, Unit } from './game/types';
 import { btn, cta, glass, loadUi, saveUi, UI_NAMES, UI_SCALES, VERSION } from './ui';
@@ -454,7 +454,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const leave = () => onExit(s);
 
   const info = sel
-    ? `${sel.name} · HP ${sel.hp}/${sel.maxHp} · ${s.rt ? ((sel.cd ?? 0) > 0 ? `чекає ${(sel.cd ?? 0).toFixed(1)} с` : 'готовий') + (sel.qAct && sel.qLabel ? ` → ${sel.qLabel}` : '') : `AP ${sel.ap}/${sel.maxAp}`} · мораль ${sel.morale} · сили ${Math.round(sel.sta ?? 100)}%${sel.overwatch ? ' · засідка' : ''}${sel.hurt?.length ? ' · поранено: ' + sel.hurt.map(p => PART_NAME[p as BodyPart]).join(', ') : ''}${immobile(sel) ? ' · НЕ РУХАЄТЬСЯ' : ''}${!armsOk(sel) ? ' · НЕ СТРІЛЯЄ' : ''}${sel.bleeding ? ' · кровотеча' : ''}${sel.fracture ? ' · перелом' : ''}${sel.panic ? ' · ПАНІКА' : ''}${sel.down ? ` · ВАЖКО ПОРАНЕНИЙ (${s.rt ? `ще ~${Math.max(1, Math.round(((sel.bleedOut ?? 3) - 1) * TURN_SECS + TURN_SECS - (s.rt.clock - s.rt.pulseAt)))} с` : `${sel.bleedOut ?? 3} ходи`})` : ''}`
+    ? `${sel.name} · HP ${sel.hp}/${sel.maxHp} · ${s.rt ? ((sel.cd ?? 0) > 0 ? `чекає ${(sel.cd ?? 0).toFixed(1)} с` : 'готовий') + (sel.qAct && sel.qLabel ? ` → ${sel.qLabel}` : '') : `AP ${sel.ap}/${sel.maxAp}`} · мораль ${sel.morale} · сили ${Math.round(sel.sta ?? 100)}%${sel.overwatch ? ' · засідка' : ''}${isBraced(s, sel) ? ' · на сошках' : ''}${sel.hurt?.length ? ' · поранено: ' + sel.hurt.map(p => PART_NAME[p as BodyPart]).join(', ') : ''}${immobile(sel) ? ' · НЕ РУХАЄТЬСЯ' : ''}${!armsOk(sel) ? ' · НЕ СТРІЛЯЄ' : ''}${sel.bleeding ? ' · кровотеча' : ''}${sel.fracture ? ' · перелом' : ''}${sel.panic ? ' · ПАНІКА' : ''}${sel.down ? ` · ВАЖКО ПОРАНЕНИЙ (${s.rt ? `ще ~${Math.max(1, Math.round(((sel.bleedOut ?? 3) - 1) * TURN_SECS + TURN_SECS - (s.rt.clock - s.rt.pulseAt)))} с` : `${sel.bleedOut ?? 3} ходи`})` : ''}`
     : 'Обери бійця';
   const cmd = s.units.find(u => u.kind === 'commander' && u.hp > 0);
   const scnGoal = s.scn === 'storm' ? `штурм: ворогів ${living(s, 'alien').filter(a => (a.grp ?? 0) < 500).length}` : (s.scn === 'bomb' ? (s.fuse ? `ВИБУХ ЧЕРЕЗ ${Math.max(0, Math.ceil(s.fuse.at - (s.rt?.clock ?? 0)))} с — геть!` : 'закласти заряд нагорі (⚡ Підірвати біля маяка)') : s.scn === 'counter' ? `снайперів: ${living(s, 'alien').filter(a => a.kind === 'sniper').length}` : s.scn === 'ambush' ? `колона: ${living(s, 'alien').length}` : s.scn === 'raid' ? `ящиків: ${(s.loot ?? []).filter(l => l.raid).length} · ${Math.max(0, Math.ceil((s.raidUntil ?? 0) - (s.rt?.clock ?? 0)))} с` : s.scn === 'escort' ? (s.captives?.every(c => c.saved) ? 'до зеленої зони евакуації!' : 'знайти й звільнити бранця') : s.scn === 'hostage' ? `заручник ${s.captives?.filter(c => c.saved).length ?? 0}/1` : s.scn === 'holdbld' ? `утримання будівлі ${Math.min(s.turnNo, s.holdTurns)}/${s.holdTurns}` : '');
@@ -506,9 +506,16 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const doorNear = sel && s.bldgs ? nearDoor(s, sel) : undefined;
   const nearStash = sel && s.stash ? stashNear(s, sel) : undefined, wpnHere = sel ? weaponHere(s, sel) : undefined;
   const toggleLook = () => { s.lookMode = !s.lookMode; view.current?.syncUnits(); rerender(); };
+  const doBrace = () => { // сошки на ящик або камінь; ціль підказує, з якого боку
+    if (!sel) return;
+    if (isBraced(s, sel)) { unbrace(sel); sfx('select'); view.current?.syncUnits(); rerender(); return; }
+    const at = fireT ? { x: fireT.x, y: fireT.y } : undefined;
+    doQ('Сошки', () => braceGun(s, sel, at));
+  };
   const bigL = it('◉', 'Засідка', '', false, !canOw, overwatch, 'Засідка (overwatch): боєць стоїть і стріляє по ворогу, що потрапив у поле зору');
   const itemsL: Item[] = [
     it('↻', 'Заряд', sel ? `${sel.mags}` : '', false, !canReload, doReload, 'Перезаряджання'),
+    ...(sel && (isBraced(s, sel) || restSpot(s, sel)) ? [it('⩚', 'Сошки', '', isBraced(s, sel), !isBraced(s, sel) && !apOk, doBrace, isBraced(s, sel) ? 'Зброя на упорі: +15% влучності, менша віддача в секторі 45° від упору. Натисни, щоб зняти' : 'Поставити зброю на ящик чи камінь поруч (1 дія): +15% влучності, менша віддача')] : []),
     it('⛏', 'Окіп', '', false, !canDig || !sel, doDig, 'Окіп: укриття з усіх боків, −1 шкоди від вибухів'),
     it('⟲', 'Перекат', '', s.aiming === 'roll', !canRoll, toggleRoll, 'Перекат: 1 AP, до 2 клітинок, швидкий кульбіт, боєць лишається лежачи'),
     it('▤', 'Мішки', `${s.mats ?? 0}`, s.aiming === 'bags', !canBags, toggleBags, 'Мішки з піском: 1 AP і 1 матеріал, півукриття на клітинці до 2 кроків від бійця. Окіп теж коштує 1 матеріал'),
@@ -810,7 +817,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
       ))}
       {(() => { // інтерфейс на карті
         if (uiMode !== 'map' || s.status !== 'playing' || brief) return null;
-        const ORDER = ['Відкрити', 'Виламати', 'Обшук', 'Взяти', 'Підняти', 'Підірвати', 'Пролом', 'Підрив', 'Засідка', 'Заряд', 'Граната', 'Дим', 'Бинт', 'Придуш.', 'Снайп.', 'Лікувати', 'Міна', 'Вміння', 'Окіп', 'Перекат', 'Мішки', 'Зброя', 'Удар', 'Вгору', 'Вниз', 'Підств.', 'Огляд'];
+        const ORDER = ['Відкрити', 'Виламати', 'Обшук', 'Взяти', 'Підняти', 'Підірвати', 'Пролом', 'Підрив', 'Сошки', 'Засідка', 'Заряд', 'Граната', 'Дим', 'Бинт', 'Придуш.', 'Снайп.', 'Лікувати', 'Міна', 'Вміння', 'Окіп', 'Перекат', 'Мішки', 'Зброя', 'Удар', 'Вгору', 'Вниз', 'Підств.', 'Огляд'];
         const all = [bigL, ...itemsL, ...itemsR].filter(i => !i.off).sort((a, b) => (ORDER.indexOf(a.label) < 0 ? 99 : ORDER.indexOf(a.label)) - (ORDER.indexOf(b.label) < 0 ? 99 : ORDER.indexOf(b.label)));
         const radial: RadialItem[] = all.slice(0, 8).map(i => ({ key: i.label, icon: i.icon, label: i.label, sub: i.sub || undefined, on: i.on, title: i.title, click: i.click }));
         const showRadial = !!sel && s.radialOff === false && !s.turning && !s.aiming && !sel.dest && !help && !invOpen && !ordersOpen && radial.length > 0;

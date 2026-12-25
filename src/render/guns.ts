@@ -74,7 +74,7 @@ export function buildGun(b: GunBuild): THREE.Object3D | null {
   const ak = pistol ? 0.55 : 1;
   if (b.supp) add(b.supp, (a, s) => a.position.set(gb.max.x + s[0] / 2 - L * 0.02, by, 0), ak);
   if (b.scope) add('Scope_' + b.scope, (a, s) => a.position.set(L * (pistol ? 0.02 : 0.0), topY + s[1] * 0.45, 0), pistol ? 0.5 : L * 0.17 / 2.1);
-  if (b.bipod) add('Bipod', (a, s) => { a.rotation.y = Math.PI / 2; a.position.set(gb.max.x - L * 0.2, by - s[1] * 0.5 + 0.05, 0); }, L * 0.12 / 1.33);
+  if (b.bipod) add('Bipod', (a, s) => { a.rotation.y = Math.PI / 2; a.position.set(gb.max.x - L * 0.2, by - s[1] * 0.5 + 0.05, 0); root.userData.foot = (by - s[1] + 0.05) / L; }, L * 0.12 / 1.33);
   if (b.grip) add('Grip', (a, s) => a.position.set(gb.max.x - L * 0.27, by - s[1] * 0.5 - 0.02, 0), 0.9);
   if (b.light) add('Flashlight', (a, s) => a.position.set(gb.max.x - L * (pistol ? 0.12 : 0.18), by - s[1] * 0.9, 0), pistol ? 0.75 : 1);
   if (b.mag) { // пулемётный магазин: барабан или короб под ресивером

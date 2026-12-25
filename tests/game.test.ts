@@ -11,6 +11,8 @@ import { canFire, hitChance, hitParts, immobile, living, moveRange, blast, cover
 import { CATALOG } from '../src/game/catalog';
 import { autoPickup, bagOf, dropItem, giveItem, takers } from '../src/game/inventory';
 import { dailyCampaign, finishMission, nameCommander, newCampaign } from '../src/game/campaign';
+import { braceGun, bracedAt, BRACE_AIM, isBraced, restSpot, unbrace, setStance } from '../src/game/combat';
+import { orderMove } from '../src/game/rt';
 import { actOf, FINAL_MISSION } from '../src/game/story';
 
 const soldier = (i: number, extra: Record<string, unknown> = {}) => ({ id: i + 1, name: 'S' + i, weapon: 'a06', armor: 'vest', cls: 'assault', traits: [], perks: [], bio: '', hpLoss: 0, fracture: false, att: [], ...extra });
@@ -251,4 +253,20 @@ test('рюкзак: передати й викласти магазин, гра�
   for (const k of ['mag', 'gren', 'smoke:white'] as const) assert.ok(dropItem(s, b, k));
   assert.equal(s.loot!.length, 3); assert.ok(!dropItem(s, a, 'mag'));
   autoPickup(s, b); assert.deepEqual([b.mags, b.grenades, b.smoke!.white, s.loot!.length], [2, 2, 2, 0]);
+});
+
+test('сошки: упор на ящику дає влучність у секторі, рух і злам знімають', () => {
+  const { s, h, a } = pair(), g = CATALOG.find(c => c.cat === 'rifle' && c.bipod)!, no = CATALOG.find(c => c.cat === 'rifle' && !c.bipod)!;
+  a.x = h.x + 3; h.weapon = g.id; h.ap = 2; h.ammo = 5; h.range = 20; h.aim = 40; h.stance = 'stand'; h.facing = Math.PI / 2; a.stance = 'stand';
+  assert.equal(restSpot(s, h), null); assert.ok(!braceGun(s, h)); // поруч нічого
+  s.cover[h.y][h.x + 1] = 'half'; s.look[h.y][h.x + 1] = 'crate';
+  h.weapon = no.id; assert.equal(restSpot(s, h), null); h.weapon = g.id; // без сошок не можна
+  h.stance = 'kneel'; const before = hitChance(s, h, a)!; h.stance = 'stand';
+  assert.ok(braceGun(s, h, a)); assert.equal(h.ap, 1); assert.equal(h.stance, 'kneel'); assert.ok(isBraced(s, h) && !braceGun(s, h));
+  assert.equal(hitChance(s, h, a), before + BRACE_AIM);
+  assert.ok(bracedAt(s, h, h.x + 4, h.y + 4) && !bracedAt(s, h, h.x + 2, h.y + 4) && !bracedAt(s, h, h.x - 3, h.y));
+  h.rec = 0; shoot(s, h, a); const r1 = h.rec!; unbrace(h); assert.equal(h.stance, 'stand'); h.stance = 'kneel'; h.rec = 0; h.ap = 2; h.ammo = 5; a.hp = a.maxHp; shoot(s, h, a); assert.ok(r1 < h.rec! * 0.5);
+  h.ap = 2; h.stance = 'stand'; assert.ok(braceGun(s, h)); orderMove(h, h.x, h.y + 1); assert.ok(!h.brace && h.stance === 'stand');
+  h.dest = undefined; h.ap = 2; assert.ok(braceGun(s, h)); setStance(s, h, 'stand'); assert.ok(!isBraced(s, h));
+  h.ap = 2; assert.ok(braceGun(s, h)); s.cover[h.y][h.x + 1] = 'none'; assert.ok(!isBraced(s, h)); // ящик зламали
 });

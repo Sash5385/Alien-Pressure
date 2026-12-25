@@ -6,7 +6,7 @@ import { autoPickup, encumbrance, randomWeapon } from './inventory';
 import { wallKey } from '../render/buildings';
 import type { GameState, LaunchKind, Stance, Unit } from './types';
 import { houseType, isWreck } from './types';
-import { catOf } from './catalog';
+import { catOf, SPEC } from './catalog';
 import { smokeTick, thermalAt } from './smoke';
 import { WEAPONS } from './weapons';
 
@@ -109,7 +109,7 @@ function calcHit(s: GameState, a: Unit, t: Unit, reaction: boolean, bonus: numbe
   if (a.ammo <= 0 || a.hp <= 0 || t.hp <= 0 || a.team === t.team) return null;
   const dist = Math.hypot(a.x - t.x, a.y - t.y);
   if (dist > a.range || !los(s, a, t) || !canFire(a)) return null;
-  const cat = catOf(a.weapon);
+  const cat = catOf(a.weapon), onRest = !!a.brace && bracedAt(s, a, t.x, t.y);
   let sum = a.aim; out?.push(['Влучність бійця', a.aim]);
   const add = (l: string, v: number) => { if (v) { v = Math.round(v); sum += v; out?.push([l, v]); } };
   add('Укриття цілі', -coverBonus(s, a, t));
@@ -129,7 +129,8 @@ function calcHit(s: GameState, a: Unit, t: Unit, reaction: boolean, bonus: numbe
   add('Віддача', a.team === 'human' ? -Math.round(a.rec ?? 0) : 0);
   add('Ціль лежить/присіла', -stanceDefense(a, t));
   add(a.stance === 'prone' ? 'Лежачи' : 'З коліна', a.stance === 'kneel' ? 5 : a.stance === 'prone' ? 10 : 0);
-  add(cat === 'mg' ? 'Кулемет: позиція' : 'Пістолет: дистанція', cat === 'mg' ? (a.stance === 'prone' ? 10 : a.stance === 'kneel' ? 4 : -6) : cat === 'pistol' ? (dist <= 3 ? 10 : dist > 7 ? -6 : 0) : 0);
+  add(cat === 'mg' ? 'Кулемет: позиція' : 'Пістолет: дистанція', cat === 'mg' ? (a.stance === 'prone' || onRest ? 10 : a.stance === 'kneel' ? 4 : -6) : cat === 'pistol' ? (dist <= 3 ? 10 : dist > 7 ? -6 : 0) : 0);
+  add('Сошки на упорі', onRest ? BRACE_AIM : 0);
   add('Фланг', a.team === 'human' && isFlanked(s, a, t) ? 10 : 0);
   return sum;
 }
@@ -188,7 +189,7 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
   if (hit && a.team === 'human' && (a.burst ?? 1) >= 4 && Math.hypot(a.x - t.x, a.y - t.y) <= a.falloffFrom) dmg += 1; // плотная очередь вблизи
   if (hit && t.cut > 0) dmg = Math.max(1, dmg - Math.max(0, t.cut - pen)); // пробитие брони
   if (hit && t.team === 'human' && t.hcut && rand(s) * 100 < t.hcut && dmg > 1) dmg -= 1; // каска гасит часть удара
-  if (a.team === 'human') a.rec = Math.min(24, (a.rec ?? 0) + (wd?.recoil ?? 5) * (a.stance === 'prone' ? 0.5 : a.stance === 'kneel' ? 0.75 : 1)); // отдача копится
+  if (a.team === 'human') a.rec = Math.min(24, (a.rec ?? 0) + (wd?.recoil ?? 5) * (a.brace && bracedAt(s, a, t.x, t.y) ? 0.3 : a.stance === 'prone' ? 0.5 : a.stance === 'kneel' ? 0.75 : 1)); // отдача копится
   if (autoReact.on && t.team === 'human' && t.hp > 0 && t.stance === 'stand' && !t.dest && !t.queue?.length && !t.route) { t.stance = 'prone'; t.autoProne = true; log(s, `${t.name} лягає під вогнем.`); } // під вогнем нерухомий боєць одразу лягає (природна реакція)
   const flank = isFlanked(s, a, t);
   const hp0 = t.hp;
@@ -1045,10 +1046,44 @@ export function setStance(s: GameState, u: Unit, st: Stance): boolean {
   const down = STANCE_RANK[st] > STANCE_RANK[cur];
   if (down && u.ap <= 0) return false;
   if (down) u.ap -= 1;
-  u.stance = st;
+  u.stance = st; u.brace = undefined;
   log(s, `${u.name} ${STANCE_NAME[st]}.`);
   return true;
 }
+
+/** Сошки: зброю можна поставити на ящик, камінь, мішки чи криницю поруч. Вгору й убік від упору — сектор 45°. */
+export const BRACE_AIM = 15;
+const BRACE_ON = ['crate', 'rock', 'bags', 'well'], BRACE_COS = Math.cos(Math.PI / 4) - 1e-6;
+export const hasBipod = (u: Unit) => u.team === 'human' && !!SPEC[u.weapon]?.bipod;
+const canRest = (s: GameState, u: Unit, x: number, y: number) => (u.fl ?? 0) === 0 && s.cover[y]?.[x] === 'half' && BRACE_ON.includes(s.look[y][x]) && Math.abs((s.height[y][x] ?? 0) - (s.height[u.y][u.x] ?? 0)) < 0.5;
+/** Зброя зараз стоїть на упорі. */
+export const isBraced = (s: GameState, u: Unit) => { const b = u.brace; return !!b && b.x === u.x && b.y === u.y && u.stance === 'kneel' && !u.down && u.hp > 0 && hasBipod(u) && canRest(s, u, b.tx, b.ty); };
+/** На упорі й ціль у секторі обстрілу. */
+export function bracedAt(s: GameState, u: Unit, x: number, y: number): boolean {
+  if (!isBraced(s, u)) return false;
+  const b = u.brace!, d = Math.hypot(x - u.x, y - u.y);
+  return d > 0 && ((x - u.x) * (b.tx - u.x) + (y - u.y) * (b.ty - u.y)) / d >= BRACE_COS;
+}
+/** Куди поставити зброю: сусідній упор, найближчий до напрямку цілі або погляду. */
+export function restSpot(s: GameState, u: Unit, at?: { x: number; y: number }): { x: number; y: number } | null {
+  if (!hasBipod(u) || u.down) return null;
+  const a = at && (at.x !== u.x || at.y !== u.y) ? Math.atan2(at.x - u.x, at.y - u.y) : u.facing;
+  let best: { x: number; y: number } | null = null, bd = -2;
+  for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { const c = Math.sin(a) * dx + Math.cos(a) * dy; if (c > bd && canRest(s, u, u.x + dx, u.y + dy)) { bd = c; best = { x: u.x + dx, y: u.y + dy }; } }
+  return best;
+}
+/** Поставити зброю на упор: 1 AP, боєць стає навколішки. */
+export function braceGun(s: GameState, u: Unit, at?: { x: number; y: number }): boolean {
+  const r = restSpot(s, u, at);
+  if (!r || u.ap <= 0 || isBraced(s, u)) return false;
+  u.ap -= 1; u.overwatch = false; u.autoProne = false;
+  u.brace = { x: u.x, y: u.y, tx: r.x, ty: r.y, st: u.stance === 'prone' ? 'stand' : u.stance ?? 'stand' }; u.stance = 'kneel';
+  faceToward(u, r.x, r.y);
+  log(s, `${u.name} ставить зброю на ${({ crate: 'ящик', rock: 'камінь', bags: 'мішки', well: 'криницю' } as Record<string, string>)[s.look[r.y][r.x]]}.`);
+  return true;
+}
+/** Зняти зброю з упору: безкоштовно, стійка повертається. */
+export function unbrace(u: Unit) { if (!u.brace) return; if (u.stance === 'kneel') u.stance = u.brace.st; u.brace = undefined; }
 
 /** Рация: сброс снабжения рядом с отрядом (магазины, гранаты, материалы), раз в 90 секунд реального времени. */
 export function radioReady(s: GameState): number {

@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { STEP, carRoll, isWreck, houseType, type GameState, type Unit } from '../game/types';
-import { craterAt, CRATER_MAX, hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
+import { isBraced, bracedAt, unbrace, craterAt, CRATER_MAX, hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
 import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
 import { Particles, collapseDust, explosionFx, fireEmit } from './fx';
 import { DROP_AT, endReload, RELOAD_SECS } from './hold';
@@ -510,6 +510,14 @@ export class GameView {
           const limp = u.stance === 'stand' && hurtN(u, 'leg') > 0 ? (idle ? 0.07 : 0.05 + 0.06 * Math.sin(tt0 * 9 + id)) : 0; // поранена нога: накульгує й хилиться набік
           sp.inner.rotation.z += ((idle ? Math.sin(tt0 * 0.9 + id) * 0.02 : 0) + limp - sp.inner.rotation.z) * (1 - Math.exp(-(limp ? 8 : 4) * dt));
           sp.inner.position.z = -0.5 * k;
+          { // сошки на упорі: боєць підсувається так, щоб зброя лежала на ящику чи камені
+            const q = sp.pose, b = u.brace, on = !!b && idle && rk >= 1 && isBraced(this.state, u) && bracedAt(this.state, u, u.x + Math.sin(u.facing), u.y + Math.cos(u.facing));
+            q.rest = (q.rest ?? 0) + (+on - (q.rest ?? 0)) * (1 - Math.exp(-7 * dt)); if (q.rest < 0.004) q.rest = 0;
+            if (on) q.top = this.restTop(b!.tx, b!.ty, b!.tx - u.x, b!.ty - u.y);
+            const o = (sp.obj.userData.restOff ??= new THREE.Vector2()) as THREE.Vector2;
+            if (on) { const a = q.ahead ?? 0.8, yw = m.rotation.y, wx = (b!.tx - u.x) * 0.76 - Math.sin(yw) * a, wz = (b!.ty - u.y) * 0.76 - Math.cos(yw) * a, l = Math.min(1, 0.45 / Math.max(0.01, Math.hypot(wx, wz))); o.set((wx * Math.cos(yw) - wz * Math.sin(yw)) * l, (wx * Math.sin(yw) + wz * Math.cos(yw)) * l); }
+            sp.inner.position.x = o.x * q.rest; sp.inner.position.z += o.y * q.rest;
+          }
           sp.inner.position.y = 0.16 * k;
           const rc = this.recoil.get(id) ?? 0; // отдача при выстреле
           if (rc > 0) { sp.inner.position.z -= rc * 0.05; sp.inner.position.y += rc * 0.012; this.recoil.set(id, Math.max(0, rc - dt * 9)); }
@@ -626,6 +634,18 @@ export class GameView {
     return (this.state.height[cy]?.[cx] ?? 0) * STEP;
   }
 
+  private restTops = new Map<string, number>();
+  /** Висота верху ящика чи каменя там, де стоятимуть сошки. */
+  private restTop(x: number, y: number, dx: number, dy: number): number {
+    const k = `${x},${y}`, id = `${k},${dx},${dy}`, have = this.restTops.get(id); if (have !== undefined) return have;
+    const o = this.coverMeshes.get(k), g = this.hy(x, y); let top = g + 0.7;
+    if (o) { // найвища точка від ближнього краю до сошок: зброя не провалюється в бортик ящика
+      o.updateMatrixWorld(true); const rc = new THREE.Raycaster(), dn = new THREE.Vector3(0, -1, 0); let m = -Infinity;
+      for (const a of [0.42, 0.32, 0.22]) { rc.set(new THREE.Vector3(x + 0.5 - dx * a, g + 4, y + 0.5 - dy * a), dn); const ht = rc.intersectObject(o, true)[0]; if (ht) m = Math.max(m, ht.point.y); }
+      if (m > -Infinity) top = Math.min(g + 1.1, Math.max(g + 0.3, m));
+    }
+    this.restTops.set(id, top); return top;
+  }
   /** Камень: полное — крупная глыба, половинное — валун. */
   private makeRock(t: 'half' | 'full', x: number, y: number, hash: number): THREE.Object3D {
     const g = new THREE.Group();
@@ -3389,7 +3409,7 @@ void main(){ vec2 off = vec2(0.0);
     else if (sel && sel.ap > 0 && reachable(s, sel.x, sel.y, moveRange(sel)).has(`${x},${y}`)) {
       const before = { id: sel.id, x: sel.x, y: sel.y, ap: sel.ap, stance: sel.stance, overwatch: sel.overwatch, facing: sel.facing };
       const visBefore = s.units.filter(v => v.team === 'alien' && v.hp > 0 && isVisible(s, v)).length;
-      s.busy = true; s.targetId = null; sel.ap -= 1; sel.overwatch = false; if (sel.stance !== 'prone') sel.stance = 'stand'; // лёжа боец ползёт и не встаёт
+      s.busy = true; s.targetId = null; sel.ap -= 1; sel.overwatch = false; unbrace(sel); if (sel.stance !== 'prone') sel.stance = 'stand'; // лёжа боец ползёт и не встаёт
       let shotAt = false;
       for (const [px, py] of findPath(s, sel.x, sel.y, x, y, moveRange(sel))) {
         sel.x = px; sel.y = py; this.stepFx(sel); await this.moved();
