@@ -285,3 +285,19 @@ test('сошки: підвіконня на першому й верхньому
   }
   assert.ok(n >= 3, `вікон: ${n}`); JSON.parse(JSON.stringify(s));
 });
+
+test('зброя прибульців: трофей лише їхній, перезаряджання без магазинів', async () => {
+  const { checkEnd, reload } = await import('../src/game/combat');
+  const { isAlienWeapon, WEAPONS } = await import('../src/game/weapons');
+  const kinds = new Set<string>();
+  for (let seed = 1; seed < 40; seed++) {
+    const s = mission({ rng: seed }); s.loot = [];
+    for (const a of s.units.filter(u => u.team === 'alien')) a.hp = 0;
+    checkEnd(s);
+    for (const l of s.loot) { assert.ok(l.kind !== 'mag' && l.kind !== 'gren' && l.kind !== 'smoke', 'у прибульців немає людських магазинів і гранат'); if (l.kind === 'wpn') { assert.ok(isAlienWeapon(l.w), 'зброя з прибульця — їхня'); kinds.add(l.w!); } }
+  }
+  assert.ok(kinds.size >= 2, 'випадають різні види');
+  const s = mission(), u = s.units.find(v => v.team === 'human')!;
+  u.weapon = 'laser'; u.maxAmmo = WEAPONS.laser.ammo; u.ammo = 0; u.mags = 0; u.ap = 2;
+  assert.ok(reload(s, u)); assert.equal(u.ammo, u.maxAmmo); assert.equal(u.mags, 0);
+});

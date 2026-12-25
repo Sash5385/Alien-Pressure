@@ -7,7 +7,7 @@ import { reinforce } from './mission';
 import { DAY_SECONDS } from './tod';
 import { findPath, reachable } from './pathfinding';
 import type { GameState, Unit } from './types';
-import { WEAPONS } from './weapons';
+import { isAlienWeapon, WEAPONS } from './weapons';
 
 /** Реальний час. 1 AP пошагового режима = CD_PER_AP секунд ожидания; «ход» (волны, кровь, огонь) = TURN_SECS секунд. */
 export const CD_PER_AP = 2.4;
@@ -83,7 +83,7 @@ function fire(s: GameState, u: Unit, t: Unit, hooks: RtHooks, peek = false) {
 function humanThink(s: GameState, u: Unit, hooks: RtHooks) {
   if (u.down || u.panic || u.busyRt || u.hp <= 0) { u.qAct = undefined; return; }
   if (u.qAct) { const f = u.qAct; u.qAct = undefined; u.qLabel = undefined; f(); return; } // дія з черги — раніше за автовогонь
-  if (u.ammo <= 0 && u.mags > 0 && !launcher(u)) { reload(s, u); return; }
+  if (u.ammo <= 0 && (u.mags > 0 || isAlienWeapon(u.weapon)) && !launcher(u)) { reload(s, u); return; }
   const t = u.atk !== undefined ? s.units.find(v => v.id === u.atk && v.hp > 0) : undefined;
   if (u.atk !== undefined && !t) u.atk = undefined;
   if (t && !launcher(u)) {

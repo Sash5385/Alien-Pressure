@@ -26,7 +26,7 @@ import { type BagItem, bagOf, bagUsed, canSwap, capOf, dropItem, encumbrance, lo
 import { loadModels } from './render/models';
 import { isMuted, setMuted, sfx } from './audio';
 import { BIOME_NAME } from './game/difficulty';
-import { ARMORS, WEAPONS } from './game/weapons';
+import { ARMORS, isAlienWeapon, WEAPONS } from './game/weapons';
 
 /** Мінікарта: рельеф, укрытия, туман войны, бойцы и видимые пришельцы; клик — перенос камеры. */
 function Minimap({ s, narrow, onPick }: { s: GameState; narrow: boolean; onPick: (x: number, y: number) => void }) {
@@ -392,7 +392,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
     rerender();
   };
 
-  const canReload = canAct && !!sel && sel.ap > 0 && sel.ammo < sel.maxAmmo && sel.mags > 0;
+  const canReload = canAct && !!sel && sel.ap > 0 && sel.ammo < sel.maxAmmo && (sel.mags > 0 || isAlienWeapon(sel.weapon));
   const doReload = () => {
     if (!canReload || !sel) return;
     reload(s, sel);
@@ -515,7 +515,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   };
   const bigL = it('◉', 'Засідка', '', false, !canOw, overwatch, 'Засідка (overwatch): боєць стоїть і стріляє по ворогу, що потрапив у поле зору');
   const itemsL: Item[] = [
-    it('↻', 'Заряд', sel ? `${sel.mags}` : '', false, !canReload, doReload, 'Перезаряджання'),
+    it('↻', 'Заряд', sel ? (isAlienWeapon(sel.weapon) ? '⚡' : `${sel.mags}`) : '', false, !canReload, doReload, 'Перезаряджання'),
     ...(sel && (isBraced(s, sel) || restSpot(s, sel)) ? [it('⩚', 'Сошки', '', isBraced(s, sel), !isBraced(s, sel) && !apOk, doBrace, isBraced(s, sel) ? 'Зброя на упорі: +15% влучності, менша віддача в секторі 45° від упору. Натисни, щоб зняти' : 'Поставити зброю на ящик, камінь чи підвіконня поруч (1 дія): +15% влучності, менша віддача')] : []),
     it('⛏', 'Окіп', '', false, !canDig || !sel, doDig, 'Окіп: укриття з усіх боків, −1 шкоди від вибухів'),
     it('⟲', 'Перекат', '', s.aiming === 'roll', !canRoll, toggleRoll, 'Перекат: 1 AP, до 2 клітинок, швидкий кульбіт, боєць лишається лежачи'),

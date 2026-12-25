@@ -17,6 +17,7 @@ export interface WeaponDef {
   pen?: number; // пробитие брони: снижает защиту цели
   recoil?: number; // отдача: каждый выстрел подряд снижает меткость
   noise?: number; // радиус слышимости выстрела, клеток
+  alien?: boolean; // зброя прибульців: енергетична, сама перезаряджається (магазини не потрібні), лише трофей
 }
 
 import { CATALOG, specDesc } from './catalog';
@@ -28,7 +29,14 @@ const BASE: Record<string, WeaponDef> = {
   launcher: { kg: 7.5, name: 'Гранатомет', desc: 'Граната по видимій точці: дальність 3–13, вибух радіусом 1,5, 2 заряди, хід −1', aim: 60, dmg: [0, 0], ammo: 2, range: 13, burst: 1, falloffFrom: 99, falloff: 0, move: -1, cost: 8, launch: 'launcher' },
   mortar: { kg: 12, name: 'Міномет', desc: 'Навісом по будь-якій дослідженій клітинці без лінії вогню: дальність 7–24, радіус 2, 2 AP, 3 міни, хід −2', aim: 60, dmg: [0, 0], ammo: 3, range: 24, burst: 1, falloffFrom: 99, falloff: 0, move: -2, cost: 10, launch: 'mortar' },
   ags: { kg: 14, name: 'АГС', desc: 'Станковий автоматичний гранатомет: 2 AP, залп із трьох гранат із розкидом, радіус 1, 6 гранат, хід −2', aim: 60, dmg: [0, 0], ammo: 6, range: 14, burst: 3, falloffFrom: 99, falloff: 0, move: -2, cost: 12, launch: 'ags' },
+  // зброя прибульців: трофеї з убитих, магазини не потрібні — батарея відновлюється при перезаряджанні
+  blaster: { kg: 1.3, name: 'Бластер', desc: 'Зброя прибульців: енергетичний пістолет, пробиття +1, перезаряджання без магазинів', aim: 76, dmg: [2, 4], ammo: 7, range: 10, burst: 1, falloffFrom: 5, falloff: 3, move: 1, cost: 99, alien: true, pen: 1, recoil: 2, noise: 12 },
+  pulse: { kg: 3.4, name: 'Імпульсна гвинтівка', desc: 'Зброя прибульців: черга з 3 імпульсів, пробиття +1, перезаряджання без магазинів', aim: 74, dmg: [2, 4], ammo: 8, range: 14, burst: 3, falloffFrom: 7, falloff: 3, move: 0, cost: 99, alien: true, pen: 1, recoil: 3, noise: 16 },
+  laser: { kg: 4.4, name: 'Лазерна гвинтівка', desc: 'Зброя прибульців: точний промінь на 20 клітинок без віддачі, пробиття +2, перезаряджання без магазинів', aim: 82, dmg: [3, 5], ammo: 4, range: 20, burst: 1, falloffFrom: 12, falloff: 1, move: -1, cost: 99, alien: true, pen: 2, recoil: 1, noise: 10 },
+  plasma: { kg: 8.5, name: 'Плазмовий кулемет', desc: 'Зброя прибульців: черга з 4 згустків плазми, шкода 3–5, пробиття +2, хід −1, перезаряджання без магазинів', aim: 66, dmg: [3, 5], ammo: 12, range: 12, burst: 4, falloffFrom: 6, falloff: 3, move: -1, cost: 99, alien: true, pen: 2, recoil: 5, noise: 24 },
 };
+export const ALIEN_WEAPONS = ['blaster', 'pulse', 'laser', 'plasma'] as const;
+export const isAlienWeapon = (id?: string) => !!id && !!BASE[id]?.alien;
 
 /** Базовые 7 видов и каталог из 100 (пистолеты, автоматы, винтовки, пулемёты). */
 export const WEAPONS: Record<WeaponId, WeaponDef> = {

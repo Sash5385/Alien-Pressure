@@ -1,20 +1,20 @@
 import { useState } from 'react';
 import { CAT_NAME, CATALOG, SPEC, traitOf, type Cat } from './game/catalog';
-import { WEAPONS } from './game/weapons';
+import { ALIEN_WEAPONS, WEAPONS } from './game/weapons';
 import type { Campaign } from './game/campaign';
 import type { Soldier, WeaponId } from './game/types';
 import { weaponIcon } from './render/models';
 import { btn, glass } from './hud';
 const panel = { ...glass, borderRadius: 18, padding: 14 };
 
-const TABS: { k: 'base' | Cat; name: string }[] = [{ k: 'base', name: 'Базові' }, { k: 'pistol', name: CAT_NAME.pistol }, { k: 'auto', name: CAT_NAME.auto }, { k: 'rifle', name: CAT_NAME.rifle }, { k: 'mg', name: CAT_NAME.mg }];
+const TABS: { k: 'base' | 'alien' | Cat; name: string }[] = [{ k: 'base', name: 'Базові' }, { k: 'alien', name: '👽 Прибульців' }, { k: 'pistol', name: CAT_NAME.pistol }, { k: 'auto', name: CAT_NAME.auto }, { k: 'rifle', name: CAT_NAME.rifle }, { k: 'mg', name: CAT_NAME.mg }];
 
 /** Арсенал: вкладки по видах, картки з іконками й характеристиками; вибір основної/запасної зброї та відкриття за трофеї. */
 export function Arsenal({ c, soldier, mode, onPick, onBuy, onClose }: {
   c: Campaign; soldier: Soldier; mode: 'weapon' | 'sec'; onPick: (id: WeaponId | undefined) => void; onBuy: (id: WeaponId) => void; onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'base' | Cat>(SPEC[soldier.weapon]?.cat ?? 'base');
-  const ids: WeaponId[] = tab === 'base' ? (Object.keys(WEAPONS) as WeaponId[]).filter(i => !SPEC[i]) : CATALOG.filter(g => g.cat === tab).map(g => g.id);
+  const [tab, setTab] = useState<'base' | 'alien' | Cat>(SPEC[soldier.weapon]?.cat ?? (WEAPONS[soldier.weapon]?.alien ? 'alien' : 'base'));
+  const ids: WeaponId[] = tab === 'alien' ? [...ALIEN_WEAPONS] : tab === 'base' ? (Object.keys(WEAPONS) as WeaponId[]).filter(i => !SPEC[i] && !WEAPONS[i].alien) : CATALOG.filter(g => g.cat === tab).map(g => g.id);
   const sorted = [...ids].sort((a, b) => WEAPONS[a].cost - WEAPONS[b].cost);
   const owned = (id: WeaponId) => c.weapons.includes(id) || WEAPONS[id].cost === 0;
   const cur = mode === 'weapon' ? soldier.weapon : soldier.sec;
@@ -38,12 +38,13 @@ export function Arsenal({ c, soldier, mode, onPick, onBuy, onClose }: {
               <div key={id} style={{ ...panel, padding: 8, display: 'grid', gap: 3, justifyItems: 'center', textAlign: 'center', background: on ? '#ffe14d' : '#fff', opacity: have ? 1 : 0.75 }} title={w.desc}>
                 {ic ? <img src={ic} alt="" style={{ width: '100%', height: 84, objectFit: 'contain', filter: 'none' }} /> : <div style={{ height: 64, fontSize: 30 }}>🔫</div>}
                 <b style={{ fontSize: 13 }}>{w.name}</b>
-                <span style={{ fontSize: 10, opacity: 0.7 }}>{sp ? `${sp.caliber} · ${sp.finish}${sp.scope ? ' · приціл' : ''}${sp.supp ? ' · глушник' : ''}${sp.bipod ? ' · сошки' : ''}` : 'базова'}</span>
+                <span style={{ fontSize: 10, opacity: 0.7 }}>{sp ? `${sp.caliber} · ${sp.finish}${sp.scope ? ' · приціл' : ''}${sp.supp ? ' · глушник' : ''}${sp.bipod ? ' · сошки' : ''}` : w.alien ? 'енергія · без магазинів' : 'базова'}</span>
                 <span style={{ fontSize: 11 }}>🎯{w.aim} · 💥{w.dmg[0]}–{w.dmg[1]} · ▮{w.ammo} · ↔{w.falloffFrom}/{w.range} · {w.kg} кг</span>
                 {traitOf(id) && <span style={{ fontSize: 11, fontWeight: 800, color: '#c2410c' }} title={traitOf(id)!.desc}>★ {traitOf(id)!.name}: {traitOf(id)!.desc}</span>}
                 <span style={{ fontSize: 10, opacity: 0.8 }}>{w.burst > 1 ? `⋯ черга ${w.burst} · ` : ''}↩ віддача {w.recoil ?? 5} · 🔊 шум {w.noise ?? 22}{(w.pen ?? 0) > 0 ? ` · 🛡 пробиття +${w.pen}` : ''}</span>
                 {have
                   ? <button style={{ ...btn(on), padding: '3px 10px', fontSize: 12 }} onClick={() => onPick(id)}>{on ? '✓ Обрано' : 'Обрати'}</button>
+                  : w.alien ? <span style={{ fontSize: 11, fontWeight: 800, color: '#6b3fb5' }}>Знайди в бою: підбери з убитого прибульця</span>
                   : <button style={{ ...btn(false), padding: '3px 10px', fontSize: 12, opacity: c.scrap >= w.cost ? 1 : 0.5 }} onClick={() => onBuy(id)}>🔓 Відкрити ({w.cost})</button>}
               </div>
             );

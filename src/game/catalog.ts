@@ -1,7 +1,7 @@
 // Каталог из 100 единиц стрелкового оружия: 25 пистолетов, 25 автоматов, 25 винтовок, 25 пулемётов.
 // Каждое — своя модель из пакета, покрытие, обвес и характеристики (детерминированно из номера).
 export type Cat = 'pistol' | 'auto' | 'rifle' | 'mg';
-export type Finish = 'black' | 'tan' | 'olive' | 'steel' | 'wood' | 'navy' | 'sand' | 'gold';
+export type Finish = 'black' | 'tan' | 'olive' | 'steel' | 'wood' | 'navy' | 'sand' | 'gold' | 'alien';
 export interface GunSpec {
   id: string; cat: Cat; name: string; caliber: string; body: string; finish: Finish; len: number; // len — множитель длины
   trait?: string; scope?: 1 | 2 | 3; supp?: 'Silencer_1' | 'Silencer_2' | 'Silencer_3' | 'Silencer_Short' | 'Silencer_long'; bipod?: boolean; grip?: boolean; light?: boolean; mag?: 'drum' | 'box';
@@ -104,7 +104,7 @@ export const catOf = (id: string): Cat | null => SPEC[id]?.cat ?? null;
 /** Описание для интерфейса. */
 export const specDesc = (g: GunSpec) => { const tr = TRAITS.find(t => t.id === g.trait); return `${CAT_NAME[g.cat].slice(0, -1)}, ${g.caliber}: влучність ${g.stats.aim}, шкода ${g.stats.dmg[0]}–${g.stats.dmg[1]}, ${g.stats.ammo} набоїв, черга ${g.stats.burst}, прицільна дальність ${g.stats.falloffFrom}, макс. ${g.stats.range}, ${g.stats.kg} кг${tr ? `. ${tr.name}: ${tr.desc}` : ''}${g.stats.burst >= 4 ? '. Щільна черга: +1 шкоди впритул' : ''}.`; };
 
-const BASE_NODE: Record<string, string> = { rifle: 'AK', smg: 'SMG', shotgun: 'Shotgun', sniper: 'Sniper', launcher: 'RocketLauncher', mortar: 'MORTAR', ags: 'AGS' };
+const BASE_NODE: Record<string, string> = { blaster: 'Pistol', pulse: 'AK', laser: 'Sniper', plasma: 'AK', rifle: 'AK', smg: 'SMG', shotgun: 'Shotgun', sniper: 'Sniper', launcher: 'RocketLauncher', mortar: 'MORTAR', ags: 'AGS' };
 /** Узел оружия в модели бойца, который заменяется (задаёт позу и хват). */
 export function nodeOf(id: string): string {
   if (BASE_NODE[id]) return BASE_NODE[id];

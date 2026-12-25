@@ -12,6 +12,9 @@ const cache = new Map<string, THREE.Object3D>();
 const LEGACY: Record<string, GunBuild> = {
   rifle: { body: 'AssaultRifle_2', finish: 'black', len: 1 }, smg: { body: 'SubmachineGun_2', finish: 'black', len: 1 },
   shotgun: { body: 'Shotgun_1', finish: 'black', len: 1 }, sniper: { body: 'SniperRifle_3', finish: 'black', len: 1, scope: 2 },
+  // зброя прибульців: корпуси з пакета, фіолетовий сплав і світні котушки
+  blaster: { body: 'Pistol_5', finish: 'alien', len: 1.05 }, pulse: { body: 'Bullpup_3', finish: 'alien', len: 1 },
+  laser: { body: 'SniperRifle_5', finish: 'alien', len: 1.08 }, plasma: { body: 'AssaultRifle2_2', finish: 'alien', len: 1, bipod: true, mag: 'drum' },
 };
 export const gunsReady = () => cache.size > 0;
 
@@ -40,7 +43,7 @@ export function rawGun(name: string): THREE.Object3D | null {
 
 const FIN: Record<Finish, { metal?: number; wood?: number; metalness?: number; rough?: number; all?: boolean }> = {
   black: {}, tan: { metal: 0x8a7448 }, olive: { metal: 0x4c5634 }, sand: { metal: 0xb39b6a }, navy: { metal: 0x2b3a5c },
-  steel: { metal: 0xa4aab2, metalness: 0.9, rough: 0.28 }, wood: { wood: 0xb06c36 }, gold: { metal: 0xd9ac3c, wood: 0xd9ac3c, metalness: 0.55, rough: 0.32, all: true },
+  steel: { metal: 0xa4aab2, metalness: 0.9, rough: 0.28 }, alien: { metal: 0x3a3352, wood: 0x2a2440, metalness: 0.75, rough: 0.25, all: true }, wood: { wood: 0xb06c36 }, gold: { metal: 0xd9ac3c, wood: 0xd9ac3c, metalness: 0.55, rough: 0.32, all: true },
 };
 function paint(g: THREE.Object3D, f: Finish) {
   const fin = FIN[f];
@@ -56,6 +59,7 @@ function paint(g: THREE.Object3D, f: Finish) {
   });
 }
 
+const GLOW: Record<string, number> = { Pistol_5: 0x6cf0ff, Bullpup_3: 0x5ff6d8, SniperRifle_5: 0xff4f6e, AssaultRifle2_2: 0xb07bff }; // колір енергії: бластер блакитний, імпульсна бірюзова, лазер червоний, плазма фіолетова
 const built = new Map<string, GunBuild>(), inst = new Map<string, THREE.Object3D>();
 /** Собранное оружие по описанию. userData.size — габарит корпуса (длина по X), ствол вдоль +X, центр корпуса в начале. */
 export function buildGun(b: GunBuild): THREE.Object3D | null {
@@ -82,6 +86,13 @@ export function buildGun(b: GunBuild): THREE.Object3D | null {
     const m = b.mag === 'drum' ? new THREE.Mesh(new THREE.CylinderGeometry(L * 0.075, L * 0.075, 0.16, 20).rotateX(Math.PI / 2), dm) : new THREE.Mesh(new THREE.BoxGeometry(L * 0.15, L * 0.11, 0.22), dm);
     m.position.set(L * 0.04, gb.min.y - (b.mag === 'drum' ? L * 0.02 : L * 0.04), 0); m.castShadow = true; root.add(m);
     const belt = new THREE.Mesh(new THREE.BoxGeometry(L * 0.1, 0.04, 0.05), new THREE.MeshStandardMaterial({ color: 0x8a6b2a, metalness: 0.7, roughness: 0.4 })); belt.position.set(L * 0.04, gb.min.y + L * 0.02, -0.02); root.add(belt);
+  }
+  if (b.finish === 'alien') { // світні котушки вздовж ствола, смуга над ресивером і жерло
+    const glow = new THREE.MeshBasicMaterial({ color: GLOW[b.body] ?? 0x5ff6d8 }), r = Math.max(0.035, H * 0.16);
+    for (let i = 0; i < (pistol ? 2 : 3); i++) { const c = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.22, 6, 14).rotateY(Math.PI / 2), glow); c.position.set(gb.max.x - L * (0.08 + i * 0.09), by, 0); root.add(c); }
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(L * 0.35, 0.012, 0.022), glow); strip.position.set(-L * 0.05, topY + 0.004, 0); root.add(strip);
+    const muz = new THREE.Mesh(new THREE.SphereGeometry(r * 0.55, 8, 6), glow); muz.position.set(gb.max.x + r * 0.2, by, 0); root.add(muz);
+    root.userData.glow = glow.color.getHex();
   }
   root.userData.size = [L, H, sz[2]]; root.userData.body = b.body;
   built.set(key, b); inst.set(key, root);

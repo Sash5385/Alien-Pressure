@@ -39,6 +39,8 @@ import { bldgAt, coverAt, flOf } from '../game/floors';
 import { encumbrance } from '../game/inventory';
 import { SMOKE, throwSmokeKind, type SmokeId } from '../game/smoke';
 import { lootModel } from './lootModels';
+import { isAlienWeapon } from '../game/weapons';
+const ALIEN_GLOW: Record<string, number> = { blaster: 0x6cf0ff, pulse: 0x5ff6d8, laser: 0xff4f6e, plasma: 0xb07bff };
 import { nodeOf } from '../game/catalog';
 
 let TS = 1; // масштаб времени (реальный режим: ×0.5 / ×1)
@@ -2501,7 +2503,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   private dropMag(sp: Spawned, u: Unit, k0: number, k1: number) {
     const m = sp.hold?.mag, w = sp.rigL?.wrist; if (!m || !w || !sp.obj.visible) return;
     const at = (t: number) => k0 < t && k1 >= t;
-    if (at(DROP_AT) && !m.shells) this.litter.magazine(w.getWorldPosition(new THREE.Vector3()), catOf(u.weapon) !== 'pistol' && u.weapon !== 'smg', this.floorY(u));
+    if (at(DROP_AT) && !m.shells && !isAlienWeapon(u.weapon)) this.litter.magazine(w.getWorldPosition(new THREE.Vector3()), catOf(u.weapon) !== 'pistol' && u.weapon !== 'smg', this.floorY(u));
     if (at(0.15) && SPEC[u.weapon]?.body.startsWith('Revolver')) this.litter.dump(sp.rigR!.wrist.getWorldPosition(new THREE.Vector3()), 6, this.floorY(u));
   }
 
@@ -3076,12 +3078,13 @@ void main(){ vec2 off = vec2(0.0);
   /** Один патрон: вспышка, летящая пуля и попадание/рикошет. */
   private async fireRound(from: THREE.Vector3, to: THREE.Vector3, delayMs: number, hit: boolean, last: boolean, human: boolean, variant?: string, by?: Unit) {
     if (delayMs) await sleep(delayMs);
-    { const pan = this.panOf(from.x, from.z); if (variant) sfx('shot', { variant, pan }); else sfx(human ? 'shot' : 'alienShot', { pan }); } // постріл чути з його боку
+    const aw = human && by && isAlienWeapon(by.weapon) ? ALIEN_GLOW[by.weapon] : 0; // боєць стріляє трофейною зброєю прибульців: енергетичний промінь
+    { const pan = this.panOf(from.x, from.z); if (variant && !aw) sfx('shot', { variant, pan }); else sfx(human && !aw ? 'shot' : 'alienShot', { pan }); } // постріл чути з його боку
     this.muzzleFlash(from);
-    if (human && by) this.casing(by, from, to);
+    if (human && by && !aw) this.casing(by, from, to);
     const imp = hit ? null : this.impact(from, to); // промах летить далі — у стіну чи укриття
     if (imp) to = imp.p;
-    const bullet = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.6), new THREE.MeshBasicMaterial({ color: human ? 0xffe9a8 : 0x9dff7a })); // трасер: люди — жовтий, прибульці — зелений
+    const bullet = new THREE.Mesh(new THREE.BoxGeometry(aw ? 0.04 : 0.025, aw ? 0.04 : 0.025, aw ? 0.9 : 0.6), new THREE.MeshBasicMaterial({ color: aw || (human ? 0xffe9a8 : 0x9dff7a) })); // трофейна зброя — колір її енергії // трасер: люди — жовтий, прибульці — зелений
     bullet.position.copy(from);
     bullet.lookAt(to);
     this.scene.add(bullet);

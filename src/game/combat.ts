@@ -8,7 +8,7 @@ import type { GameState, LaunchKind, Stance, Unit } from './types';
 import { houseType, isWreck } from './types';
 import { catOf, SPEC } from './catalog';
 import { smokeTick, thermalAt } from './smoke';
-import { WEAPONS } from './weapons';
+import { isAlienWeapon, WEAPONS } from './weapons';
 
 export interface ShotResult {
   attackerId: number;
@@ -275,14 +275,10 @@ function lootTick(s: GameState) {
     if (a.hp > 0 || a.looted) continue;
     if (a.team === 'alien') {
       a.looted = true;
-      if (rand(s) < 0.55) {
-        const r = rand(s);
-        s.loot.push(r < 0.12 ? { x: a.x, y: a.y, kind: 'smoke', n: 1, sm: (['white', 'dense', 'red', 'green', 'violet', 'wp'] as const)[Math.floor(rand(s) * 6)] } : { x: a.x, y: a.y, kind: r < 0.4 ? 'mag' : r < 0.65 ? 'gren' : r < 0.82 ? 'mat' : 'kit', n: 1 });
-      }
-      if (rand(s) < (a.kind === 'sniper' || a.kind === 'heavy' || a.kind === 'commander' ? 0.35 : 0.2)) { // оружие пришельца
-        const cat = a.kind === 'sniper' ? 'rifle' : a.kind === 'heavy' ? 'mg' : a.kind === 'commander' ? 'pistol' : 'auto';
-        const dr = randomWeapon(s, a.kind === 'commander', cat); dr.ammo = Math.max(1, Math.ceil(WEAPONS[dr.w].ammo * 0.6));
-        s.loot.push({ x: a.x, y: a.y, ...dr });
+      if (rand(s) < 0.3) s.loot.push({ x: a.x, y: a.y, kind: rand(s) < 0.6 ? 'mat' : 'kit', n: 1 }); // уламки броні (матеріали) або їхня аптечка; людських магазинів і гранат у прибульців немає
+      if (rand(s) < (a.kind === 'sniper' || a.kind === 'heavy' || a.kind === 'commander' ? 0.45 : 0.3)) { // власна зброя прибульця: бластер, імпульсна, лазер, плазма
+        const w = a.kind === 'sniper' ? 'laser' : a.kind === 'heavy' ? 'plasma' : a.kind === 'commander' || a.kind === 'psi' ? 'blaster' : 'pulse';
+        s.loot.push({ x: a.x, y: a.y, kind: 'wpn', n: 1, w, ammo: Math.max(1, Math.ceil(WEAPONS[w].ammo * 0.6)) });
       }
     } else { // снаряжение павшего бойца остаётся на теле
       a.looted = true;
@@ -592,10 +588,11 @@ export const isVisible = (s: GameState, u: Unit) => u.team === 'human' || u.id =
 
 /** Перезаряджання: 1 AP; у людей тратит запасной магазин. */
 export function reload(s: GameState, u: Unit): boolean {
-  if (u.ap <= 0 || u.maxAmmo <= 0 || u.ammo >= u.maxAmmo || (u.team === 'human' && u.mags <= 0)) return false;
+  const cell = isAlienWeapon(u.weapon); // зброя прибульців: батарея сама відновлюється
+  if (u.ap <= 0 || u.maxAmmo <= 0 || u.ammo >= u.maxAmmo || (u.team === 'human' && u.mags <= 0 && !cell)) return false;
   u.ap -= 1;
   u.ammo = u.maxAmmo;
-  if (u.team === 'human') u.mags -= 1;
+  if (u.team === 'human' && !cell) u.mags -= 1;
   u.overwatch = false;
   log(s, `${u.name} перезаряджається.`);
   return true;
