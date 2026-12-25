@@ -11,11 +11,12 @@ export type BuildingSpec = {
   damage?: number; // 0..1 — доля выбитых стен/окон наверху
   seed?: number;
   door?: 'closed' | 'open' | 'broken'; // состояние входной двери
+  open?: string[]; // відчинені вікна (зброя на підвіконні): 'этаж+сторона+номер'
   broken?: string[]; rev?: number; // пробитые стены ('этаж+сторона+номер') и счётчик перестройки
   sunk?: number; // скільки верхніх поверхів уже обвалилося
   id?: number; x?: number; y?: number; // положение на карте (клетки)
 };
-export type BuildingObj = THREE.Group & { userData: { floors: THREE.Group[]; roof: THREE.Group | null; storey: number; inner?: THREE.Mesh[] } };
+export type BuildingObj = THREE.Group & { userData: { floors: THREE.Group[]; roof: THREE.Group | null; storey: number; open?: number; inner?: THREE.Mesh[] } };
 
 export const STOREY = 1.5; // высота этажа в клетках
 const T = 0.4; // толщина наружной стены (половина клетки)
@@ -112,6 +113,7 @@ export function cellKind(sp: BuildingSpec, side: Side, idx: number, f: number): 
   return r > 0.93 && f === 0 && side !== 'F' ? 'solid' : 'window';
 }
 
+export const isOpen = (sp: BuildingSpec, side: Side, idx: number, f: number) => !!sp.open?.includes(`${f}${side}${idx}`);
 /** Плоская целая крыша: на неё можно подняться по лестнице; парапет — полуукрытие. */
 export const roofAccess = (sp: BuildingSpec) => sp.roof === 'flat' && (sp.damage ?? 0) < 0.6 && !sp.sunk;
 /** Наивысший уровень: этаж (floors-1) или крыша (floors). */
@@ -201,6 +203,7 @@ export function buildBuilding(spec: BuildingSpec): BuildingObj {
       }
       else {
         F(ox0, oy0, ox1, oy0 + fr); F(ox0, oy1 - fr, ox1, oy1); F(ox0, oy0, ox0 + fr, oy1); F(ox1 - fr, oy0, ox1, oy1);
+        if (isOpen(spec, side, idx, f)) continue; // стулки відчинено — їх малює фасад
         const cx = cc, cy = (oy0 + oy1) / 2;
         F(cx - fr / 2, oy0, cx + fr / 2, oy1); void cy;
         const q = (p: number, y: number) => axis === 'x' ? [p, y, mid] : [mid, y, p];

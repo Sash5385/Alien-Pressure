@@ -1,7 +1,7 @@
 // Деталі міських будинків: лиштви, підвіконня, карнизи, русти, цоколь, ґанок, ринви, плющ, кондиціонери, черепиця з мансардами.
 // Будується окремо від стін (buildings.ts) і лише для ближчих будинків — здалеку лишається проста модель.
 import * as THREE from 'three';
-import { cellKind, hh, STOREY as H, type BuildingObj, type BuildingSpec, type Side } from './buildings';
+import { isOpen, cellKind, hh, STOREY as H, type BuildingObj, type BuildingSpec, type Side } from './buildings';
 import { Bld, finish } from './cottage';
 
 export const ROOF_PAL = [0x9a4a32, 0x5b6068, 0x74492f, 0x4a5a4c];
@@ -33,14 +33,17 @@ export function* addFacade(b: BuildingObj, sp: BuildingSpec, mat: THREE.Material
         }
         const oy = y0 + 0.55, oh = 0.57;
         for (const s of [-1, 1]) { p(0.045, oh, 0.035, c + s * 0.278, oy, -0.155, paint); if (st !== 'concrete') p(0.065, oh, 0.035, c + s * 0.332, oy, 0.012, stone); }
-        p(0.55, 0.045, 0.035, c, oy, -0.155, paint); p(0.55, 0.045, 0.035, c, oy + oh - 0.045, -0.155, paint); p(0.03, oh, 0.035, c, oy, -0.155, paint); p(0.55, 0.026, 0.035, c, oy + oh * 0.64, -0.155, paint);
+        p(0.55, 0.045, 0.035, c, oy, -0.155, paint); p(0.55, 0.045, 0.035, c, oy + oh - 0.045, -0.155, paint);
+        const op = isOpen(sp, side, i, f);
+        if (op) for (const s of [-1, 1]) { const x = c + s * 0.29; p(0.025, 0.04, 0.27, x, oy, 0.13, paint); p(0.025, 0.04, 0.27, x, oy + oh - 0.05, 0.13, paint); p(0.025, 0.026, 0.27, x, oy + oh * 0.64, 0.13, paint); for (const o of [0.01, 0.25]) p(0.025, oh - 0.01, 0.03, x, oy, o, paint); } // стулки розчинено надвір
+        else { p(0.03, oh, 0.035, c, oy, -0.155, paint); p(0.55, 0.026, 0.035, c, oy + oh * 0.64, -0.155, paint); }
         p(0.76, 0.045, 0.13, c, oy - 0.045, 0.04, stone); // підвіконня
         if (st !== 'concrete') { p(0.8, 0.085, 0.05, c, oy + oh, 0.015, stone); if (st === 'brick') p(0.1, 0.12, 0.07, c, oy + oh - 0.01, 0.02, stone); else p(0.86, 0.03, 0.1, c, oy + oh + 0.085, 0.04, stone); }
         if (shut) for (const s of [-1, 1]) p(0.13, oh, 0.025, c + s * 0.432, oy, 0.02, shut, 3);
-        if (r(1) < 0.7) for (const s of [-1, 1]) p(0.12 + r(2) * 0.08, oh - 0.06, 0.012, c + s * 0.2, oy + 0.03, -0.24, curt); // фіранки
+        if (r(1) < 0.7 && !op) for (const s of [-1, 1]) p(0.12 + r(2) * 0.08, oh - 0.06, 0.012, c + s * 0.2, oy + 0.03, -0.24, curt); // фіранки
         const bal = side === 'F' && f >= 1 && (i + f) % 3 === 1;
         if (bal) { for (let j = 0; j < 7; j++) p(0.02, 0.3, 0.02, c - 0.36 + j * 0.12, y0 + 0.1, 0.385, 0x2c2622); if (r(4) < 0.5) { p(0.5, 0.012, 0.012, c, y0 + 0.62, 0.34, 0xcccccc); for (let j = 0; j < 3; j++) p(0.12, 0.17, 0.008, c - 0.16 + j * 0.16, y0 + 0.45, 0.34, [0xe8e4dc, 0x6a8cae, 0xc86a58, 0xd8b84a][Math.floor(r(5 + j) * 4)]); } } // перила й білизна
-        else if (st !== 'concrete' && r(3) < 0.22) { p(0.56, 0.1, 0.13, c, oy - 0.03, 0.12, 0x7a4a30); for (let j = 0; j < 9; j++) p(0.07, 0.06 + r(20 + j) * 0.06, 0.06, c - 0.24 + j * 0.06, oy + 0.06, 0.09 + r(30 + j) * 0.07, j % 2 ? 0x4c7a30 : [0xd8486a, 0xe8b03a, 0xe4dce4][Math.floor(r(40 + j) * 3)], 9, 0, r(50 + j) * 2); }
+        else if (st !== 'concrete' && r(3) < 0.22 && !op) { p(0.56, 0.1, 0.13, c, oy - 0.03, 0.12, 0x7a4a30); for (let j = 0; j < 9; j++) p(0.07, 0.06 + r(20 + j) * 0.06, 0.06, c - 0.24 + j * 0.06, oy + 0.06, 0.09 + r(30 + j) * 0.07, j % 2 ? 0x4c7a30 : [0xd8486a, 0xe8b03a, 0xe4dce4][Math.floor(r(40 + j) * 3)], 9, 0, r(50 + j) * 2); }
         else if (side !== 'F' && !gable && r(6) < 0.2) { p(0.36, 0.25, 0.17, c - 0.02, oy - 0.36, 0.1, 0xc8c8c0); p(0.2, 0.19, 0.01, c - 0.07, oy - 0.33, 0.188, 0x3a3c3e); p(0.03, 0.03, 0.2, c - 0.14, oy - 0.39, 0.1, 0x4a4a4a); p(0.03, 0.03, 0.2, c + 0.1, oy - 0.39, 0.1, 0x4a4a4a); } // кондиціонер
       }
       if (f === 0) { // цоколь; біля дверей — розрив

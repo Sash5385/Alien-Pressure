@@ -3,7 +3,7 @@ import { bldgAt, coverAt, flOf, sagBuilding } from './floors';
 import { nightAmount } from './tod';
 import { openDoorAt } from './doors';
 import { autoPickup, encumbrance, randomWeapon } from './inventory';
-import { wallKey } from '../render/buildings';
+import { cellKind, partX, wallKey } from '../render/buildings';
 import type { GameState, LaunchKind, Stance, Unit } from './types';
 import { houseType, isWreck } from './types';
 import { catOf, SPEC } from './catalog';
@@ -1051,11 +1051,19 @@ export function setStance(s: GameState, u: Unit, st: Stance): boolean {
   return true;
 }
 
-/** Сошки: зброю можна поставити на ящик, камінь, мішки чи криницю поруч. Вгору й убік від упору — сектор 45°. */
+/** Сошки: зброю можна поставити на ящик, камінь, мішки, криницю чи підвіконня поруч. Вгору й убік від упору — сектор 45°. */
 export const BRACE_AIM = 15;
 const BRACE_ON = ['crate', 'rock', 'bags', 'well'], BRACE_COS = Math.cos(Math.PI / 4) - 1e-6;
 export const hasBipod = (u: Unit) => u.team === 'human' && !!SPEC[u.weapon]?.bipod;
-const canRest = (s: GameState, u: Unit, x: number, y: number) => (u.fl ?? 0) === 0 && s.cover[y]?.[x] === 'half' && BRACE_ON.includes(s.look[y][x]) && Math.abs((s.height[y][x] ?? 0) - (s.height[u.y][u.x] ?? 0)) < 0.5;
+/** Вікно в цій клітинці стіни (на поверсі бійця, прямо перед ним): ключ для списку відчинених. */
+export function sillKey(s: GameState, u: Unit, x: number, y: number): string | null {
+  const bi = bldgAt(s, x, y), f = flOf(u); if (bi < 0) return null;
+  const sp = s.bldgs![bi], k = f < sp.floors ? wallKey(sp, x - sp.x!, y - sp.y!) : null;
+  if (!k || cellKind(sp, k.side, k.idx, f) !== 'window' || (k.side === 'F' || k.side === 'B' ? u.x !== x : u.y !== y)) return null;
+  if ((k.side === 'F' || k.side === 'B') && k.idx === partX(sp)) return null; // у це вікно впирається перегородка
+  return `${f}${k.side}${k.idx}`;
+}
+const canRest = (s: GameState, u: Unit, x: number, y: number) => !!sillKey(s, u, x, y) || (u.fl ?? 0) === 0 && s.cover[y]?.[x] === 'half' && BRACE_ON.includes(s.look[y][x]) && Math.abs((s.height[y][x] ?? 0) - (s.height[u.y][u.x] ?? 0)) < 0.5;
 /** Зброя зараз стоїть на упорі. */
 export const isBraced = (s: GameState, u: Unit) => { const b = u.brace; return !!b && b.x === u.x && b.y === u.y && u.stance === 'kneel' && !u.down && u.hp > 0 && hasBipod(u) && canRest(s, u, b.tx, b.ty); };
 /** На упорі й ціль у секторі обстрілу. */
@@ -1079,7 +1087,9 @@ export function braceGun(s: GameState, u: Unit, at?: { x: number; y: number }): 
   u.ap -= 1; u.overwatch = false; u.autoProne = false;
   u.brace = { x: u.x, y: u.y, tx: r.x, ty: r.y, st: u.stance === 'prone' ? 'stand' : u.stance ?? 'stand' }; u.stance = 'kneel';
   faceToward(u, r.x, r.y);
-  log(s, `${u.name} ставить зброю на ${({ crate: 'ящик', rock: 'камінь', bags: 'мішки', well: 'криницю' } as Record<string, string>)[s.look[r.y][r.x]]}.`);
+  const w = sillKey(s, u, r.x, r.y);
+  if (w) { const sp = s.bldgs![bldgAt(s, r.x, r.y)]; if (!sp.open?.includes(w)) { (sp.open ??= []).push(w); sp.rev = (sp.rev ?? 0) + 1; } } // вікно лишається відчиненим
+  log(s, `${u.name} ставить зброю на ${w ? 'підвіконня' : ({ crate: 'ящик', rock: 'камінь', bags: 'мішки', well: 'криницю' } as Record<string, string>)[s.look[r.y][r.x]]}.`);
   return true;
 }
 /** Зняти зброю з упору: безкоштовно, стійка повертається. */

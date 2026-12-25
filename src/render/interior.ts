@@ -1,7 +1,7 @@
 // Інтер'єр міських будинків: шпалери, панелі, килими, кухня, спальня, вітальня. Будується лише для поверху, який зараз відкрито,
 // і стоїть у клітинках стін (там ніхто не ходить), тож на бій не впливає.
 import * as THREE from 'three';
-import { cellKind, hh, STOREY as H, partX, type BuildingSpec, type Side } from './buildings';
+import { isOpen, cellKind, hh, STOREY as H, partX, type BuildingSpec, type Side } from './buildings';
 import { Bld, finish } from './cottage';
 
 const T = 0.4, FLOOR = 0.1;
@@ -37,6 +37,7 @@ export function buildInterior(sp: BuildingSpec, f: number, mat: THREE.Material):
       if (ruined || k === 'door' || la < 0.55 || (side === 'L' && i < 3) || (side === 'B' && i <= (px >= 0 ? px : w - 2) - 1 && room !== 'kitchen')) { if (side === 'B' && k === 'solid' && r(2) < 0.5) p(0.3, 0.24, 0.02, a, 0.8, 0.02, 0x5a4028); continue; } // біля лівої й задньої стін уже стоять ліжко та шафа
       const win = k === 'window', q = r(3), cl = CLOTH[Math.floor(r(4) * 4)];
       if (win) { for (const s of [-1, 1]) p(0.13, 0.86, 0.03, c + s * 0.38, 0.34, 0.06, cl, 0, s * 0.02); p(0.98, 0.025, 0.025, c, 1.2, 0.07, 0x4a3420); } // штори
+      if (win && isOpen(sp, side, i, f)) continue; // біля відчиненого вікна стоїть стрілець: меблів немає
       if (room === 'kitchen') {
         if (side === 'B' && fb && i <= 2 && px < 0) continue;
         p(la, 0.42, 0.34, a, 0, 0.18, q < 0.3 ? 0xe8e8e2 : 0x9ab0a4); p(la + 0.01, 0.03, 0.38, a, 0.42, 0.19, 0x5a4a3c, 3); p(0.012, 0.36, 0.01, a, 0.03, 0.354, 0x4a5a52); for (const s of [-1, 1]) p(0.08, 0.02, 0.02, a + s * 0.12, 0.34, 0.365, 0xb8b8b0);

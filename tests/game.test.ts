@@ -2,7 +2,7 @@
 import { runAlienTurn } from '../src/game/ai';
 import { carRoll, isWreck } from '../src/game/types';
 import { bldgAt, coverAt, sagBuilding, sagLimit } from '../src/game/floors';
-import { footprint, maxLevel, tileCover } from '../src/render/buildings';
+import { cellKind, footprint, maxLevel, tileCover } from '../src/render/buildings';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMission } from '../src/game/mission';
@@ -269,4 +269,19 @@ test('сошки: упор на ящику дає влучність у сект
   h.ap = 2; h.stance = 'stand'; assert.ok(braceGun(s, h)); orderMove(h, h.x, h.y + 1); assert.ok(!h.brace && h.stance === 'stand');
   h.dest = undefined; h.ap = 2; assert.ok(braceGun(s, h)); setStance(s, h, 'stand'); assert.ok(!isBraced(s, h));
   h.ap = 2; assert.ok(braceGun(s, h)); s.cover[h.y][h.x + 1] = 'none'; assert.ok(!isBraced(s, h)); // ящик зламали
+});
+
+test('сошки: підвіконня на першому й верхньому поверсі, пробоїна знімає', () => {
+  const s = mission({ objective: 'storm', size: 96 }), g = CATALOG.find(c => c.cat === 'mg')!, h = living(s, 'human')[0]; h.weapon = g.id; let n = 0;
+  for (const sp of s.bldgs!) for (const f of [0, 1]) {
+    if (f >= sp.floors) continue;
+    for (let i = 1; i < sp.w - 1; i++) {
+      if (cellKind(sp, 'B', i, f) !== 'window' || tileCover(sp, i, 1, f) !== 'none') continue;
+      const x = sp.x! + i, y = sp.y!; Object.assign(h, { x, y: y + 1, fl: f, ap: 2, stance: 'stand', brace: undefined, facing: Math.PI });
+      assert.deepEqual(restSpot(s, h), { x, y }); assert.ok(braceGun(s, h)); assert.ok(isBraced(s, h) && bracedAt(s, h, x, y - 5) && !bracedAt(s, h, x, y + 5));
+      assert.ok(sp.open!.includes(`${f}B${i}`)); const rev = sp.rev; unbrace(h); h.ap = 2; assert.ok(braceGun(s, h)); assert.equal(sp.rev, rev); // вікно вже відчинене
+      (sp.broken ??= []).push(`${f}B${i}`); assert.ok(!isBraced(s, h)); sp.broken.pop(); n++; break;
+    }
+  }
+  assert.ok(n >= 3, `вікон: ${n}`); JSON.parse(JSON.stringify(s));
 });

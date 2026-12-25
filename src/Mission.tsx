@@ -515,7 +515,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const bigL = it('◉', 'Засідка', '', false, !canOw, overwatch, 'Засідка (overwatch): боєць стоїть і стріляє по ворогу, що потрапив у поле зору');
   const itemsL: Item[] = [
     it('↻', 'Заряд', sel ? `${sel.mags}` : '', false, !canReload, doReload, 'Перезаряджання'),
-    ...(sel && (isBraced(s, sel) || restSpot(s, sel)) ? [it('⩚', 'Сошки', '', isBraced(s, sel), !isBraced(s, sel) && !apOk, doBrace, isBraced(s, sel) ? 'Зброя на упорі: +15% влучності, менша віддача в секторі 45° від упору. Натисни, щоб зняти' : 'Поставити зброю на ящик чи камінь поруч (1 дія): +15% влучності, менша віддача')] : []),
+    ...(sel && (isBraced(s, sel) || restSpot(s, sel)) ? [it('⩚', 'Сошки', '', isBraced(s, sel), !isBraced(s, sel) && !apOk, doBrace, isBraced(s, sel) ? 'Зброя на упорі: +15% влучності, менша віддача в секторі 45° від упору. Натисни, щоб зняти' : 'Поставити зброю на ящик, камінь чи підвіконня поруч (1 дія): +15% влучності, менша віддача')] : []),
     it('⛏', 'Окіп', '', false, !canDig || !sel, doDig, 'Окіп: укриття з усіх боків, −1 шкоди від вибухів'),
     it('⟲', 'Перекат', '', s.aiming === 'roll', !canRoll, toggleRoll, 'Перекат: 1 AP, до 2 клітинок, швидкий кульбіт, боєць лишається лежачи'),
     it('▤', 'Мішки', `${s.mats ?? 0}`, s.aiming === 'bags', !canBags, toggleBags, 'Мішки з піском: 1 AP і 1 матеріал, півукриття на клітинці до 2 кроків від бійця. Окіп теж коштує 1 матеріал'),

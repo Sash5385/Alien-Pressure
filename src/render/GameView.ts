@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { STEP, carRoll, isWreck, houseType, type GameState, type Unit } from '../game/types';
-import { isBraced, bracedAt, unbrace, craterAt, CRATER_MAX, hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
+import { sillKey, isBraced, bracedAt, unbrace, craterAt, CRATER_MAX, hurtN, launchDrone, buildBags, canBuildBags, alienReactions, barrelAt, BLAST, canLaunch, launch, LAUNCH, type GrenadeResult, canThrow, selfBlast, slowMul, checkEnd, coverSource, faceToward, hitChance, isFlanked, peekTile, isVisible, los, moveRange, throwGrenade, updateVision, type ShotResult } from '../game/combat';
 import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audio';
 import { Particles, collapseDust, explosionFx, fireEmit } from './fx';
 import { DROP_AT, endReload, RELOAD_SECS } from './hold';
@@ -513,9 +513,10 @@ export class GameView {
           { // сошки на упорі: боєць підсувається так, щоб зброя лежала на ящику чи камені
             const q = sp.pose, b = u.brace, on = !!b && idle && rk >= 1 && isBraced(this.state, u) && bracedAt(this.state, u, u.x + Math.sin(u.facing), u.y + Math.cos(u.facing));
             q.rest = (q.rest ?? 0) + (+on - (q.rest ?? 0)) * (1 - Math.exp(-7 * dt)); if (q.rest < 0.004) q.rest = 0;
-            if (on) q.top = this.restTop(b!.tx, b!.ty, b!.tx - u.x, b!.ty - u.y);
+            const sill = on && !!sillKey(this.state, u, b!.tx, b!.ty), inside = sill && this.state.bidx![u.y * this.state.size + u.x] === this.state.bidx![b!.ty * this.state.size + b!.tx], ah = !sill ? 0.76 : inside ? 1.2 : 0.62; // стіна біля зовнішнього краю клітинки
+            if (on) q.top = sill ? this.sillTop(b!.tx, b!.ty, u.fl ?? 0) : this.restTop(b!.tx, b!.ty, b!.tx - u.x, b!.ty - u.y);
             const o = (sp.obj.userData.restOff ??= new THREE.Vector2()) as THREE.Vector2;
-            if (on) { const a = q.ahead ?? 0.8, yw = m.rotation.y, wx = (b!.tx - u.x) * 0.76 - Math.sin(yw) * a, wz = (b!.ty - u.y) * 0.76 - Math.cos(yw) * a, l = Math.min(1, 0.45 / Math.max(0.01, Math.hypot(wx, wz))); o.set((wx * Math.cos(yw) - wz * Math.sin(yw)) * l, (wx * Math.sin(yw) + wz * Math.cos(yw)) * l); }
+            if (on) { const a = q.ahead ?? 0.8, yw = m.rotation.y, wx = (b!.tx - u.x) * ah - Math.sin(yw) * a, wz = (b!.ty - u.y) * ah - Math.cos(yw) * a, l = Math.min(1, (sill ? 0.8 : 0.45) / Math.max(0.01, Math.hypot(wx, wz))); o.set((wx * Math.cos(yw) - wz * Math.sin(yw)) * l, (wx * Math.sin(yw) + wz * Math.cos(yw)) * l); }
             sp.inner.position.x = o.x * q.rest; sp.inner.position.z += o.y * q.rest;
           }
           sp.inner.position.y = 0.16 * k;
@@ -634,6 +635,8 @@ export class GameView {
     return (this.state.height[cy]?.[cx] ?? 0) * STEP;
   }
 
+  /** Висота підвіконня (світова Y). */
+  private sillTop(x: number, y: number, f: number): number { const sp = this.state.bldgs![this.state.bidx![y * this.state.size + x] - 1]; return this.hy(sp.x! + (sp.w >> 1), sp.y! + (sp.d >> 1)) + f * STOREY + 0.56; }
   private restTops = new Map<string, number>();
   /** Висота верху ящика чи каменя там, де стоятимуть сошки. */
   private restTop(x: number, y: number, dx: number, dy: number): number {
@@ -1159,10 +1162,10 @@ export class GameView {
     const s = this.state, who = s.units.filter(u => u.hp > 0 && (u.team === 'human' || isVisible(s, u)));
     const sel = s.units.find(u => u.id === s.selectedId && u.hp > 0);
     for (const ch of this.chunks.values()) for (const e of ch.blds) {
-      if ((e.sp.rev ?? 0) !== e.rev && (performance.now() - this.boomT < 2500 || performance.now() - (this.revT.get(e.sp) ?? (this.revT.set(e.sp, performance.now()), Infinity)) > 2500)) { // стену пробили: перестраиваем модель (коли снаряд уже долетів)
+      if ((e.sp.rev ?? 0) !== e.rev && ((e.sp.open?.length ?? 0) !== (e.b.userData.open ?? 0) || performance.now() - this.boomT < 2500 || performance.now() - (this.revT.get(e.sp) ?? (this.revT.set(e.sp, performance.now()), Infinity)) > 2500)) { // стену пробили: перестраиваем модель (коли снаряд уже долетів)
         this.revT.delete(e.sp); if (e.sp.floors < e.b.userData.floors.length) this.sinkFloor(e.b, e.w, e.d);
         this.scene.remove(e.b); e.b.traverse(o => (o as THREE.Mesh).geometry?.dispose());
-        const nb = buildBuilding(e.sp); nb.position.copy(e.b.position); this.scene.add(nb); e.b = nb; e.rev = e.sp.rev ?? 0; if (e.fac) { for (const _ of e.fac = this.facade(e)) void _; nb.userData.on = true; }
+        const nb = buildBuilding(e.sp); nb.position.copy(e.b.position); nb.userData.open = e.sp.open?.length ?? 0; this.scene.add(nb); e.b = nb; e.rev = e.sp.rev ?? 0; if (e.fac) { for (const _ of e.fac = this.facade(e)) void _; nb.userData.on = true; }
       }
       const inb = (u: Unit) => u.x >= e.x && u.x < e.x + e.w && u.y >= e.y && u.y < e.y + e.d;
       const occ = who.filter(inb);
@@ -1222,7 +1225,7 @@ export class GameView {
         mesh.receiveShadow = true; this.groundGroup.add(mesh);
         const ob = this.buildChunkObjects(cx, cz);
         const blds = (this.bldgByChunk.get(k) ?? []).map(sp => {
-          const b = buildBuilding(sp); b.position.set(sp.x!, this.hy(sp.x! + (sp.w >> 1), sp.y! + (sp.d >> 1)), sp.y!); this.scene.add(b);
+          const b = buildBuilding(sp); b.userData.open = sp.open?.length ?? 0; b.position.set(sp.x!, this.hy(sp.x! + (sp.w >> 1), sp.y! + (sp.d >> 1)), sp.y!); this.scene.add(b);
           return { b, x: sp.x!, y: sp.y!, w: sp.w, d: sp.d, sp, rev: sp.rev ?? 0 };
         });
         const roads: THREE.Mesh[] = (this.roadByChunk.get(k) ?? []).map(r => {
