@@ -204,11 +204,11 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
   }
   // під вогнем у відкритому місці — спершу в укриття, з якого ще видно ціль, і лише потім стріляємо
   if (options.length && !st.covered && !u.static && (u.fl ?? 0) === 0 && u.ap >= 2 && !hasCover(s, u.x, u.y) && !trenchAt(s, u.x, u.y) && u.kind !== 'psi') {
-    let bestC: [number, number] | null = null, bc = Infinity;
+    let bestC: [number, number] | null = null, bc = Infinity; const ghost = { ...u };
     for (const k of reachable(s, u.x, u.y, Math.min(moveRange(u), 4)).keys()) {
       const [x, y] = k.split(',').map(Number);
       if ((x === u.x && y === u.y) || carDanger(s, x, y) || (!hasCover(s, x, y) && !craterAt(s, x, y))) continue;
-      const ghost = { ...u, x, y };
+      ghost.x = x; ghost.y = y;
       const seen = humans.filter(t => score(s, ghost, t) !== null).length;
       if (!seen) continue; // з укриття має лишатися лінія вогню
       const expo = humans.reduce((n, t) => n + (!t.down && hitChance(s, t, ghost) !== null ? 1 : 0), 0);
@@ -259,15 +259,16 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
   const n = g?.members.length ?? 1, R = u.kind === 'sniper' ? 10 : 6;
   let px = 0, py = 0;
   if (foc && n >= 2) { const th = Math.atan2(cy - foc.y, cx - foc.x) + ((idx / (n - 1)) - 0.5) * Math.PI * 0.9; px = foc.x + Math.cos(th) * R; py = foc.y + Math.sin(th) * R; }
+  const ghost = { ...u }; // одна копія на всі клітинки
   for (const k of reachable(s, u.x, u.y, moveRange(u)).keys()) {
     const [x, y] = k.split(',').map(Number);
     if (x === u.x && y === u.y) continue;
-    const ghost = { ...u, x, y };
+    ghost.x = x; ghost.y = y;
     const nearT = Math.min(...H.map(t => Math.hypot(t.x - x, t.y - y)));
     const seen = H.some(t => score(s, ghost, t) !== null);
-    const flank = H.some(t => hitChance(s, ghost, t) !== null && isFlanked(s, ghost, t));
+    const flank = idx % 2 === 1 && seen && H.some(t => hitChance(s, ghost, t) !== null && isFlanked(s, ghost, t));
     const cov = hasCover(s, x, y);
-    const sc = ideal(u, nearT) - (seen ? 3 : 0) - (cov ? (bound ? 3.5 : 1.5) : 0) - (flank && idx % 2 === 1 ? 2.5 : 0) - s.height[y][x] * (u.kind === 'sniper' ? 1.5 : 0.7) - (trenchAt(s, x, y) ? 2 : !cov && craterAt(s, x, y) ? 1 : 0) - (near < 16 && (u.kind === 'trooper' || u.kind === 'heavy') && bldgAt(s, x, y) >= 0 ? 2 : 0); // здания — укрытие и позиция у окон
+    const sc = ideal(u, nearT) - (seen ? 3 : 0) - (cov ? (bound ? 3.5 : 1.5) : 0) - (flank ? 2.5 : 0) - s.height[y][x] * (u.kind === 'sniper' ? 1.5 : 0.7) - (trenchAt(s, x, y) ? 2 : !cov && craterAt(s, x, y) ? 1 : 0) - (near < 16 && (u.kind === 'trooper' || u.kind === 'heavy') && bldgAt(s, x, y) >= 0 ? 2 : 0); // здания — укрытие и позиция у окон
     const sc2 = sc + (carDanger(s, x, y) ? 9 : 0) + (foc && n >= 2 ? 0.25 * Math.hypot(x - px, y - py) : 0);
     cands.push({ p: [x, y], sc: sc2 });
   }
@@ -314,12 +315,13 @@ function shoot2(s: GameState, u: Unit, t: Unit): ShotResult {
 function retreatSpot(s: GameState, u: Unit, humans: Unit[]): [number, number] | null {
   if (!humans.length) return null;
   const here = Math.min(...humans.map(t => Math.hypot(t.x - u.x, t.y - u.y)));
-  let best: [number, number] | null = null, bs = -Infinity;
+  let best: [number, number] | null = null, bs = -Infinity; const gh = { ...u };
   for (const k of reachable(s, u.x, u.y, moveRange(u)).keys()) {
     const [x, y] = k.split(',').map(Number);
     const d = Math.min(...humans.map(t => Math.hypot(t.x - x, t.y - y)));
     if (d < here + 1.5) continue;
-    const sc = d + (hasCover(s, x, y) ? 3 : 0) - Math.hypot(x - u.homeX, y - u.homeY) * 0.15 + (humans.some(t => hitChance(s, { ...u, x, y }, t) !== null) ? -2 : 1);
+    gh.x = x; gh.y = y;
+    const sc = d + (hasCover(s, x, y) ? 3 : 0) - Math.hypot(x - u.homeX, y - u.homeY) * 0.15 + (humans.some(t => hitChance(s, gh, t) !== null) ? -2 : 1);
     if (sc > bs) { bs = sc; best = [x, y]; }
   }
   return best;
