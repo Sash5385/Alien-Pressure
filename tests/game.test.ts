@@ -11,7 +11,7 @@ import { canFire, hitChance, hitParts, immobile, living, moveRange, blast, cover
 import { CATALOG } from '../src/game/catalog';
 import { autoPickup, bagOf, dropItem, giveItem, takers } from '../src/game/inventory';
 import { dailyCampaign, finishMission, nameCommander, newCampaign } from '../src/game/campaign';
-import { braceGun, bracedAt, BRACE_AIM, isBraced, restSpot, unbrace, setStance } from '../src/game/combat';
+import { braceGun, bracedAt, BRACE_AIM, isBraced, peekTile, restSpot, unbrace, setStance } from '../src/game/combat';
 import { orderMove } from '../src/game/rt';
 import { actOf, FINAL_MISSION } from '../src/game/story';
 
@@ -378,4 +378,43 @@ test('огляд: пропуск зайвих перерахунків дає т
       assert.deepEqual(s.vis, c.vis, `крок ${i}`);
     }
   }
+});
+
+const aiHooks = (o: Record<string, unknown> = {}) => ({ moved: async () => {}, shot: async () => {}, blast: async () => {}, alerted: () => {}, ...o }) as never;
+/** Рівне порожнє поле без будівель; прибулець уже на сторожі. */
+const field = () => { const s = mission(); for (let y = 0; y < s.size; y++) for (let x = 0; x < s.size; x++) { s.cover[y][x] = 'none'; s.look[y][x] = ''; s.terrain[y][x] = 'ground'; s.height[y][x] = 0; } s.houses = []; s.trenches = []; s.mines = [];
+  const h = living(s, 'human')[0], a = living(s, 'alien').find(u => u.kind === 'trooper')!; s.units = [h, a]; Object.assign(a, { alert: true, dormant: false, grp: undefined, grenades: 0 }); return { s, h, a }; };
+
+test('ШІ: обходить довгу стіну, а не тупцює перед нею', async () => {
+  const { s, h, a } = field(); h.x = 22; h.y = 40; a.x = 22; a.y = 12;
+  for (let x = 4; x <= 40; x++) { s.cover[22][x] = 'full'; s.look[22][x] = 'rock'; } for (let y = 12; y < 22; y++) for (const x of [4, 40]) { s.cover[y][x] = 'full'; s.look[y][x] = 'rock'; } // «кишеня»: вихід лише назад
+  h.overwatch = false; for (let t = 0; t < 40 && a.y <= 22; t++) { await runAlienTurn(s, aiHooks()); h.hp = h.maxHp; s.status = 'playing'; s.turnNo++; }
+  assert.ok(a.y > 22, `лишився на ${a.x},${a.y}`);
+});
+
+test('ШІ: дві істоти не стають в одну клітинку, хоч шлях перекрили на ходу', async () => {
+  const { s, h, a } = field(), b = { ...a, id: 9001, hp: 6, dormant: true }; h.x = 22; h.y = 40; a.x = 22; a.y = 8; b.x = 1; b.y = 1; s.units.push(b); let n = 0, both = false;
+  for (let y = 4; y < 36; y++) for (const x of [21, 23]) s.cover[y][x] = 'full'; // коридор: іти можна лише прямо
+  await runAlienTurn(s, aiHooks({ moved: async () => { if (a.x === b.x && a.y === b.y) both = true; if (n++) return; // інший прибулець заступає наступну клітинку
+    b.x = a.x; b.y = a.y + 1; } }));
+  assert.ok(n > 0); assert.ok(!both);
+});
+
+test('ШІ: граната — лише туди, де дістане бійця; окоп не з матеріалів загону', async () => {
+  const s = mission({ objective: 'storm', size: 96 }), sp = s.bldgs!.find(b => b.floors >= 2)!, [h] = living(s, 'human'), a = living(s, 'alien').find(u => u.kind === 'trooper')!; s.units = [h, a];
+  const spot = (f: number) => { for (let y = 1; y < sp.d - 1; y++) for (let x = 1; x < sp.w - 1; x++) if (tileCover(sp, x, y, f) === 'none') return [sp.x! + x, sp.y! + y]; throw new Error('немає місця'); };
+  const throws = async (fl: number) => { let n = 0, miss = 0; for (let i = 0; i < 60; i++) { [h.x, h.y] = spot(fl); Object.assign(h, { fl, hp: 60, maxHp: 60, down: false, overwatch: false }); Object.assign(a, { x: sp.x! + 1, y: sp.y! - 2, fl: 0, hp: a.maxHp, alert: true, dormant: false, grenades: 1, ammo: 0, maxAmmo: 0, hurt: [], grp: undefined }); s.status = 'playing';
+    await runAlienTurn(s, aiHooks({ blast: async (r: { hits: { id: number }[]; thrown?: boolean }) => { if (r.thrown) { n++; if (!r.hits.some(q => q.id === h.id)) miss++; } } })); } return [n, miss]; };
+  assert.equal((await throws(1))[0], 0); // знадвору на другий поверх не докинути — не марнує
+  const [n, miss] = await throws(0); assert.ok(n > 0); assert.equal(miss, 0);
+  const f = field(); Object.assign(f.a, { grp: 1, retreatUntil: 99 }); f.h.x = 2; f.h.y = 2; f.a.x = 40; f.a.y = 40; f.s.mats = 4; await runAlienTurn(f.s, aiHooks()); assert.equal(f.s.trenches.length, 1); assert.equal(f.s.mats, 4);
+});
+
+test('стрейф нагорі: не крізь стіну свого поверху й не за межі будинку', () => {
+  const s = mission({ objective: 'storm', size: 96 }), [h] = living(s, 'human'), a = living(s, 'alien')[0]; s.units = [h, a]; h.range = 30; h.ammo = 9; let n = 0;
+  for (const [bi, sp] of s.bldgs!.entries()) { if (sp.floors < 2) continue;
+    for (let i = 1; i < sp.w - 1; i++) { s.cover[sp.y!][sp.x! + i] = 'none'; } // стіну першого поверху знесено, другий цілий
+    for (let i = 1; i < sp.w - 1; i++) { if (tileCover(sp, i, 1, 1) !== 'none') continue; Object.assign(h, { x: sp.x! + i, y: sp.y! + 1, fl: 1 }); Object.assign(a, { x: h.x, y: Math.max(1, sp.y! - 6), fl: 0 });
+      const p = peekTile(s, h, a); if (p) assert.ok(bldgAt(s, p.x, p.y) === bi && coverAt(s, p.x, p.y, 1) === 'none', `${p.x},${p.y}`); n++; } }
+  assert.ok(n > 3);
 });

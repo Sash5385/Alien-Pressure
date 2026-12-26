@@ -350,16 +350,17 @@ export function checkEnd(s: GameState) {
 /** Стрейф: если прямой линии огня нет, боец на шаг в сторону выглядывает из-за укрытия, стреляет и возвращается. */
 export function peekTile(s: GameState, a: Unit, t: Unit): { x: number; y: number; chance: number } | null {
   if (a.ammo <= 0 || a.hp <= 0 || t.hp <= 0 || a.team === t.team || a.down) return null;
-  const f = flOf(a), bi = f > 0 ? bldgAt(s, a.x, a.y) : -1;
-  let best: { x: number; y: number; chance: number } | null = null;
+  const da = Math.hypot(a.x - t.x, a.y - t.y); if (da > a.range + 1.5 || !canFire(a)) return null; // і з сусідньої клітинки не дістати
+  const fl = flOf(a), bi = fl > 0 ? bldgAt(s, a.x, a.y) : -1; // нагорі — стіни свого поверху, і за межі будинку не ступити
+  let best: { x: number; y: number; chance: number } | null = null, gh: Unit | null = null; // одна копія стрільця на всі клітинки: ШІ кличе це тисячі разів
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
     const x = a.x + dx, y = a.y + dy;
-    if (x < 0 || y < 0 || x >= s.size || y >= s.size || coverAt(s, x, y, f) !== 'none' || s.terrain[y][x] === 'water') continue;
-    if (f > 0 && bldgAt(s, x, y) !== bi) continue; // з поверху в повітря не ступають
-    if (Math.abs(s.height[y][x] - s.height[a.y][a.x]) > 1 || s.units.some(u => u.hp > 0 && u.x === x && u.y === y && flOf(u) === f)) continue;
-    if (Math.hypot(x - t.x, y - t.y) > Math.hypot(a.x - t.x, a.y - t.y) + 0.3) continue; // назад не выглядывают
-    if (dx && dy && (coverAt(s, x, a.y, f) === 'full' || coverAt(s, a.x, y, f) === 'full')) continue; // по диагонали сквозь угол не выглянуть
-    const c = hitChance(s, { ...a, x, y }, t);
+    if (x < 0 || y < 0 || x >= s.size || y >= s.size || coverAt(s, x, y, fl) !== 'none' || s.terrain[y][x] === 'water' || (fl > 0 && bldgAt(s, x, y) !== bi)) continue;
+    if (Math.hypot(x - t.x, y - t.y) > da + 0.3) continue; // назад не выглядывают
+    if (Math.abs(s.height[y][x] - s.height[a.y][a.x]) > 1 || s.units.some(u => u.hp > 0 && u.x === x && u.y === y && flOf(u) === fl)) continue;
+    if (dx && dy && (coverAt(s, x, a.y, fl) === 'full' || coverAt(s, a.x, y, fl) === 'full')) continue; // по диагонали сквозь угол не выглянуть
+    gh ??= { ...a }; gh.x = x; gh.y = y;
+    const c = hitChance(s, gh, t);
     if (c !== null && (!best || c > best.chance)) best = { x, y, chance: c };
   }
   return best;
