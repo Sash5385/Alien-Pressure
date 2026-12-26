@@ -44,6 +44,14 @@ export const reachable = (s: GameState, sx: number, sy: number, range: number, f
   return out;
 };
 
+/** Досяжна клітинка, найближча до цілі (сама ціль може бути зайнята чи замкнена), або null, якщо ближче не підійти. */
+export function closest(s: GameState, sx: number, sy: number, tx: number, ty: number, range: number): [number, number] | null {
+  const { q, count, W, ox, oy } = bfs(s, sx, sy, range);
+  let to: [number, number] | null = null, bd = (tx - sx) ** 2 + (ty - sy) ** 2;
+  for (let j = 0; j < count; j++) { const x = (q[j] % W) + ox, y = ((q[j] / W) | 0) + oy, d = (tx - x) ** 2 + (ty - y) ** 2; if (d < bd) { bd = d; to = [x, y]; } }
+  return to;
+}
+
 /** Путь (без стартовой клетки) до достижимой клетки. */
 export function findPath(s: GameState, sx: number, sy: number, tx: number, ty: number, range: number, fl = 0): [number, number][] {
   const { dist, prev, W, ox, oy } = bfs(s, sx, sy, range, fl);

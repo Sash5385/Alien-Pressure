@@ -1,7 +1,7 @@
 import { bldgAt, flOf } from './floors';
 import { openDoorAt } from './doors';
 import { carDanger, craterAt, alienSees, blast, BLAST, los, moveRange, canFire, hurtN, canPsi, faceToward, GRENADE_RANGE, digIn, hitChance, isFlanked, log, peekShot, peekTile, suppress, trenchAt, triggerMine, living, psiAttack, raiseAlert, rand, reactions, reload, shoot, type ShotResult } from './combat';
-import { findPath, reachable } from './pathfinding';
+import { closest, findPath, reachable } from './pathfinding';
 import type { GameState, Unit } from './types';
 import type { GrenadeResult } from './combat';
 
@@ -12,20 +12,27 @@ export interface AiHooks {
   blast?(r: GrenadeResult): Promise<void>; // взрыв мины
 }
 
+/** Клітинку вже зайняв інший: у реальному часі всі ходять одночасно, і шлях застаріває. */
+const taken = (s: GameState, u: Unit, x: number, y: number) => s.units.some(v => v !== u && v.hp > 0 && v.x === x && v.y === y && flOf(v) === flOf(u));
+/** Окоп прибульців — не коштом матеріалів загону. */
+const digFree = (s: GameState, u: Unit) => { const m = s.mats, ok = digIn(s, u); s.mats = m; return ok; };
+
 /** Непредупреждённый пришелец бродит у своей точки; заметив бойца, піднімає тревогу в радиусе 8. */
 async function patrol(s: GameState, u: Unit, h: AiHooks) {
-  const cands: [number, number][] = [];
-  for (const k of reachable(s, u.x, u.y, u.move).keys()) {
+  u.stance = 'stand';
+  const cands: [number, number][] = [], mv = moveRange(u);
+  for (const k of reachable(s, u.x, u.y, mv).keys()) {
     const [x, y] = k.split(',').map(Number);
     if ((x !== u.x || y !== u.y) && Math.hypot(x - u.homeX, y - u.homeY) <= 6) cands.push([x, y]);
   }
   u.ap -= 1;
-  u.stance = 'stand';
   if (!cands.length) return;
   const [tx, ty] = cands[Math.floor(rand(s) * cands.length)];
-  for (const [x, y] of findPath(s, u.x, u.y, tx, ty, u.move)) {
+  for (const [x, y] of findPath(s, u.x, u.y, tx, ty, mv)) {
+    if (taken(s, u, x, y)) return;
     u.x = x; u.y = y; openDoorAt(s, x, y);
     await h.moved(u);
+    if (u.hp <= 0) return;
     const mr = triggerMine(s, u);
     if (mr) await h.blast?.(mr);
     for (const r of reactions(s, u)) await h.shot(r);
@@ -104,7 +111,7 @@ export function planGroups(s: GameState): Map<number, Grp> {
 const MEM_TURNS = 14;
 function learn(s: GameState, u: Unit, g: Grp | undefined, humans: Unit[]) {
   const mem = (s.aiMem ??= {});
-  for (const m of g?.members ?? [u]) for (const h of humans) if (Math.hypot(h.x - m.x, h.y - m.y) <= m.range + 6 && los(s, m, h)) mem[h.id] = { x: h.x, y: h.y, t: s.turnNo };
+  for (const m of g?.members ?? [u]) if (m.hp > 0) for (const h of humans) if (Math.hypot(h.x - m.x, h.y - m.y) <= m.range + 6 && los(s, m, h)) mem[h.id] = { x: h.x, y: h.y, t: s.turnNo };
   for (const [id, m] of Object.entries(mem)) { // дошли до места и никого нет — запись снимается
     const h = humans.find(v => v.id === Number(id));
     if (!h || s.turnNo - m.t > MEM_TURNS || (Math.hypot(u.x - m.x, u.y - m.y) <= 2.2 && !(los(s, u, h) && Math.hypot(h.x - u.x, h.y - u.y) <= u.range + 6))) delete mem[Number(id)];
@@ -146,8 +153,10 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
   const walk = async (spot: [number, number]) => {
     if ((u.fl ?? 0) > 0 || u.static) return; // на верхних этажах и турели пришельцы не ходят: держат позицию
     for (const [x, y] of findPath(s, u.x, u.y, spot[0], spot[1], moveRange(u))) {
+      if (taken(s, u, x, y)) break;
       u.x = x; u.y = y; openDoorAt(s, x, y);
       await h.moved(u);
+      if (u.hp <= 0) break;
       const mr = triggerMine(s, u);
       if (mr) await h.blast?.(mr);
       for (const r of reactions(s, u)) await h.shot(r);
@@ -188,17 +197,17 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
   // гранаты: по скоплению бойцов или по тем, кто сидит за укрытием/в здании
   if (u.grenades > 0 && u.ap >= 1 && humans.length && near <= GRENADE_RANGE + 1 && mode !== 'hold') {
     let pick: Unit | null = null, bestV = 0;
+    const ub = bldgAt(s, u.x, u.y), flAt = (t: Unit) => ub >= 0 && bldgAt(s, t.x, t.y) === ub ? flOf(t) : 0; // поверх вибуху: знадвору граната рветься на землі
     for (const t of humans) {
-      const d = Math.hypot(t.x - u.x, t.y - u.y); if (d > GRENADE_RANGE || d < 3) continue;
+      const d = Math.hypot(t.x - u.x, t.y - u.y); if (d > GRENADE_RANGE || d < 3 || flOf(t) !== flAt(t)) continue;
       if (s.units.some(a => a.team === 'alien' && a.hp > 0 && flOf(a) === flOf(t) && Math.hypot(a.x - t.x, a.y - t.y) <= BLAST + 0.2)) continue; // не бить по своим
-      const cl = humans.filter(o => Math.hypot(o.x - t.x, o.y - t.y) <= 1.6).length, hc = hitChance(s, u, t), sheltered = hc === null || hc < 40;
+      const cl = humans.filter(o => flOf(o) === flOf(t) && Math.hypot(o.x - t.x, o.y - t.y) <= 1.6).length, hc = hitChance(s, u, t), sheltered = hc === null || hc < 40;
       const v = cl * 2 + (sheltered ? 1.5 : 0) + (t.id === g?.focus ? 1 : 0);
       if ((cl >= 2 || sheltered) && v > bestV) { bestV = v; pick = t; }
     }
     if (pick && rand(s) < 0.5) {
       u.grenades -= 1; u.ap -= 1; u.overwatch = false; faceToward(u, pick.x, pick.y);
-      const same = bldgAt(s, pick.x, pick.y) >= 0 && bldgAt(s, pick.x, pick.y) === bldgAt(s, u.x, u.y);
-      const r = blast(s, u, pick.x, pick.y, `${u.name} кидає гранату`, false, undefined, same ? flOf(pick) : 0);
+      const r = blast(s, u, pick.x, pick.y, `${u.name} кидає гранату`, false, undefined, flAt(pick));
       r.thrown = true; await h.blast?.(r); return 'next';
     }
   }
@@ -233,14 +242,14 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
     }
     // стрелки дальнего боя окапываются, если рядом нет укрытия
     const covered = hasCover(s, u.x, u.y);
-    if (u.hp > 0 && u.ap > 0 && ['sniper', 'heavy', 'commander', 'trooper'].includes(u.kind) && !covered && !trenchAt(s, u.x, u.y) && (u.kind !== 'trooper' || mode === 'hold') && digIn(s, u)) await h.moved(u);
+    if (u.hp > 0 && u.ap > 0 && ['sniper', 'heavy', 'commander', 'trooper'].includes(u.kind) && !covered && !trenchAt(s, u.x, u.y) && (u.kind !== 'trooper' || mode === 'hold') && digFree(s, u)) await h.moved(u);
     else if (u.kind === 'sniper' && u.hp > 0 && u.ap > 0 && u.stance !== 'prone') { u.stance = 'prone'; u.ap -= 1; await h.moved(u); } // снайпер ложится
     return 'next';
   }
 
   // ——— нет целей ———
   if (mode === 'hold') { // после отхода: занять укрытие/окоп и ждать
-    if (!hasCover(s, u.x, u.y) && !trenchAt(s, u.x, u.y) && digIn(s, u)) { await h.moved(u); return 'next'; }
+    if (!hasCover(s, u.x, u.y) && !trenchAt(s, u.x, u.y) && digFree(s, u)) { await h.moved(u); return 'next'; }
     u.overwatch = u.ammo > 0; u.ap = 0; await h.moved(u); return 'stop';
   }
   const bound = g && g.members.length >= 2 && near < 20 && (idx + s.turnNo) % 2 === 0; // перебежки: половина группы прикрывает
@@ -259,6 +268,9 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
   const n = g?.members.length ?? 1, R = u.kind === 'sniper' ? 10 : 6;
   let px = 0, py = 0;
   if (foc && n >= 2) { const th = Math.atan2(cy - foc.y, cx - foc.x) + ((idx / (n - 1)) - 0.5) * Math.PI * 0.9; px = foc.x + Math.cos(th) * R; py = foc.y + Math.sin(th) * R; }
+  if (u.static || flOf(u) > 0) { u.ap -= 1; u.stance = 'stand'; return 'next'; } // турель і верхні поверхи не ходять — клітинки не перебираємо
+  const hereT = Math.min(...H.map(t => Math.hypot(t.x - u.x, t.y - u.y)));
+  let sees = false;
   const ghost = { ...u }; // одна копія на всі клітинки
   for (const k of reachable(s, u.x, u.y, moveRange(u)).keys()) {
     const [x, y] = k.split(',').map(Number);
@@ -267,6 +279,7 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
     const nearT = Math.min(...H.map(t => Math.hypot(t.x - x, t.y - y)));
     const seen = H.some(t => score(s, ghost, t) !== null);
     const flank = idx % 2 === 1 && seen && H.some(t => hitChance(s, ghost, t) !== null && isFlanked(s, ghost, t));
+    if (seen) sees = true;
     const cov = hasCover(s, x, y);
     const sc = ideal(u, nearT) - (seen ? 3 : 0) - (cov ? (bound ? 3.5 : 1.5) : 0) - (flank ? 2.5 : 0) - s.height[y][x] * (u.kind === 'sniper' ? 1.5 : 0.7) - (trenchAt(s, x, y) ? 2 : !cov && craterAt(s, x, y) ? 1 : 0) - (near < 16 && (u.kind === 'trooper' || u.kind === 'heavy') && bldgAt(s, x, y) >= 0 ? 2 : 0); // здания — укрытие и позиция у окон
     const sc2 = sc + (carDanger(s, x, y) ? 9 : 0) + (foc && n >= 2 ? 0.25 * Math.hypot(x - px, y - py) : 0);
@@ -279,11 +292,33 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
     const fin = c.sc + 0.7 * expo;
     if (fin < bestScore) { bestScore = fin; best = c.p; }
   }
+  if (!sees && near > u.range + 2 && best) { // третій хід поспіль ні на клітинку ближче (вода, стіна, обрив навпростець) — далі справжнім обходом
+    let dt = detour.get(u); const now = s.turnNo;
+    if (!dt) detour.set(u, dt = { min: hereT, since: now, seen: now, till: -1, at: -1, path: [], x: -99, y: -99 });
+    if (dt.till < now) {
+      if (hereT < dt.min - 1 || now > dt.seen + 1) { dt.min = hereT; dt.since = now; }
+      else if (now >= dt.since + 2) { dt.till = now + 4; dt.min = hereT; dt.since = now + 5; }
+    }
+    dt.seen = now;
+    if (dt.till >= now) best = wayRound(s, u, H) ?? best;
+  }
   if (!best) return 'stop';
   u.ap -= 1;
   u.stance = 'stand';
   await walk(best);
   return 'next';
+}
+
+/** Обхід перешкоди: min — найближче, як підійшов, since — з якого ходу не ближчає, till — до якого ходу обходить; шлях і місце цілі пам'ятаємо, щоб не шукати через усю карту на кожен крок. */
+const detour = new WeakMap<Unit, { min: number; since: number; seen: number; till: number; at: number; path: [number, number][]; x: number; y: number }>();
+/** Клітинка на найкоротшому шляху до найближчого бійця, куди вистачить цього кроку. */
+function wayRound(s: GameState, u: Unit, H: Unit[]): [number, number] | null {
+  const d = detour.get(u)!, t = H.reduce((a, b) => Math.hypot(b.x - u.x, b.y - u.y) < Math.hypot(a.x - u.x, a.y - u.y) ? b : a), mv = moveRange(u);
+  const next = () => { const p = d.path.slice(d.path.findIndex(c => c[0] === u.x && c[1] === u.y) + 1), c = p[Math.min(p.length, mv) - 1]; return c && findPath(s, u.x, u.y, c[0], c[1], mv).length ? c : null; };
+  if (Math.hypot(t.x - d.x, t.y - d.y) <= 5) { const c = next(); if (c) return c; if (d.at === s.turnNo) return null; }
+  const to = closest(s, u.x, u.y, t.x, t.y, 90);
+  d.path = to ? findPath(s, u.x, u.y, to[0], to[1], 90) : []; d.at = s.turnNo; d.x = t.x; d.y = t.y;
+  return next();
 }
 
 /** ИИ: группы действуют сообща: фокус огня, перебежки под прикрытием, отход с боем, окопы и укрытия. */

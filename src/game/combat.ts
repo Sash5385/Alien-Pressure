@@ -341,13 +341,14 @@ export function checkEnd(s: GameState) {
 export function peekTile(s: GameState, a: Unit, t: Unit): { x: number; y: number; chance: number } | null {
   if (a.ammo <= 0 || a.hp <= 0 || t.hp <= 0 || a.team === t.team || a.down) return null;
   const da = Math.hypot(a.x - t.x, a.y - t.y); if (da > a.range + 1.5 || !canFire(a)) return null; // і з сусідньої клітинки не дістати
+  const fl = flOf(a), bi = fl > 0 ? bldgAt(s, a.x, a.y) : -1; // нагорі — стіни свого поверху, і за межі будинку не ступити
   let best: { x: number; y: number; chance: number } | null = null, gh: Unit | null = null; // одна копія стрільця на всі клітинки: ШІ кличе це тисячі разів
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
     const x = a.x + dx, y = a.y + dy;
-    if (x < 0 || y < 0 || x >= s.size || y >= s.size || s.cover[y][x] !== 'none' || s.terrain[y][x] === 'water') continue;
+    if (x < 0 || y < 0 || x >= s.size || y >= s.size || coverAt(s, x, y, fl) !== 'none' || s.terrain[y][x] === 'water' || (fl > 0 && bldgAt(s, x, y) !== bi)) continue;
     if (Math.hypot(x - t.x, y - t.y) > da + 0.3) continue; // назад не выглядывают
-    if (Math.abs(s.height[y][x] - s.height[a.y][a.x]) > 1 || s.units.some(u => u.hp > 0 && u.x === x && u.y === y)) continue;
-    if (dx && dy && (s.cover[a.y][x] === 'full' || s.cover[y][a.x] === 'full')) continue; // по диагонали сквозь угол не выглянуть
+    if (Math.abs(s.height[y][x] - s.height[a.y][a.x]) > 1 || s.units.some(u => u.hp > 0 && u.x === x && u.y === y && flOf(u) === fl)) continue;
+    if (dx && dy && (coverAt(s, x, a.y, fl) === 'full' || coverAt(s, a.x, y, fl) === 'full')) continue; // по диагонали сквозь угол не выглянуть
     gh ??= { ...a }; gh.x = x; gh.y = y;
     const c = hitChance(s, gh, t);
     if (c !== null && (!best || c > best.chance)) best = { x, y, chance: Math.max(5, c - 5) };
