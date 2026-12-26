@@ -301,3 +301,81 @@ test('зброя прибульців: трофей лише їхній, пер�
   u.weapon = 'laser'; u.maxAmmo = WEAPONS.laser.ammo; u.ammo = 0; u.mags = 0; u.ap = 2;
   assert.ok(reload(s, u)); assert.equal(u.ammo, u.maxAmmo); assert.equal(u.mags, 0);
 });
+
+test('стрейф: обирає найкращу клітинку, показаний шанс — той самий, що в пострілу', async () => {
+  const { peekTile, peekShot } = await import('../src/game/combat'); let many = 0;
+  const { s, h, a } = pair(); const x0 = Math.max(4, Math.min(s.size - 20, h.x)); // чисте поле
+  for (let y = 0; y < s.size; y++) for (let x = 0; x < s.size; x++) { s.cover[y][x] = 'none'; s.terrain[y][x] = 'ground'; s.height[y][x] = 0; }
+  h.x = x0; h.y = 20; h.range = 40; h.aim = 60; h.falloffFrom = 3; h.falloff = 2;
+  for (let dx = 4; dx < 14; dx++) for (let dy = 0; dy < 12; dy++) {
+    a.x = h.x + dx; a.y = h.y + dy; const c: number[] = [], d0 = Math.hypot(dx, dy);
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i || j) && Math.hypot(dx - i, dy - j) <= d0 + 0.3) c.push(hitChance(s, { ...h, x: h.x + i, y: h.y + j }, a)!);
+    assert.equal(peekTile(s, h, a)!.chance, Math.max(...c)); if (new Set(c).size > 2) many++;
+  }
+  assert.ok(many > 20); a.x = h.x + 8; a.y = h.y; const pk = peekTile(s, h, a)!, r = peekShot(s, h, a)!; assert.equal(r.chance, pk.chance);
+});
+
+test('поверхи: крізь перекриття не б’ють, не піднімають і не бинтують; стрейф і фланг — за стінами свого поверху', async () => {
+  const { bandage, canMelee, canRevive, peekTile } = await import('../src/game/combat'), { openDoorAt } = await import('../src/game/doors');
+  const s = mission({ objective: 'storm', size: 96 }), [h, m] = living(s, 'human'), a = living(s, 'alien')[0]; let peeks = 0, n = 0;
+  s.units = [h, m, a]; h.cls = 'assault'; h.ap = 2; s.medkits = 3;
+  for (const sp of s.bldgs!) {
+    if (sp.floors < 2) continue;
+    const x = sp.x! + (sp.w >> 1), y = sp.y! + sp.d - 2; n++;
+    Object.assign(h, { x, y, fl: 0 }); Object.assign(a, { x: x + 1, y, fl: 1 }); Object.assign(m, { x: x + 1, y, fl: 1, down: true, bleeding: true });
+    assert.ok(!canMelee(h, a) && !canRevive(h, m)); h.bleeding = false; h.hurt = []; assert.equal(bandage(s, h), null);
+    h.fl = 1; assert.ok(canMelee(h, a) && canRevive(h, m)); m.down = false; m.bleeding = false;
+    openDoorAt(s, x, y + 1); assert.equal(coverAt(s, x, y + 1, 0), 'none'); // унизу двері відчинені, нагорі над ними стіна
+    Object.assign(m, { x: 1, y: 1, fl: 0 }); h.range = 40;
+    for (let oy = 1; oy < 8; oy++) for (let ox = -6; ox <= 6; ox++) { Object.assign(a, { x: x + ox, y: y + 1 + oy, fl: 0 }); const pk = a.y < s.size && peekTile(s, h, a); if (pk) { peeks++; assert.equal(coverAt(s, pk.x, pk.y, 1), 'none'); assert.equal(bldgAt(s, pk.x, pk.y), bldgAt(s, h.x, h.y)); } }
+    if (sp.d >= 5 && coverAt(s, x, y + 1, 1) !== 'none') { Object.assign(a, { x, y: y - 2, fl: 1 }); if ([[1, 0], [-1, 0], [0, -1]].every(([i, j]) => coverAt(s, x + i, y + j, 1) === 'none')) assert.ok(isFlanked(s, a, h)); }
+  }
+  assert.ok(n >= 2, `будинків ${n}`); assert.ok(peeks > 0, `стрейфів ${peeks}`);
+});
+
+test('важке поранення в голову: показана шкода дорівнює втраченому здоров’ю', () => {
+  const { s, h, a } = pair(); let saves = 0; h.maxHp = 12;
+  for (let i = 0; i < 600; i++) {
+    h.hp = 12; h.hcut = 0; h.hurt = []; h.down = false; h.revived = false; h.bleeding = false; h.fracture = false; h.morale = 100; a.ammo = 9; s.status = 'playing';
+    const r = shoot(s, a, h, false, 200); if (r.part === 'head') saves++; assert.equal(r.dmg, 12 - h.hp);
+  }
+  assert.ok(saves > 5);
+});
+
+test('«Із висоти»: постріл із верхнього поверху зараховується', () => {
+  const { s, h, a } = pair(); const k = () => { h.ammo = 5; a.hp = 1; a.cut = 0; a.looted = true; s.status = 'playing'; for (let i = 0; i < 60 && a.hp > 0; i++) { h.ammo = 5; shoot(s, h, a, false, 200); } assert.equal(a.hp, 0); };
+  k(); assert.equal(s.upKills ?? 0, 0); h.fl = 1; k(); assert.equal(s.upKills, 1);
+});
+
+test('непритомний боєць не панікує', async () => {
+  const { humanPulse } = await import('../src/game/combat'); const { s, h } = pair();
+  h.down = true; h.bleedOut = 3; h.hp = 1; h.morale = 5; h.cd = 0; humanPulse(s);
+  assert.equal(h.panic, false); assert.equal(h.cd, 0); assert.ok(!s.log.some(l => l.includes('у паніці')));
+});
+
+test('важкий прибулець ламає стіну разом із моделлю будинку, а нижній поверх під ціллю — ні', () => {
+  const s = mission({ objective: 'storm', size: 96 }), h = living(s, 'human')[0], a = living(s, 'alien')[0]; let holes = 0; s.units = [h, a]; a.kind = 'heavy';
+  const same = () => { for (const sp of s.bldgs!) for (const f of footprint(sp)) { const x = sp.x! + f.dx, y = sp.y! + f.dy; assert.equal(s.cover[y][x], tileCover(sp, f.dx, f.dy, 0), `${x},${y}`); } };
+  same();
+  for (const sp of s.bldgs!) for (const fl of [0, 1]) for (let i = 1; i < sp.w - 1; i++) {
+    if (fl >= sp.floors || tileCover(sp, i, 1, fl) !== 'none') continue;
+    const before = (sp.broken ?? []).length;
+    Object.assign(h, { x: sp.x! + i, y: sp.y! + 1, fl, hp: h.maxHp, down: false }); Object.assign(a, { x: sp.x! + i, y: Math.max(0, sp.y! - 4), fl: 0, hp: a.maxHp, ammo: 9 }); s.status = 'playing';
+    shoot(s, a, h); const d = (sp.broken ?? []).length - before; if (fl) assert.equal(d, 0); else holes += d;
+  }
+  same(); assert.ok(holes > 0);
+});
+
+test('огляд: пропуск зайвих перерахунків дає ту саму сітку, що й повний перерахунок', async () => {
+  const { updateVision } = await import('../src/game/combat');
+  for (const s of [mission(), mission({ objective: 'storm', size: 96 })]) {
+    const h = living(s, 'human'); updateVision(s); const v0 = s.vis; updateVision(s); assert.equal(s.vis, v0);
+    let r = 5; const rnd = (n: number) => (r = (r * 1103515245 + 12345) % 2147483648) % n;
+    for (let i = 0; i < 60; i++) {
+      const u = h[rnd(h.length)], x = Math.min(s.size - 2, Math.max(1, u.x + rnd(9) - 4)), y = Math.min(s.size - 2, Math.max(1, u.y + rnd(9) - 4));
+      [() => { u.x = x; u.y = y; }, () => { s.cover[y][x] = s.cover[y][x] === 'full' ? 'none' : 'full'; }, () => { (s.smokes ??= []).push({ x, y, ttl: 2 }); }, () => { s.smokes = []; }, () => { u.nvg = !u.nvg; s.weather = rnd(2) ? 'night' : 'fog'; }, () => { u.hp = u.hp > 0 ? 0 : 5; }, () => { u.fl = u.fl ? 0 : 1; }][rnd(7)]();
+      updateVision(s); const c = JSON.parse(JSON.stringify(s)); for (const row of c.vis) row.fill(false); updateVision(c);
+      assert.deepEqual(s.vis, c.vis, `крок ${i}`);
+    }
+  }
+});

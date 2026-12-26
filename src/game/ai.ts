@@ -39,7 +39,7 @@ function score(s: GameState, u: Unit, t: Unit): number | null {
   if (u.kind === 'psi') return canPsi(u, t) ? 100 - t.morale : null;
   const c = hitChance(s, u, t);
   if (c !== null) return c;
-  return peekTile(s, u, t)?.chance ?? null;
+  const pk = peekTile(s, u, t); return pk ? Math.max(5, pk.chance - 5) : null; // стрейф трохи менш бажаний за прямий постріл
 }
 
 /** Ценность цели сверх шанса попасть: добить слабого, выбить опасного (медик, снайпер), не тратить огонь на лежащих и безоружных. */

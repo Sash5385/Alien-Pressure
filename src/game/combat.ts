@@ -93,7 +93,8 @@ export function coverSource(s: GameState, shooter: Unit, target: Unit): { bonus:
 /** Фланг: у цели есть укрытие рядом, но не со стороны стрелка — выстрел точнее (+10%), цель теряет мораль. */
 export function isFlanked(s: GameState, a: Unit, t: Unit): boolean {
   if (coverSource(s, a, t)) return false;
-  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (s.cover[t.y + dy]?.[t.x + dx] ?? 'none') !== 'none') && Math.hypot(a.x - t.x, a.y - t.y) >= 2;
+  const near = ([dx, dy]: number[]) => { const x = t.x + dx, y = t.y + dy; return x >= 0 && y >= 0 && x < s.size && y < s.size && coverAt(s, x, y, flOf(t)) !== 'none'; }; // укриття — на поверсі цілі
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(near) && Math.hypot(a.x - t.x, a.y - t.y) >= 2;
 }
 
 export const coverBonus = (s: GameState, shooter: Unit, target: Unit) => coverSource(s, shooter, target)?.bonus ?? 0;
@@ -174,6 +175,14 @@ export function faceToward(u: Unit, x: number, y: number) {
 export const autoReact = { on: (() => { try { return localStorage.getItem('ap_autoreact') !== '0'; } catch { return true; } })() };
 export function setAutoReact(on: boolean) { autoReact.on = on; try { localStorage.setItem('ap_autoreact', on ? '1' : '0'); } catch { /* */ } }
 
+/** Пробити стіну, вікно чи двері першого поверху так, щоб модель будинку збігалася з кліткою. Кути й перегородки не ламаються. */
+function breakWall(s: GameState, x: number, y: number): boolean {
+  if (s.look[y][x] === 'door') return openDoorAt(s, x, y, true);
+  const sp = s.bldgs![bldgAt(s, x, y)], k = wallKey(sp, x - sp.x!, y - sp.y!); if (!k) return false;
+  (sp.broken ??= []).push(`0${k.side}${k.idx}`); sp.rev = (sp.rev ?? 0) + 1; s.cover[y][x] = 'none'; s.look[y][x] = '';
+  return true;
+}
+
 export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 0): ShotResult {
   faceToward(a, t.x, t.y);
   if (a.team === 'human' && t.team === 'alien') (s.aiMem ??= {})[a.id] = { x: a.x, y: a.y, t: s.turnNo }; // вспышка выстрела выдаёт позицию
@@ -204,7 +213,7 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
     part = rollPart(s);
     if (part === 'head') {
       if (t.team === 'human' && t.hcut && rand(s) * 100 < t.hcut) part = 'torso'; // каска уводит пулю
-      else if (hp0 >= t.maxHp && t.hp > 0) { headSave = true; t.hp = Math.max(1, t.hp - dmg); if (t.team === 'human') t.bleeding = true; } // с полного здоровья — тяжёлое ранение, не смерть
+      else if (hp0 >= t.maxHp && t.hp > 0) { headSave = true; t.hp = Math.max(1, t.hp - dmg); if (a.team === 'human') a.st![2] += hp0 - t.hp - dmg; dmg = hp0 - t.hp; if (t.team === 'human') t.bleeding = true; } // с полного здоровья — тяжёлое ранение, не смерть
       else { t.hp = 0; t.down = false; downed = false; }
     } else if (t.hp > 0) maimed(t, part);
   }
@@ -222,14 +231,15 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
     if (killed) living(s, 'human').forEach(h => shift(h, -15));
   } else if (killed) {
     shift(a, 8);
-    a.kills += 1; streak(s, a);
+    a.kills += 1; streak(s, a); if (a.team === 'human' && flOf(a) > 0) s.upKills = (s.upKills ?? 0) + 1; // «Із висоти»: рахуємо й постріли, не лише ближній бій
     living(s, 'human').forEach(h => shift(h, 4));
   }
   let broken: ShotResult['broken'];
   if (a.kind === 'heavy') {
     const cs = coverSource(s, a, t);
     if (cs && !cs.trench && s.look[cs.y][cs.x] === 'car') igniteCar(s, cs.x, cs.y, a.id); // авто не ламається, а загоряється
-    else if (cs && !cs.trench && s.look[cs.y][cs.x] !== 'rock' && s.look[cs.y][cs.x] !== 'well' && s.look[cs.y][cs.x] !== 'house' && s.look[cs.y][cs.x] !== 'ship') { s.cover[cs.y][cs.x] = 'none'; broken = { x: cs.x, y: cs.y }; }
+    else if (cs && !cs.trench && bldgAt(s, cs.x, cs.y) >= 0) { if (flOf(t) === 0 && breakWall(s, cs.x, cs.y)) broken = { x: cs.x, y: cs.y }; } // стіна будинку: пробоїна й на моделі; нижній поверх під ціллю згори не чіпаємо
+    else if (cs && !cs.trench && flOf(t) === 0 && s.look[cs.y][cs.x] !== 'rock' && s.look[cs.y][cs.x] !== 'well' && s.look[cs.y][cs.x] !== 'house' && s.look[cs.y][cs.x] !== 'ship') { s.cover[cs.y][cs.x] = 'none'; broken = { x: cs.x, y: cs.y }; }
   }
   const ptxt = part ? ` [${PART_NAME[part]}${part === 'head' && headSave ? ' — важке поранення' : part === 'head' && killed ? ' — смерть' : part !== 'head' && part !== 'torso' ? (part.startsWith('arm') ? ' — рука виведена' : ' — нога виведена') : part === 'torso' ? ' — уповільнення' : ''}]` : '';
   const wtxt = ptxt + (wound === 'bleed' ? ', кровотеча' : wound === 'fracture' ? ', перелом' : '');
@@ -340,15 +350,17 @@ export function checkEnd(s: GameState) {
 /** Стрейф: если прямой линии огня нет, боец на шаг в сторону выглядывает из-за укрытия, стреляет и возвращается. */
 export function peekTile(s: GameState, a: Unit, t: Unit): { x: number; y: number; chance: number } | null {
   if (a.ammo <= 0 || a.hp <= 0 || t.hp <= 0 || a.team === t.team || a.down) return null;
+  const f = flOf(a), bi = f > 0 ? bldgAt(s, a.x, a.y) : -1;
   let best: { x: number; y: number; chance: number } | null = null;
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
     const x = a.x + dx, y = a.y + dy;
-    if (x < 0 || y < 0 || x >= s.size || y >= s.size || s.cover[y][x] !== 'none' || s.terrain[y][x] === 'water') continue;
-    if (Math.abs(s.height[y][x] - s.height[a.y][a.x]) > 1 || s.units.some(u => u.hp > 0 && u.x === x && u.y === y)) continue;
+    if (x < 0 || y < 0 || x >= s.size || y >= s.size || coverAt(s, x, y, f) !== 'none' || s.terrain[y][x] === 'water') continue;
+    if (f > 0 && bldgAt(s, x, y) !== bi) continue; // з поверху в повітря не ступають
+    if (Math.abs(s.height[y][x] - s.height[a.y][a.x]) > 1 || s.units.some(u => u.hp > 0 && u.x === x && u.y === y && flOf(u) === f)) continue;
     if (Math.hypot(x - t.x, y - t.y) > Math.hypot(a.x - t.x, a.y - t.y) + 0.3) continue; // назад не выглядывают
-    if (dx && dy && (s.cover[a.y][x] === 'full' || s.cover[y][a.x] === 'full')) continue; // по диагонали сквозь угол не выглянуть
+    if (dx && dy && (coverAt(s, x, a.y, f) === 'full' || coverAt(s, a.x, y, f) === 'full')) continue; // по диагонали сквозь угол не выглянуть
     const c = hitChance(s, { ...a, x, y }, t);
-    if (c !== null && (!best || c > best.chance)) best = { x, y, chance: Math.max(5, c - 5) };
+    if (c !== null && (!best || c > best.chance)) best = { x, y, chance: c };
   }
   return best;
 }
@@ -365,7 +377,7 @@ export function peekShot(s: GameState, a: Unit, t: Unit): ShotResult | null {
 
 /** Ближний бой: цель в соседней клетке. 1 AP, без патронов, тихо (шум в радиусе 3). */
 export function canMelee(a: Unit, t: Unit): boolean {
-  return a.hp > 0 && t.hp > 0 && a.team !== t.team && a.ap > 0 && Math.max(Math.abs(a.x - t.x), Math.abs(a.y - t.y)) <= 1;
+  return a.hp > 0 && t.hp > 0 && a.team !== t.team && a.ap > 0 && flOf(a) === flOf(t) && Math.max(Math.abs(a.x - t.x), Math.abs(a.y - t.y)) <= 1;
 }
 export function melee(s: GameState, a: Unit, t: Unit): ShotResult {
   faceToward(a, t.x, t.y);
@@ -383,7 +395,7 @@ export function melee(s: GameState, a: Unit, t: Unit): ShotResult {
 }
 
 /** Поднять упавшего соседа: 1 AP, он встаёт на колено с 2 HP. */
-export const canRevive = (a: Unit, t: Unit) => a.hp > 0 && a.ap > 0 && !a.down && t.hp > 0 && !!t.down && a.team === t.team && Math.max(Math.abs(a.x - t.x), Math.abs(a.y - t.y)) <= 1;
+export const canRevive = (a: Unit, t: Unit) => a.hp > 0 && a.ap > 0 && !a.down && t.hp > 0 && !!t.down && a.team === t.team && flOf(a) === flOf(t) && Math.max(Math.abs(a.x - t.x), Math.abs(a.y - t.y)) <= 1;
 export function revive(s: GameState, a: Unit, t: Unit): boolean {
   if (!canRevive(a, t)) return false;
   a.ap -= 1; a.overwatch = false;
@@ -440,6 +452,7 @@ export function humanPulse(s: GameState) {
   }
   checkEnd(s);
   for (const u of living(s, 'human')) {
+    if (u.down) { u.panic = false; continue; } // непритомний не панікує
     const was = u.panic;
     u.panic = u.morale < panicAt(u);
     if (u.panic && !was) { u.cd = (u.cd ?? 0) + 6; u.morale = 40; u.dest = undefined; u.atk = undefined; log(s, `${u.name} у паніці й втрачає час.`); }
@@ -476,7 +489,7 @@ export function startHumanTurn(s: GameState) {
   }
   checkEnd(s);
   for (const u of living(s, 'human')) {
-    u.panic = u.morale < panicAt(u);
+    u.panic = !u.down && u.morale < panicAt(u);
     if (u.panic) { u.ap = 0; u.morale = 40; log(s, `${u.name} у паніці й втрачає хід.`); }
   }
 }
@@ -485,7 +498,7 @@ export function startHumanTurn(s: GameState) {
 export function bandage(s: GameState, medic: Unit): Unit | null {
   if (medic.ap <= 0 || (s.medkits <= 0 && !has(medic, 'medic'))) return null;
   const t = living(s, 'human')
-    .filter(h => (h.bleeding || (h.hurt?.length ?? 0) > 0) && Math.abs(h.x - medic.x) + Math.abs(h.y - medic.y) <= 1)
+    .filter(h => (h.bleeding || (h.hurt?.length ?? 0) > 0) && flOf(h) === flOf(medic) && Math.abs(h.x - medic.x) + Math.abs(h.y - medic.y) <= 1)
     .sort((a, b) => a.hp - b.hp)[0];
   if (!t) return null;
   const pro = has(medic, 'medic');
@@ -523,8 +536,27 @@ export const sightOf = (s: GameState, u: Unit) => (isNight(s) && !u.nvg ? 7 : we
 
 /** Пересчёт зоны видимости бойцов (радиус + линия видимости) и карты исследованного. */
 const visMarks = new WeakMap<GameState, number[]>();
+/** Відбиток усього, від чого залежить огляд: бійці, рельєф і повні укриття довкола них, дим, дрон. NaN — боєць на поверсі (стіни будинку), тоді рахуємо щоразу. */
+function visKey(s: GameState): number {
+  const n = s.size; let k = 17;
+  for (const h of s.units) {
+    if (h.team !== 'human' || h.hp <= 0) continue;
+    if (flOf(h) > 0) return NaN;
+    const SR = sightOf(s, h), x1 = Math.min(n - 1, h.x + SR);
+    k = Math.imul(k ^ (h.y * n + h.x), 16777619); k = Math.imul(k ^ SR, 16777619);
+    for (let y = Math.max(0, h.y - SR); y <= Math.min(n - 1, h.y + SR); y++) {
+      const c = s.cover[y], hh = s.height[y];
+      for (let x = Math.max(0, h.x - SR); x <= x1; x++) k = Math.imul(k ^ (hh[x] * 2 + (c[x] === 'full' ? 1 : 0)), 16777619);
+    }
+  }
+  for (const m of s.smokes ?? []) k = Math.imul(k ^ ((m.y * n + m.x) * 2 + (m.kind === 'thermal' ? 1 : 0)), 16777619);
+  const dr = s.drone;
+  return dr ? Math.imul(k ^ ((dr.y * n + dr.x) * 2 + ((s.rt?.clock ?? 0) < dr.until ? 1 : 0) + 1), 16777619) : k;
+}
+const visLast = new WeakMap<GameState, { key: number; vis: boolean[][] }>();
 export function updateVision(s: GameState) {
-  const n = s.size;
+  const n = s.size, key = visKey(s), last = visLast.get(s); // кличеться щокадру (rtTick): нічого не змінилося — сітка та сама
+  if (last && last.key === key && last.vis === s.vis) { wakeTick(s); return; }
   if (s.huge) { // огромная карта: сетку не пересоздаём, чистим только прошлые отметки
     const prev = visMarks.get(s) ?? [];
     for (const k of prev) s.vis[(k / n) | 0][k % n] = false;
@@ -543,7 +575,7 @@ export function updateVision(s: GameState) {
         if (!s.vis[y][x] && Math.hypot(x - dr.x, y - dr.y) <= 24 && !thermalAt(s, x, y)) { s.vis[y][x] = true; s.seen[y][x] = true; marks.push(y * n + x); }
       }
     } else if (dr) s.drone = undefined;
-    visMarks.set(s, marks);
+    visMarks.set(s, marks); visLast.set(s, { key, vis: s.vis });
     wakeTick(s);
     return;
   }
@@ -556,7 +588,7 @@ export function updateVision(s: GameState) {
       }
     }
   }
-  s.vis = vis;
+  s.vis = vis; visLast.set(s, { key, vis });
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (vis[y][x]) s.seen[y][x] = true;
   wakeTick(s);
 }
