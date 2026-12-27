@@ -496,11 +496,17 @@ export function startHumanTurn(s: GameState) {
 }
 
 /** Перев’язка: тратит 1 AP и бинт; стопорит кровотечение и даёт +2 HP. */
-export function bandage(s: GameState, medic: Unit): Unit | null {
-  if (medic.ap <= 0 || (s.medkits <= 0 && !has(medic, 'medic'))) return null;
-  const t = living(s, 'human')
+/** Кого цей боєць може перев’язати зараз: себе чи сусіда на тому ж поверсі, з кровотечею або раною; найслабший перший. */
+export function bandageTargets(s: GameState, medic: Unit): Unit[] {
+  if (medic.ap <= 0 || medic.down || (s.medkits <= 0 && !has(medic, 'medic'))) return [];
+  return living(s, 'human')
     .filter(h => (h.bleeding || (h.hurt?.length ?? 0) > 0) && flOf(h) === flOf(medic) && Math.abs(h.x - medic.x) + Math.abs(h.y - medic.y) <= 1)
-    .sort((a, b) => a.hp - b.hp)[0];
+    .sort((a, b) => a.hp - b.hp);
+}
+
+export function bandage(s: GameState, medic: Unit, target?: Unit): Unit | null {
+  const ts = bandageTargets(s, medic);
+  const t = (target && ts.includes(target)) ? target : ts[0];
   if (!t) return null;
   const pro = has(medic, 'medic');
   if (!pro) s.medkits -= 1;

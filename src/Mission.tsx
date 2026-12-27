@@ -1,7 +1,7 @@
 import { newRec, recFrame, Replay, type Rec } from './Replay';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { runAlienTurn } from './game/ai';
-import { braceGun, isBraced, restSpot, unbrace, tickCars, breachTile, setBreach, fireBreach, setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
+import { braceGun, isBraced, restSpot, unbrace, tickCars, breachTile, setBreach, fireBreach, setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, bandageTargets, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
 import { CLASSES } from './game/classes';
 import type { GameState, Unit } from './game/types';
 import { btn, cta, glass, loadUi, saveUi, UI_NAMES, UI_SCALES, VERSION } from './ui';
@@ -238,8 +238,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const autoT = sel && !tgt && !wl ? s.units.filter(u => u.team === 'alien' && u.hp > 0 && isVisible(s, u)).map(u => ({ u, c: hitChance(s, sel, u) ?? peekTile(s, sel, u)?.chance ?? -1 })).filter(e => e.c >= 0).sort((a, b) => b.c - a.c)[0] : undefined;
   const fireT = tgt ?? autoT?.u, fireC = tgt ? chance : autoT?.c ?? null;
   const canFire = wl ? canAct && !!sel && sel.ap >= LAUNCH[wl].ap && sel.ammo >= LAUNCH[wl].rounds : (canAct && !!sel && !sel.down && (s.rt || sel.ap > 0) && fireC !== null) || barrelOk;
-  const canBandage = canAct && !!sel && sel.ap > 0 && s.medkits > 0 &&
-    living(s, 'human').some(h => h.bleeding && Math.abs(h.x - sel.x) + Math.abs(h.y - sel.y) <= 1);
+  const bTs = canAct && sel ? bandageTargets(s, sel) : [], canBandage = bTs.length > 0;
   const canGrenade = canAct && !!sel && sel.ap > 0 && sel.grenades > 0 && sel.stance !== 'prone';
   const canRoll = canAct && !!sel && !sel.down && (s.rt ? (sel.cd ?? 0) <= 0 && !sel.busyRt : sel.ap > 0);
   const canBags = canAct && !!sel && !sel.down && sel.ap > 0 && (s.mats ?? 0) > 0;
@@ -400,9 +399,9 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
     rerender();
   };
 
-  const heal = () => {
+  const heal = (t?: Unit) => {
     if (!canBandage || !sel) return;
-    bandage(s, sel);
+    bandage(s, sel, t);
     view.current!.syncUnits();
     rerender();
   };
@@ -520,7 +519,8 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
     it('⛏', 'Окіп', '', false, !canDig || !sel, doDig, 'Окіп: укриття з усіх боків, −1 шкоди від вибухів'),
     it('⟲', 'Перекат', '', s.aiming === 'roll', !canRoll, toggleRoll, 'Перекат: 1 AP, до 2 клітинок, швидкий кульбіт, боєць лишається лежачи'),
     it('▤', 'Мішки', `${s.mats ?? 0}`, s.aiming === 'bags', !canBags, toggleBags, 'Мішки з піском: 1 AP і 1 матеріал, півукриття на клітинці до 2 кроків від бійця. Окіп теж коштує 1 матеріал'),
-    it('✚', 'Бинт', `${s.medkits}`, false, !canBandage, heal, 'Перев’язка'),
+    ...(bTs.length > 1 ? bTs.map(t => it('✚', 'Бинт', t.id === sel!.id ? 'себе' : t.name.split(' ')[0].slice(0, 7), true, false, () => heal(t), `Перев’язати: ${t.id === sel!.id ? 'себе' : t.name} (${t.hp}/${t.maxHp} HP${t.bleeding ? ', кровотеча' : ''}). Аптечок: ${s.medkits}`))
+      : [it('✚', 'Бинт', bTs[0] && bTs[0].id !== sel?.id ? bTs[0].name.split(' ')[0].slice(0, 7) : `${s.medkits}`, false, !canBandage, () => heal(), bTs[0] ? `Перев’язати: ${bTs[0].id === sel?.id ? 'себе' : bTs[0].name}. Аптечок: ${s.medkits}` : 'Перев’язка: себе чи сусіда з кровотечею або раною (1 AP, аптечка)')]),
     sel ? it('★', { assault: 'Придуш.', sniper: 'Снайп.', medic: 'Лікувати', engineer: 'Міна' }[sel.cls], abilityLabel.match(/\((.*)\)/)?.[1] ?? '', false, !canAbility, doAbility, `${abilityLabel}: ${CLASSES[sel.cls].desc}`) : it('★', 'Вміння', '', false, true, () => {}),
     ...(doorNear && sel ? [it('🚪', 'Відкрити', '', true, !apOk, () => doQ('Відкрити', () => openQuiet(s, sel)), 'Тихо відчинити двері (1 дія)'), it('🦶', 'Виламати', '70%', true, !apOk, () => doQ('Виламати', () => { const r = kickDoor(s, sel); if (r) sfx('kick'); return r; }), 'Вибити двері: швидко, але гучно (чутно за 12 клітинок), 70% успіху')] : []),
     ...(sel && canSelfBlast(s, sel) ? [it('💥', 'Підрив', 'себе', true, false, () => { if (confirm('Підірвати себе гранатою?')) void view.current!.selfBlastAt(sel); }, 'Обидві руки виведені: підірвати себе гранатою (або зарядом із 3 матеріалів) разом з ворогами поруч')] : []),

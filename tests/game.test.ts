@@ -418,3 +418,17 @@ test('стрейф нагорі: не крізь стіну свого пове�
       const p = peekTile(s, h, a); if (p) assert.ok(bldgAt(s, p.x, p.y) === bi && coverAt(s, p.x, p.y, 1) === 'none', `${p.x},${p.y}`); n++; } }
   assert.ok(n > 3);
 });
+
+test('бинт: вибір кого лікувати, рана без кровотечі, медик без аптечок', async () => {
+  const { bandage, bandageTargets } = await import('../src/game/combat');
+  const s = mission({ objective: 'storm', size: 48 }), [h, a, b] = living(s, 'human');
+  s.units = [h, a, b, ...living(s, 'alien')];
+  Object.assign(h, { x: 10, y: 10, fl: 0, ap: 2, bleeding: false, hurt: [], traits: [] });
+  Object.assign(a, { x: 11, y: 10, fl: 0, hp: 2, bleeding: true, hurt: [] });
+  Object.assign(b, { x: 10, y: 11, fl: 0, hp: 5, bleeding: false, hurt: ['legL'] });
+  s.medkits = 2;
+  assert.deepEqual(bandageTargets(s, h).map(u => u.id), [a.id, b.id]);
+  assert.equal(bandage(s, h, b), b); assert.equal(b.hurt!.length, 0); assert.equal(s.medkits, 1);
+  s.medkits = 0; assert.equal(bandageTargets(s, h).length, 0);
+  h.traits = ['medic']; assert.equal(bandage(s, h), a); assert.equal(a.bleeding, false); assert.equal(s.medkits, 0);
+});
