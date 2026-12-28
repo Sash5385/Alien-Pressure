@@ -152,6 +152,17 @@ export class GameView {
   private fogTex!: THREE.DataTexture; private fogPlane!: THREE.Mesh;
   private unitMeshes = new Map<number, THREE.Object3D>();
   private rigs = new Map<number, Spawned>();
+  private breathK = new Map<number, number>(); private puffs: THREE.Sprite[] = []; private puffTex?: THREE.Texture;
+  /** Видих на морозі: біла хмаринка перед обличчям росте, пливе вперед-угору й тане. Меші з пулу (до 14). */
+  private breath(sp: Spawned, m: THREE.Object3D) {
+    let o = this.puffs.find(q => !q.visible);
+    if (!o) { if (this.puffs.length >= 14) return;
+      if (!this.puffTex) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); this.puffTex = new THREE.CanvasTexture(cv); }
+      o = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puffTex, color: 0xeef3f8, transparent: true, opacity: 0, depthWrite: false })); o.renderOrder = 7; o.userData.keep = true; this.scene.add(o); this.puffs.push(o); }
+    const p = sp.neck!.getWorldPosition(new THREE.Vector3()), f = m.rotation.y + sp.look * 0.8, fx = Math.sin(f), fz = Math.cos(f), mesh = o, mat = o.material as THREE.SpriteMaterial;
+    p.x += fx * 0.14; p.z += fz * 0.14; p.y += 0.04; mesh.position.copy(p); mesh.visible = true;
+    void this.tween(1300, k => { mesh.position.set(p.x + fx * k * 0.22, p.y + k * 0.12, p.z + fz * k * 0.22); mesh.scale.setScalar(0.04 + k * 0.12); mat.opacity = 0.6 * Math.sin(Math.min(1, k * 1.3) * Math.PI) * (1 - k * 0.5); }).then(() => { mesh.visible = false; });
+  }
   private dirt = new Map<number, THREE.Vector3>(); // бруд на формі кожного бійця за цю місію
   private leaves: Leaves | null = null;
   private mistTex: THREE.CanvasTexture | null = null;
@@ -593,6 +604,7 @@ export class GameView {
         if (m.visible && (!far || (this.frameNo + id) % 4 === 0)) this.rigs.get(id)?.mixer.update(dt * TS * (far ? 4 : 1));
         if (sp && u && u.team === 'human' && !far) { // моргання раз на 2–6 с; поранений мружиться, непритомний і загиблий — очі заплющені
           const bl = sp.inner.userData.blink as { value: number } | undefined;
+          if (WEATHER_FX.snow.value > 0 && u.hp > 0 && sp.neck && m.visible) { const k2 = Math.floor((this.clock.elapsedTime + id * 0.9) / (2.4 + (id % 7) * 0.2)); if (this.breathK.get(id) !== k2) { this.breathK.set(id, k2); this.breath(sp, m); } } // пара з рота на морозі
           if (bl) { const t = this.clock.elapsedTime + id * 1.7, per = 2 + (id * 37 % 40) / 10, ph = t % per; bl.value = u.hp <= 0 || u.down ? 1 : ph < 0.16 ? Math.sin(ph / 0.16 * Math.PI) : u.hp < u.maxHp * 0.4 ? 0.35 : 0; }
         }
         if (sp && u && u.team === 'human') { // поранення видно на формі: кров і подерта тканина ростуть із втратою здоров'я
