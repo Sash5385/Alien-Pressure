@@ -152,6 +152,7 @@ export class GameView {
   private fogTex!: THREE.DataTexture; private fogPlane!: THREE.Mesh;
   private unitMeshes = new Map<number, THREE.Object3D>();
   private rigs = new Map<number, Spawned>();
+  private dirt = new Map<number, THREE.Vector3>(); // бруд на формі кожного бійця за цю місію
   private leaves: Leaves | null = null;
   private mistTex: THREE.CanvasTexture | null = null;
   private skyMesh: THREE.Mesh | null = null;
@@ -590,10 +591,18 @@ export class GameView {
         this.frusS.center.set(m.position.x, m.position.y + 0.8, m.position.z);
         const far = (m.position.x - camT.x) ** 2 + (m.position.z - camT.z) ** 2 > farR2 || !this.frus.intersectsSphere(this.frusS); // далекі й поза кадром — анімуються вчетверо рідше
         if (m.visible && (!far || (this.frameNo + id) % 4 === 0)) this.rigs.get(id)?.mixer.update(dt * TS * (far ? 4 : 1));
+        if (sp && u && u.team === 'human' && !far) { // моргання раз на 2–6 с; поранений мружиться, непритомний і загиблий — очі заплющені
+          const bl = sp.inner.userData.blink as { value: number } | undefined;
+          if (bl) { const t = this.clock.elapsedTime + id * 1.7, per = 2 + (id * 37 % 40) / 10, ph = t % per; bl.value = u.hp <= 0 || u.down ? 1 : ph < 0.16 ? Math.sin(ph / 0.16 * Math.PI) : u.hp < u.maxHp * 0.4 ? 0.35 : 0; }
+        }
         if (sp && u && u.team === 'human') { // поранення видно на формі: кров і подерта тканина ростуть із втратою здоров'я
           const W = (sp.obj.userData.wounds ??= (() => { const r: { value: number }[] = []; sp.obj.traverse(o => { const mm = (o as THREE.Mesh).material; for (const q of ([] as THREE.Material[]).concat(mm ?? [])) if (q.userData.wound) r.push(q.userData.wound); }); return r; })()) as { value: number }[];
           const want = u.hp <= 0 ? 1 : Math.min(1, Math.max(0, 1 - u.hp / Math.max(1, u.maxHp)) * 1.3);
           for (const w of W) w.value += (want - w.value) * Math.min(1, dt * 3);
+          const D = (sp.obj.userData.dirts ??= (() => { const r: THREE.Vector3[] = []; sp.obj.traverse(o => { const mm = (o as THREE.Mesh).material; for (const q of ([] as THREE.Material[]).concat(mm ?? [])) if (q.userData.dirt?.value?.isVector3) r.push(q.userData.dirt.value); }); return r; })()) as THREE.Vector3[];
+          if (D.length) { const d = this.dirt.get(id) ?? new THREE.Vector3(), mv = Math.min(1, this.vel.get(id) ?? 0), k = dt * TS; // бруд набирається за місію: з коліна — коліна, лежачи й повзком — живіт, на ходу — гомілки
+            if (u.stance === 'kneel') d.x = Math.min(1, d.x + k * 0.05); if (u.stance === 'prone' || u.down) d.y = Math.min(1, d.y + k * (0.04 + mv * 0.1)); d.z = Math.min(0.8, d.z + k * mv * 0.012); if (u.stance === 'prone') d.x = Math.min(1, d.x + k * 0.02);
+            this.dirt.set(id, d); for (const v of D) v.copy(d); }
         }
         if (sp && u && !this.dying.has(id)) { sp.modBase = sp.mod.map(b => b.quaternion.clone()); const pk = Math.max(0, sp.inner.rotation.x - 0.1) / 1.35; if (!sp.hold) this.proneArms(sp, pk); this.lookAtTarget(sp, m, u, id, dt, pk);
           if (sp.hold) { // зброя: піднята до плеча, коли є ціль, засідка або постріл; інакше ствол опущено

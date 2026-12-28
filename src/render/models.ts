@@ -215,6 +215,23 @@ function gloves(mesh: THREE.SkinnedMesh, mat: THREE.MeshStandardMaterial, col: n
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .88, smoothstep(.3, .55, vGl.x));'); };
 }
 
+/** Моргання: чорні вершини очей у злитій геометрії шолома (|x| 0.17–0.45, y 2.95–3.22, спереду) по сигналу стискаються до лінії.
+ *  inner.userData.blink.value: 0 — розплющені, 1 — заплющені. */
+function blinkEyes(inner: THREE.Object3D) {
+  let hm: THREE.Mesh | undefined;
+  inner.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.parent?.name.startsWith('Head') && m.geometry.attributes.color && !m.userData.gearMerged && !hm) hm = m; });
+  if (!hm) return;
+  const g = hm.geometry, P = g.attributes.position, C = g.attributes.color, e = new Float32Array(P.count); let n = 0;
+  for (let i = 0; i < P.count; i++) { const x = Math.abs(P.getX(i)), y = P.getY(i); if (C.getX(i) + C.getY(i) + C.getZ(i) < 0.1 && x > 0.17 && x < 0.45 && y > 2.95 && y < 3.22 && P.getZ(i) > 0.4) { e[i] = 1; n++; } }
+  if (!n) return;
+  g.setAttribute('aEye', new THREE.BufferAttribute(e, 1));
+  const u = { value: 0 }, mat = (hm.material as THREE.Material).clone(), prev = mat.onBeforeCompile.bind(mat), pk = mat.customProgramCacheKey();
+  mat.customProgramCacheKey = () => pk + '|blink';
+  mat.onBeforeCompile = (sh, r) => { prev(sh, r); sh.uniforms.uBlink = u;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aEye; uniform float uBlink;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y = mix(transformed.y, 3.1, aEye * uBlink * .88);'); };
+  hm.material = mat; inner.userData.blink = u;
+}
+
 export function alienSkin(mat: THREE.MeshStandardMaterial) {
   if (mat.userData.askin) return; mat.userData.askin = true; // матеріал буває спільним для кількох деталей
   const prev = mat.onBeforeCompile, pk = mat.customProgramCacheKey();
@@ -238,14 +255,19 @@ export function alienSkin(mat: THREE.MeshStandardMaterial) {
 
 /** Форма бійця: камуфляж із кольору однострою (міняється з вибором форми в таборі). */
 export function camo(mat: THREE.MeshStandardMaterial) {
-  mat.customProgramCacheKey = () => 'camo3';
+  mat.customProgramCacheKey = () => 'camo4';
   const wound = mat.userData.wound = { value: 0 }; // 0..1 — наскільки поранений: плями крові й подерта тканина
-  mat.onBeforeCompile = sh => { sh.uniforms.uWound = wound;
+  const dirt = mat.userData.dirt = { value: new THREE.Vector3() }; // бруд за місію: x — коліна (з колiна), y — живіт і груди (лежачи), z — гомілки (ходьба)
+  mat.onBeforeCompile = sh => { sh.uniforms.uWound = wound; sh.uniforms.uDirt = dirt;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCP; uniform float uWound;' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCP; uniform float uWound; uniform vec3 uDirt;' + NOISE_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
 diffuseColor.rgb=fabric(diffuseColor.rgb, vCP, 1., 2.2);
+if (uDirt.x + uDirt.y + uDirt.z > 0.0) { float fr = smoothstep(-.02, .08, vCP.z), nz = vn(vCP * 5.0 + 1.3) * .65 + vn(vCP * 17.0) * .35;
+  float knee = (1. - smoothstep(.07, .16, abs(vCP.y - .47))) * fr * uDirt.x, belly = smoothstep(.55, .7, vCP.y) * (1. - smoothstep(1.45, 1.6, vCP.y)) * fr * uDirt.y, shin = (1. - smoothstep(.28, .42, vCP.y)) * uDirt.z;
+  float mud = (1. - smoothstep(.5, .62, nz)) * clamp(max(max(knee, belly), shin) * 1.6, 0., 1.);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.21, .165, .1) * (.8 + .4 * vn(vCP * 30.0)), mud * .95); }
 if (uWound > 0.0) { float b = vn(vCP * 4.5 + 3.7) * .65 + vn(vCP * 11.0) * .35, th = .74 - uWound * .26;
   float blood = smoothstep(th, th + .05, b), rip = smoothstep(th + .1, th + .13, vn(vCP * 11.0 + 9.1)) * step(.4, uWound);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.28, .03, .03) * (.7 + .3 * vn(vCP * 20.0)), blood * .85);
@@ -741,6 +763,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
     inner.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh && !m.children.length && m.parent) parents.add(m.parent); });
     for (const p of parents) mergeStatic(p, 2, true);
   }
+  if (name === 'Soldier') blinkEyes(inner);
   const arms: THREE.Object3D[] = [];
   inner.traverse(o => { if (/^UpperArm[._]?[LR]$/.test(o.name)) arms.push(o); });
   const neck = inner.getObjectByName('Neck') ?? undefined, torso = inner.getObjectByName('Torso') ?? undefined;
