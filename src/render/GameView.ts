@@ -1901,6 +1901,10 @@ void main(){
       tilt(sp.torso, br * (alien ? 0.035 : 0.022)); tilt(sp.neck, -br * (alien ? 0.05 : 0.03) + Math.sin(tt * 0.8 + id) * (alien ? 0.04 : 0.02));
       if (idle) { const fw = new THREE.Vector3(0, 0, 1).applyQuaternion(iq), roll = (b: THREE.Object3D, ang: number) => { const pq = b.parent!.getWorldQuaternion(new THREE.Quaternion()); b.quaternion.premultiply(pq).premultiply(new THREE.Quaternion().setFromAxisAngle(fw, ang)).premultiply(pq.clone().invert()); b.updateMatrixWorld(true); };
         roll(sp.torso, Math.sin(tt * 0.33 + id * 2.1) * 0.045); }
+      if (alien) { // моторошна звичка: раз на 5–9 с різко схиляє голову набік і так завмирає, ніби прислухається
+        const per = 5 + (id * 7 % 40) / 10, q = (tt + id * 3.1) / per, seg = Math.floor(q), t = (q - seg) * per, r = Math.sin(seg * 91.7 + id * 12.3) * 43758.5453, h = r - Math.floor(r);
+        const a = THREE.MathUtils.smoothstep(t, 0, 0.12) * (1 - THREE.MathUtils.smoothstep(t, 1.3, 1.7)) * (h < 0.5 ? -1 : 1) * (0.3 + 0.15 * h);
+        if (a) { const fw = new THREE.Vector3(0, 0, 1).applyQuaternion(iq), pq = sp.neck.parent!.getWorldQuaternion(new THREE.Quaternion()); sp.neck.quaternion.premultiply(pq).premultiply(new THREE.Quaternion().setFromAxisAngle(fw, a)).premultiply(pq.invert()); sp.neck.updateMatrixWorld(true); } }
     }
   }
 

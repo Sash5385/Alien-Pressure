@@ -251,8 +251,8 @@ export function alienSkin(mat: THREE.MeshStandardMaterial) {
   aSkin = smoothstep(.28, .42, mx) * (1. - smoothstep(.08, .18, mx - mn)); // світло-сіре й ненасичене — шкіра
   float vein = 1. - smoothstep(.0, .035, abs(avn(vAS * 7.) - .5)); // тонкі прожилки
   float mott = avn(vAS * 2.5) * .5 + avn(vAS * 13.) * .5; // плямистість
-  diffuseColor.rgb = mix(c, c * (.9 + .2 * mott) * vec3(.94, 1.03, 1.0) * (1. - .42 * vein), aSkin); }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .3, aSkin);')
+  diffuseColor.rgb = mix(c, c * (.88 + .24 * mott) * vec3(.93, 1.03, 1.0) * mix(vec3(1.), vec3(.38, .3, .42), vein * .75), aSkin); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .42, aSkin);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 { float sp = smoothstep(.86, .93, avn(vAS * 19. + 4.)) * aSkin * (.55 + .45 * sin(uAT * 1.8 + vAS.y * 6.));
   totalEmissiveRadiance += vec3(.25, .95, .75) * sp * .8; }`);
@@ -523,7 +523,7 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
   } else { // прибульці — класичні «сірі»: великий череп, мигдалеподібні чорні очі, сіра шкіра; типи різняться бронею й акцентами
     const k = who.kind ?? 'trooper';
     const eye = { trooper: 0x39ff7a, sniper: 0x35e0ff, psi: 0xc06bff, heavy: 0xffd23a, commander: 0xff3a3a }[k] ?? 0x39ff7a;
-    const skin = new THREE.MeshStandardMaterial({ color: 0x8e9a9a, roughness: 0.5, metalness: 0.02, emissive: 0x3a4646, emissiveIntensity: 1 }); // власне м'яке світіння: вночі й у тіні «сірий» не зливається з землею
+    const skin = new THREE.MeshStandardMaterial({ color: 0x68746f, roughness: 0.58, metalness: 0.02, emissive: 0x1c2826, emissiveIntensity: 1 }); // власне м'яке світіння: вночі й у тіні «сірий» не зливається з землею
     const blackEye = new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.08, metalness: 0.35 });
     const dkS = std(0x23262c, 0.9), armor = new THREE.MeshStandardMaterial({ color: 0x3e4558, roughness: 0.35, metalness: 0.55, flatShading: false }), acc = pulse(eye, 1.5); armor.userData.fab = 2; // панцир: шестикутники, переливи
     const ab = rbox; // заокруглені пластини панцира
@@ -532,12 +532,17 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
     ball(0.36 * big, 1.0, 1.2, 1.08, skin, hc.x, hc.y + 0.16, hc.z - 0.04, head); // великий череп
     ball(0.2, 0.82, 1.0, 0.85, skin, hc.x, hc.y - 0.14, hc.z + 0.08, head); // вузьке видовжене підборіддя
     put(cyl(0.07, 0.22, 10), skin, hc.x, hc.y - 0.3, hc.z, head); // тонка шия
-    for (const sx of [-1, 1]) { // великі мигдалеподібні очі з тонким відблиском кольору типу
-      ball(0.11, 1.55, 0.72, 0.5, blackEye, hc.x + sx * 0.14, hc.y + 0.03, hc.z + 0.3 + (big - 1) * 0.35, head, [0.15, sx * 0.35, -sx * 0.5]);
-      put(sph(0.014), eyeMat(glow(eye, 2.0)), hc.x + sx * 0.16, hc.y + 0.07, hc.z + 0.345 + (big - 1) * 0.35, head);
+    const sock = new THREE.MeshStandardMaterial({ color: 0x3c4644, roughness: 0.7, emissive: 0x0a1010 }), zf = (big - 1) * 0.35;
+    for (const sx of [-1, 1]) { // впалі очниці, великі розкосі чорні очі, вертикальна світна зіниця — погляд хижака
+      ball(0.125, 1.6, 0.85, 0.42, sock, hc.x + sx * 0.14, hc.y + 0.035, hc.z + 0.285 + zf, head, [0.15, sx * 0.35, sx * 0.55]);
+      ball(0.115, 1.7, 0.7, 0.5, blackEye, hc.x + sx * 0.145, hc.y + 0.035, hc.z + 0.305 + zf, head, [0.15, sx * 0.35, sx * 0.55]);
+      put(sph(0.016), eyeMat(glow(eye, 2.6)), hc.x + sx * 0.16, hc.y + 0.045, hc.z + 0.36 + zf, head).scale.set(0.45, 2.4, 0.6); // зіниця-щілина
+      put(sph(0.03), new THREE.MeshBasicMaterial({ color: eye, transparent: true, opacity: 0.22, depthWrite: false, fog: false }), hc.x + sx * 0.16, hc.y + 0.045, hc.z + 0.355 + zf, head).scale.set(1.3, 1.6, 0.4); // ореол світла в оці
+      ball(0.05, 2.6, 0.5, 0.6, skin, hc.x + sx * 0.15, hc.y + 0.14, hc.z + 0.27 + zf, head, [0.3, sx * 0.3, sx * 0.5]); // насуплена надбрівна дуга
     }
-    for (const sx of [-1, 1]) put(sph(0.01), dkS, hc.x + sx * 0.022, hc.y - 0.1, hc.z + 0.24, head); // ніздрі
-    put(box(0.06, 0.008, 0.02), dkS, hc.x, hc.y - 0.2, hc.z + 0.22, head); // рот
+    for (let i = -1; i <= 1; i++) ball(0.03, 0.7, 1, 6.5, sock, hc.x + i * 0.1, hc.y + 0.4 * big, hc.z - 0.05, head, [0.25 + Math.abs(i) * 0.1, 0, i * 0.1]); // гребені на черепі
+    for (const sx of [-1, 1]) put(box(0.008, 0.03, 0.012), dkS, hc.x + sx * 0.022, hc.y - 0.1, hc.z + 0.245, head, [0, 0, sx * 0.4]); // ніздрі-щілини
+    for (const sx of [-1, 1]) put(box(0.065, 0.01, 0.02), dkS, hc.x + sx * 0.05, hc.y - 0.205 - 0.008, hc.z + 0.215, head, [0, sx * 0.25, sx * 0.2]); // рот: довга щілина з опущеними кутиками
     // спорядження за типом
     const chest = () => { // нагрудник із двох шарів, ребро посередині, світне ядро; хребет-гребінь на спині
       put(ab(0.54, 0.44, 0.1, 0.3), armor, 0, hc.y - 0.62, 0.27, torso); put(ab(0.4, 0.2, 0.06, 0.35), armor, 0, hc.y - 0.52, 0.33, torso);
