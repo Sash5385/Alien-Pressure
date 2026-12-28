@@ -23,7 +23,7 @@ export function sway(mat: THREE.Material, o: { amp: number; h: number; ground?: 
     sh.uniforms.uTime = WIND.uTime; sh.uniforms.uGust = WIND.uGust; sh.uniforms.uBlast = WIND.uBlast; if (o.push) sh.uniforms.uPush = WIND.uPush;
     sh.uniforms.uAmp = { value: o.amp }; sh.uniforms.uH = { value: worldMode ? o.h : (o.oh ?? 0.3) }; sh.uniforms.uGround = { value: relMode ? o.rel! : worldMode ? o.ground ?? 0 : (o.base ?? 0.15) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime, uGust; uniform vec4 uBlast[4]; uniform float uAmp, uH, uGround;' + (o.push ? ' uniform vec4 uPush[12];' : ''))
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uGust; uniform vec4 uBlast[4]; uniform float uAmp, uH, uGround;' + (o.push ? ' uniform vec4 uPush[12]; varying float vFootSh;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
   mat4 sm = modelMatrix;
@@ -45,12 +45,14 @@ export function sway(mat: THREE.Material, o: { amp: number; h: number; ground?: 
       d2 += dv / d * b.w * exp(-d * 0.12) * (front * 1.6 + shake * 0.5) * uAmp * 5.0;
     }
   }
-  ${o.push ? `for (int i = 0; i < 12; i++) { vec4 p = uPush[i]; if (p.z > 0.0) { vec2 dv = bw.xz - p.xy; float d = length(dv) + 0.001; d2 += dv / d * p.z * (1.0 - smoothstep(0.15, 0.85, d)) * 0.28; } } // прим'ята трава: стебла відхиляються від ніг` : ''}
+  ${o.push ? `for (int i = 0; i < 12; i++) { vec4 p = uPush[i]; if (p.z > 0.0) { vec2 dv = bw.xz - p.xy; float d = length(dv) + 0.001; d2 += dv / d * p.z * (1.0 - smoothstep(0.15, 0.85, d)) * 0.28; } } // прим'ята трава: стебла відхиляються від ніг
+  vFootSh = 0.0; for (int i = 0; i < 6; i++) { vec4 p = uPush[i]; if (p.w > 0.0) vFootSh = max(vFootSh, (1.0 - smoothstep(0.12, 0.6, length(bw.xz - p.xy))) * (1.0 - 0.6 * hh)); } // тінь від бійця на стеблах біля ніг` : ''}
   mat3 m3 = mat3(sm); float sc = max(length(m3[0]), 0.0001);
   transformed += (transpose(m3) * vec3(d2.x, 0.0, d2.y)) / (sc * sc) * hh;
 }`);
   };
   mat.needsUpdate = true;
+  if (o.push) { const pb = mat.onBeforeCompile; mat.onBeforeCompile = (sh, r) => { pb.call(mat, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFootSh;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.55 * vFootSh;'); }; }
   if (mat.userData.snowTop) { mat.userData.snowTop = false; snowTop(mat, mat.userData.snowK); } // sway замінює шейдер — сніг поверх наново
   if (mat.userData.fireLit) { mat.userData.fireLit = false; fireLit(mat); }
 }

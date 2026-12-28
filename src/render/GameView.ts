@@ -2033,6 +2033,12 @@ void main(){
   }
   /** Контактна тінь під ногами: м'яка радіальна пляма (спільні геометрія й матеріал) — бійці «стоять» на землі навіть без тіней від сонця. */
   private blobGeo = new THREE.PlaneGeometry(0.95, 0.95).rotateX(-Math.PI / 2);
+  private contactMat = (() => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d')!;
+    const gr = g.createRadialGradient(32, 32, 1, 32, 32, 31); gr.addColorStop(0, 'rgba(0,0,0,0.95)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  })();
   private blobMat = (() => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d')!;
     const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(0,0,0,0.75)'); gr.addColorStop(0.45, 'rgba(0,0,0,0.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
@@ -2043,6 +2049,7 @@ void main(){
     const b = new THREE.Mesh(this.blobGeo, this.blobMat);
     b.position.y = 0.025; b.renderOrder = 1; b.userData.blob = true;
     o.add(b);
+    const c = new THREE.Mesh(this.blobGeo, this.contactMat); c.scale.set(0.58, 1, 0.48); c.position.y = 0.03; c.renderOrder = 1; c.userData.blob = true; o.add(c); // щільна контактна тінь просто під ногами
   }
 
   private makePrimitive(u: Unit): THREE.Object3D {
@@ -2371,7 +2378,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       for (const [, m] of near.slice(0, 6)) { const id = m.id, k = `${Math.round(m.position.x * 2)},${Math.round(m.position.z * 2)}`; if (this.trailLast.get(id) !== k) { this.trailLast.set(id, k); this.trail.push({ x: m.position.x, z: m.position.z, t: now }); } }
       this.trail = this.trail.filter(p => now - p.t < 3).slice(-6);
     }
-    for (let i = 0; i < 6; i++) { const m = near[i]?.[1]; if (m) P[i].set(m.position.x, m.position.z, 1, 0); else P[i].z = 0; }
+    for (let i = 0; i < 6; i++) { const m = near[i]?.[1]; if (m) P[i].set(m.position.x, m.position.z, 1, 1); else P[i].set(0, 0, 0, 0); } // w=1 — живий юніт: трава біля ніг ще й у тіні
     for (let i = 0; i < 6; i++) { const p = this.trail[this.trail.length - 1 - i]; if (p) P[6 + i].set(p.x, p.z, 0.8 * (1 - (now - p.t) / 3), 0); else P[6 + i].z = 0; }
   }
   /** Видимий промінь ліхтаря (несправжнє об'ємне світло): адитивний конус, яскравіший біля бійця й м'який по краях. */
