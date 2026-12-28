@@ -80,12 +80,16 @@ function Minimap({ s, narrow, onPick }: { s: GameState; narrow: boolean; onPick:
       else { const ls = lastSeen(s).get(u.id); if (ls) { g.strokeStyle = 'rgba(255,107,107,.7)'; g.lineWidth = 1; g.strokeRect(ls[0] * px - 0.5, ls[1] * px - 0.5, px + 1, px + 1); } } // контур — де бачили востаннє
     }
   });
+  const [big, setBig] = useState(false); // на телефоні мала, щоб не закривала бійців; ⤢ — збільшити
   return (
+    <div style={{ position: 'relative' }}>
     <canvas
       ref={ref} width={MS} height={MS}
       onClick={e => { const r = e.currentTarget.getBoundingClientRect(); onPick(Math.floor(((e.clientX - r.left) / r.width) * s.size), Math.floor(((e.clientY - r.top) / r.height) * s.size)); }}
-      style={{ border: '1px solid #667', borderRadius: 4, background: '#000', width: MS * (narrow ? 0.75 : 1), imageRendering: 'pixelated', pointerEvents: 'auto', display: 'block' }}
+      style={{ border: '1px solid #667', borderRadius: 4, background: '#000', width: narrow ? Math.min(MS * (big ? 1 : 0.58), big ? 230 : 112) : MS, imageRendering: 'pixelated', pointerEvents: 'auto', display: 'block' }}
     />
+    {narrow && <button aria-label={big ? 'Зменшити мінікарту' : 'Збільшити мінікарту'} title={big ? 'Зменшити мінікарту' : 'Збільшити мінікарту'} onClick={() => setBig(!big)} style={{ position: 'absolute', right: 2, top: 2, width: 26, height: 26, borderRadius: 8, border: 'none', background: 'rgba(10,20,35,.7)', color: '#fff', fontSize: 14, lineHeight: 1, padding: 0, cursor: 'pointer', pointerEvents: 'auto' }}>{big ? '⤡' : '⤢'}</button>}
+    </div>
   );
 }
 
@@ -489,7 +493,6 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
     : '';
 
   const humans = s.units.filter(u => u.team === 'human');
-  const half = Math.ceil(humans.length / 2);
   const AC = '#ffe14d', ONAC = '#16213a'; // комікс: білі картки з товстим контуром, жовте виділення
   const nbBase: React.CSSProperties = { background: '#fff', color: '#16213a', border: '3px solid #16213a', font: 'inherit' };
   const OUT = '0 5px 0 #16213a', OUTS = '0 3px 0 #16213a';
@@ -550,7 +553,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const phB = narrow || nBar; // нижня панель у телефонному вигляді (у класичному режимі боком — як на ПК)
   const pb = ph && uiMode === 'map' && !fan; // телефон: панель дій унизу й ВОГОНЬ праворуч
   const cornerBottom = pb ? (narrow ? 236 : 160) : short && nBar ? 8 : fan ? 262 : lift ? (narrow ? (nBar ? (s.rt ? 132 : 186) : Math.max(215, botH + 16)) : 150) : 8;
-  const cardsTop = ph ? 10 : 8, infoTop = ph ? cardsTop + (touch ? 40 : 34) + 8 : 132;
+  const cardsTop = ph ? 10 : 8, infoTop = ph ? cardsTop + (touch ? 40 : 34) + 8 : cardsTop + Math.ceil(humans.length / 2) * 46 + 6;
   const txt = (i: Item) => <button key={i.label} style={nb(i.on, i.off)} disabled={i.off} title={i.title} onClick={i.click}><span style={{ fontSize: 15, lineHeight: 1 }}>{i.icon}</span>{i.label}{i.sub && <small style={{ fontWeight: 700, opacity: 0.75, fontSize: 11 }}>{i.sub}</small>}</button>;
   const FR = 150, FC = 70;
   const fanBtn = (i: Item, k: number, n: number, side: 'left' | 'right', size: number) => {
@@ -753,7 +756,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
           <button style={nb(true, false)} onClick={() => { setEdit(false); setSelKey(null); }}>Готово</button>
         </div>
       )}
-      <style>{'.hud>*{pointer-events:auto}@keyframes apPulse{0%,100%{opacity:.55}50%{opacity:1}}'}</style>
+      <style>{'.hud>*{pointer-events:auto}@keyframes apPulse{0%,100%{opacity:.55}50%{opacity:1}}.rcap{position:relative}.rcap::after{content:attr(data-cap);position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:1px;font-size:9px;font-weight:800;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;white-space:nowrap;pointer-events:none}@keyframes apLogFade{0%,70%{opacity:1}100%{opacity:0}}'}</style>
       <div className="hud" ref={hudRef} style={{ position: 'absolute', left: 0, top: 0, width: `${100 / z}%`, height: `${100 / z}%`, transform: `scale(${z})`, transformOrigin: '0 0', pointerEvents: 'none' }}>
       {s.smokeMode && sel && s.aiming === 'grenade' && (
         <div data-nodrag="1" style={{ position: 'absolute', bottom: narrow ? 200 : 140, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'center', maxWidth: narrow ? vw(94) : 640, pointerEvents: 'auto', zIndex: 4 }}>
@@ -862,11 +865,11 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
               </span>
             </button>); })}
         </div>
-      ) : [[humans.slice(0, half), 'left'], [humans.slice(half), 'right']].map(([list, side]) => (
-        <div key={side as string} style={{ position: 'absolute', top: cardsTop, [side as string]: 8, display: 'flex', flexDirection: 'column', gap: 6, alignItems: side === 'left' ? 'flex-start' : 'flex-end', width: narrow ? vw(46) : undefined }}>
-          {(list as Unit[]).map(u => (
+      ) : [humans].map(list => ( // ПК: увесь загін разом — сіткою по 2 угорі ліворуч (центр угорі вільний), під ним — інфо й мінікарта
+        <div key="squad" style={{ position: 'absolute', top: cardsTop, left: 8, display: 'grid', gridTemplateColumns: 'repeat(2, auto)', gap: 6, alignItems: 'stretch', pointerEvents: 'none' }}>
+          {list.map(u => (
             <button key={u.id} disabled={u.hp <= 0 || !canAct} onClick={() => pick(u.id)} title={u.traits.map(t => TRAITS[t].name).join(', ')}
-              style={{ ...nbBase, borderRadius: 14, boxShadow: OUTS, background: u.id === s.selectedId ? AC : '#fff', color: ONAC, padding: '6px 10px', fontSize: narrow ? 11 : 12, fontWeight: 700, minWidth: narrow ? 0 : 160, width: narrow ? '100%' : undefined, opacity: u.hp <= 0 ? 0.4 : 1, textDecoration: u.hp <= 0 ? 'line-through' : 'none', display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between', cursor: 'pointer', minHeight: touch ? 40 : undefined }}>
+              style={{ ...nbBase, borderRadius: 14, boxShadow: OUTS, background: u.id === s.selectedId ? AC : '#fff', color: ONAC, padding: '6px 10px', fontSize: narrow ? 11 : 12, fontWeight: 700, minWidth: narrow ? 0 : 160, width: narrow ? '100%' : undefined, pointerEvents: 'auto', opacity: u.hp <= 0 ? 0.4 : 1, textDecoration: u.hp <= 0 ? 'line-through' : 'none', display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between', cursor: 'pointer', minHeight: touch ? 40 : undefined }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}><i title={CLASSES[u.cls].name} style={{ flex: 'none', width: 22, height: 22, borderRadius: '50%', display: 'grid', placeItems: 'center', fontStyle: 'normal', fontSize: 12, color: '#fff', background: CLS_BADGE[u.cls][1], border: '2px solid #16213a' }}>{CLS_BADGE[u.cls][0]}</i>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}{u.bleeding ? ' 🩸' : ''}{u.panic ? ' ⚠' : ''}{u.down ? ' ⬇' : ''}</span></span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}>
@@ -888,7 +891,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
           stances={([['stand', '🧍', 'Стоячи'], ['kneel', '🧎', 'Навколішки'], ['prone', '🛌', 'Лежачи']] as const).map(([k, ic, lb]) => ({ key: k, icon: ic, label: lb, on: stanceNow === k, off: !canStance(k) && stanceNow !== k, click: () => doStance(k) }))} />;
       })()}
       {/* ——— инфо о бойце и цели, по центру ——— */}
-      <div style={{ position: 'absolute', top: infoTop, left: 8, width: narrow ? vw(52) : 250, maxHeight: `max(64px, calc(100% - ${pb ? infoTop + (narrow && showMap ? 340 : 84) + 8 : ph ? infoTop + cornerBottom + (showMap ? 150 : 12) : 132 + 160}px))`, overflow: 'hidden', boxSizing: 'border-box', minWidth: 0, display: 'grid', gap: 5, justifyItems: 'start', textAlign: 'left', pointerEvents: 'auto', zIndex: 2, ...nbBase, borderRadius: 14, boxShadow: OUTS, padding: ph ? '6px 18px 6px 8px' : '6px 8px', fontSize: narrow ? 11 : 12, textShadow: 'none', cursor: ph ? 'pointer' : undefined }} onClick={e => { if (ph && !(e.target as HTMLElement).closest('button')) setInfoMin(!infoMin); }} title={ph ? (infoMin ? 'Розгорнути' : 'Згорнути') : undefined}>
+      <div style={{ position: 'absolute', top: infoTop, left: 8, width: narrow ? vw(52) : 250, maxHeight: `max(64px, calc(100% - ${pb ? infoTop + (narrow && showMap ? 340 : 84) + 8 : ph ? infoTop + cornerBottom + (showMap ? 150 : 12) : infoTop + 90}px))`, overflow: 'hidden', boxSizing: 'border-box', minWidth: 0, display: 'grid', gap: 5, justifyItems: 'start', textAlign: 'left', pointerEvents: 'auto', zIndex: 2, ...nbBase, borderRadius: 14, boxShadow: OUTS, padding: ph ? '6px 18px 6px 8px' : '6px 8px', fontSize: narrow ? 11 : 12, textShadow: 'none', cursor: ph ? 'pointer' : undefined }} onClick={e => { if (ph && !(e.target as HTMLElement).closest('button')) setInfoMin(!infoMin); }} title={ph ? (infoMin ? 'Розгорнути' : 'Згорнути') : undefined}>
         {ph && infoMin ? (
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', maxWidth: '100%', fontWeight: 700 }}>
             <span style={{ opacity: 0.6, flex: 'none' }}>▸</span>
@@ -897,7 +900,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
         ) : (<>
         {ph && <span style={{ position: 'absolute', top: 4, right: 8, opacity: 0.6, fontSize: 11 }}>▾</span>}
         <div style={{ fontSize: narrow ? 10 : 11, color: '#4a5a7a', fontWeight: 700 }}>
-          Місія {s.missionNo} · {s.locName ? (s.scn ? `квартал «${s.locName}»` : s.locName) : BIOME_NAME[s.biome]} · {goal} · Хід {s.turnNo} · {s.rt ? `${Math.floor(s.rt.clock / 60)}:${String(Math.floor(s.rt.clock % 60)).padStart(2, '0')}${s.rt.paused ? ' · ПАУЗА' : ` · ×${s.rt.speed}`}` : s.turn === 'human' ? 'твій хід' : 'хід прибульців…'} · видно: {aliens}{waveText}{campHint}{s.todOn ? ` · ${todLabel(s.tod ?? 0.5)}` : ''}{view.current?.perfNote ? ` · ⚙ ${view.current.perfNote}` : ''}{((s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)) !== 'clear' && view.current?.isWeatherOn() !== false ? ` · ${WEATHER_NAME[(s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)]}` : ''}
+          Місія {s.missionNo} · {s.locName ? (s.scn ? `квартал «${s.locName}»` : s.locName) : BIOME_NAME[s.biome]} · {goal}<br />{s.rt ? <>⏱ {Math.floor(s.rt.clock / 60)}:{String(Math.floor(s.rt.clock % 60)).padStart(2, '0')}{s.rt.paused ? <b style={{ color: '#c0392b' }}> · ПАУЗА</b> : ` · ×${s.rt.speed}`}</> : <>Хід {s.turnNo} · {s.turn === 'human' ? 'твій хід' : 'хід прибульців…'}</>} · 👁 видно: {aliens}{waveText}{campHint}{s.todOn ? ` · ${todLabel(s.tod ?? 0.5)}` : ''}{view.current?.perfNote ? ` · ⚙ ${view.current.perfNote}` : ''}{((s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)) !== 'clear' && view.current?.isWeatherOn() !== false ? ` · ${WEATHER_NAME[(s.weather as Weather | undefined) ?? weatherOf(s.missionNo, s.biome)]}` : ''}
         </div>
         <div style={{ fontWeight: 700 }}>{info}</div>
         {uiMode !== 'map' && sel && tgt && (() => { const P = hitParts(s, sel, tgt); if (!P) return null; const tot = Math.round(Math.min(95, Math.max(5, P.reduce((x, [, v]) => x + v, 0))));
@@ -939,7 +942,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
       </div>
       {/* ——— низ: миникарта и меню по углам, диск действий по центру ——— */}
       {showMap && (
-        <div data-win="map" style={{ position: 'absolute', ...(pb ? (narrow ? { left: 8, bottom: 178 } : { right: 62, top: infoTop }) : { left: 8, bottom: cornerBottom }), ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 6 }}>
+        <div data-win="map" style={{ position: 'absolute', ...(pb ? (narrow ? { left: 8, bottom: 178 } : { right: 62, top: infoTop }) : ph ? { left: 8, bottom: cornerBottom } : { right: 8, top: 8 }), /* ПК: правий верхній кут — не налазить на інфо ліворуч */ ...nbBase, borderRadius: 16, boxShadow: OUT, padding: 6 }}>
           {grip('map', 'Мінікарта')}
           <Minimap s={s} narrow={ph} onPick={(x, y) => view.current?.panTo(x, y)} />
         </div>
@@ -995,19 +998,19 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
             <div style={{ opacity: 0.45, textAlign: 'center' }}>{VERSION}</div>
           </div>
         )}
-        <div style={{ display: 'flex', flexDirection: nBar ? 'column-reverse' : 'row', gap: 8 }}>
-          {uiMode === 'map' && !pb && <button style={round(allActs)} title="Усі дії бійця по кутах екрана" onClick={() => setAllActs(!allActs)}>☰</button>}
-          <button style={round(showMap)} title="Мінікарта" onClick={() => setShowMap(!showMap)}>🗺</button>
-          {(() => { const k = s.undo, uu = k && s.units.find(v => v.id === k.id && v.hp > 0); const ok = !!k && !!uu && canAct && `${uu.x},${uu.y},${uu.ap},${uu.ammo},${uu.stance},${uu.overwatch},${s.log.length}` === k.fp; return ok && !pb ? <button style={round(false)} title="Скасувати останній хід" onClick={() => { if (view.current?.undoMove()) { sfx('click'); } rerender(); }}>↶</button> : null; })()}
-          {!pb && <button style={round(s.turning)} title="Повернути бійця" onClick={() => { s.turning = !s.turning; s.aiming = null; rerender(); }}>↻</button>}
-          {s.huge && !pb && <button style={{ ...round(s.aiming === 'drone'), opacity: droneReady(s) > 0 ? 0.5 : 1 }} title={droneReady(s) > 0 ? `Розвідник-дрон: готовий через ${Math.ceil(droneReady(s))} с` : 'Розвідник-дрон: обери точку на карті, 25 секунд видно все в радіусі 24 клітинок'} onClick={() => { if (droneReady(s) > 0) return; s.aiming = s.aiming === 'drone' ? null : 'drone'; rerender(); }}>🛸</button>}
-          {s.huge && !pb && <button style={{ ...round(false), opacity: radioReady(s) > 0 ? 0.5 : 1 }} title={radioReady(s) > 0 ? `Рація: скид постачання через ${Math.ceil(radioReady(s))} с` : 'Рація: викликати скид постачання (скрині поруч із загоном)'} onClick={() => { if (callSupply(s)) { sfx('select'); view.current?.syncUnits(); } rerender(); }}>📡</button>}
-          <button style={round(showLog)} title="Журнал бою" onClick={() => setShowLog(!showLog)}>📜</button>
-          <button style={round(more)} title="Налаштування" onClick={() => { setMore(!more); setOrdersOpen(false); setInvOpen(false); }}>⚙</button>
+        <div style={{ display: 'flex', flexDirection: nBar ? 'column-reverse' : 'row', gap: nBar ? 16 : 8, marginBottom: nBar ? 0 : 12 }}>
+          {uiMode === 'map' && !pb && <button style={round(allActs)} className="rcap" data-cap="Дії" title="Усі дії бійця по кутах екрана" onClick={() => setAllActs(!allActs)}>☰</button>}
+          <button style={round(showMap)} className="rcap" data-cap="Карта" title="Мінікарта" onClick={() => setShowMap(!showMap)}>🗺</button>
+          {(() => { const k = s.undo, uu = k && s.units.find(v => v.id === k.id && v.hp > 0); const ok = !!k && !!uu && canAct && `${uu.x},${uu.y},${uu.ap},${uu.ammo},${uu.stance},${uu.overwatch},${s.log.length}` === k.fp; return ok && !pb ? <button style={round(false)} className="rcap" data-cap="Назад" title="Скасувати останній хід" onClick={() => { if (view.current?.undoMove()) { sfx('click'); } rerender(); }}>↶</button> : null; })()}
+          {!pb && <button style={round(s.turning)} className="rcap" data-cap="Поворот" title="Повернути бійця" onClick={() => { s.turning = !s.turning; s.aiming = null; rerender(); }}>↻</button>}
+          {s.huge && !pb && <button className="rcap" data-cap="Дрон" style={{ ...round(s.aiming === 'drone'), opacity: droneReady(s) > 0 ? 0.5 : 1 }} title={droneReady(s) > 0 ? `Розвідник-дрон: готовий через ${Math.ceil(droneReady(s))} с` : 'Розвідник-дрон: обери точку на карті, 25 секунд видно все в радіусі 24 клітинок'} onClick={() => { if (droneReady(s) > 0) return; s.aiming = s.aiming === 'drone' ? null : 'drone'; rerender(); }}>🛸</button>}
+          {s.huge && !pb && <button className="rcap" data-cap="Рація" style={{ ...round(false), opacity: radioReady(s) > 0 ? 0.5 : 1 }} title={radioReady(s) > 0 ? `Рація: скид постачання через ${Math.ceil(radioReady(s))} с` : 'Рація: викликати скид постачання (скрині поруч із загоном)'} onClick={() => { if (callSupply(s)) { sfx('select'); view.current?.syncUnits(); } rerender(); }}>📡</button>}
+          <button style={round(showLog)} className="rcap" data-cap="Журнал" title="Журнал бою" onClick={() => setShowLog(!showLog)}>📜</button>
+          <button style={round(more)} className="rcap" data-cap="Меню" title="Налаштування" onClick={() => { setMore(!more); setOrdersOpen(false); setInvOpen(false); }}>⚙</button>
         </div>
       </div>
       <div ref={botRef} style={{ position: 'absolute', left: '50%', bottom: pb ? (narrow ? 150 : 84) : 8, transform: 'translateX(-50%)', display: 'grid', gap: 8, justifyItems: 'center', width: narrow ? `calc(${vw(100)} - 16px)` : nBar ? `min(440px, calc(${vw(100)} - 300px))` : undefined, pointerEvents: 'none' }}>
-        <div style={{ maxWidth: narrow ? vw(34) : ph ? 200 : 420, fontSize: ph ? 9 : 12, textAlign: 'center', textShadow: '0 1px 2px #000', pointerEvents: 'none', maxHeight: ph ? 42 : 64, overflow: 'hidden' }}>
+        <div key={s.log.length} style={{ maxWidth: narrow ? vw(34) : ph ? 200 : 420, fontSize: ph ? 9 : 12, textAlign: 'center', textShadow: '0 1px 2px #000', pointerEvents: 'none', maxHeight: ph ? 42 : 64, overflow: 'hidden', background: 'rgba(10,20,35,.62)', borderRadius: 10, padding: s.log.length ? (ph ? '3px 6px' : '5px 10px') : 0, lineHeight: 1.35, animation: 'apLogFade 9s forwards' /* підкладка, щоб читалося на траві; через кілька секунд згасає */ }}>
           {s.log.slice(ph ? -1 : -3).map((l, i) => <div key={s.log.length + ':' + i}>{l}</div>)}
         </div>
         {pb ? null : <>{!fan && narrow && s.rt && !nBar && <div style={{ pointerEvents: 'auto' }}>{rtOrEnd}</div>}
