@@ -188,6 +188,33 @@ vec3 fabric(vec3 base, vec3 p, float camo, float sc){
 }`;
 /** Шкіра «сірих»: вологий блиск, темні прожилки й світні цятки, що повільно пульсують. Діє лише на світло-сірі (шкіряні) ділянки —
  *  костюм і очі не чіпає, тож годиться й для злитих деталей голови. */
+/** Тактичні рукавиці на «рукавицях» базової моделі: вершини, що прив’язані до кісток пальців, фарбуються в колір рукавиці;
+ *  на межі з передпліччям — манжета, на тильному боці — темніші накладки на кісточках, між пальцями — шви. */
+function gloves(mesh: THREE.SkinnedMesh, mat: THREE.MeshStandardMaterial, col: number) {
+  const g = mesh.geometry;
+  if (!g.getAttribute('aGlove')) {
+    const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight'), bones = mesh.skeleton.bones;
+    const fin = new Set(bones.map((b, i) => /^(Pinky|Middle|Index|Thumb)/.test(b.name) ? i : -1).filter(i => i >= 0));
+    const tip = new Set(bones.map((b, i) => /^(Pinky|Middle|Index)[23]/.test(b.name) ? i : -1).filter(i => i >= 0));
+    const a = new Float32Array(si.count * 2);
+    for (let v = 0; v < si.count; v++) for (let k = 0; k < 4; k++) { const bi = si.getComponent(v, k), w = sw.getComponent(v, k); if (fin.has(bi)) a[v * 2] += w; if (tip.has(bi)) a[v * 2 + 1] += w; }
+    g.setAttribute('aGlove', new THREE.BufferAttribute(a, 2));
+  }
+  const gc = new THREE.Color(col);
+  mat.customProgramCacheKey = () => 'glove';
+  mat.onBeforeCompile = sh => { sh.uniforms.uGlove = { value: gc };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aGlove; varying vec2 vGl; varying vec3 vGP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGl = aGlove; vGP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGlove; varying vec2 vGl; varying vec3 vGP;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{ float gl = smoothstep(.3, .55, vGl.x), cuff = smoothstep(.3, .42, vGl.x) * (1. - smoothstep(.5, .62, vGl.x));
+  float seam = smoothstep(.42, .5, vGl.y) * (1. - smoothstep(.5, .58, vGl.y)); // шов там, де пальці відходять від долоні
+  vec3 gcol = uGlove * (1. - .35 * seam) * (.92 + .08 * sin(vGP.x * 160.) * sin(vGP.y * 160.));
+  gcol = mix(gcol, uGlove * .55, smoothstep(.85, .95, vGl.y) * .6); // темніші кінчики пальців
+  diffuseColor.rgb = mix(diffuseColor.rgb, gcol, gl);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.08, .085, .08), cuff * .85); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .88, smoothstep(.3, .55, vGl.x));'); };
+}
+
 export function alienSkin(mat: THREE.MeshStandardMaterial) {
   if (mat.userData.askin) return; mat.userData.askin = true; // матеріал буває спільним для кількох деталей
   const prev = mat.onBeforeCompile, pk = mat.customProgramCacheKey();
@@ -403,8 +430,8 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
     if (cls === 'medic') { put(box(0.2, 0.2, 0.03), white, hc.x, hc.y + 0.3, F - 0.07, head, [-0.5, 0, 0]); put(box(0.14, 0.04, 0.035), red, hc.x, hc.y + 0.3, F - 0.065, head, [-0.5, 0, 0]); put(box(0.04, 0.14, 0.035), red, hc.x, hc.y + 0.3, F - 0.065, head, [-0.5, 0, 0]);
       const ua = bone('UpperArm.L'); if (ua) { put(new THREE.CylinderGeometry(0.108, 0.108, 0.1, 14, 1, true), white, 0.62, hc.y - 0.3, 0.0, ua, [0, 0, Math.PI / 2]); for (const [w2, h2] of [[0.08, 0.025], [0.025, 0.08]]) put(box(w2, 0.012, h2), red, 0.62, hc.y - 0.3 + 0.105, 0.0, ua); } } // пов’язка-кільце з хрестом зверху
     else if (cls === 'sniper') { const gh = [0x4a5a2a, 0x6a5a32, 0x3a4a22, 0x5c6a34]; // маскхалат: смуги мішковини звисають із шолома й плечей, листяні пучки зверху
-      for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.283 + 0.2, r = 0.36; if (Math.sin(a) > -0.15) continue; // лише позаду й з боків, щоб не закривало обличчя
-        put(box(0.06, 0.2 + (i % 4) * 0.06, 0.012), std(gh[i % 4], 0.98), hc.x + Math.cos(a) * r, hc.y + 0.05 - (i % 3) * 0.04, hc.z + Math.sin(a) * r, head, [Math.sin(a) * -0.25, -a + Math.PI / 2, Math.cos(a) * 0.25]); }
+      for (let i = 0; i < 40; i++) { const a = (i / 40) * 6.283 + 0.2, r = 0.37; if (Math.sin(a) > -0.15) continue; // лише позаду й з боків, щоб не закривало обличчя
+        put(box(0.035 + (i % 3) * 0.01, 0.12 + ((i * 7) % 5) * 0.03, 0.01), std(gh[(i * 3) % 4], 0.98), hc.x + Math.cos(a) * r, hc.y - 0.02 - (i % 2) * 0.05, hc.z + Math.sin(a) * r, head, [Math.sin(a) * -0.35 + ((i * 5) % 3 - 1) * 0.2, -a + Math.PI / 2, Math.cos(a) * 0.35 + ((i * 3) % 3 - 1) * 0.25]); }
       for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283, r = i % 2 ? 0.24 : 0.12; const t = put(sph(0.075), std(gh[(i + 2) % 4], 0.95), hc.x + Math.cos(a) * r, hc.y + 0.04 + Math.sqrt(0.36 * 0.36 - r * r), hc.z + Math.sin(a) * r, head, [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5]); t.scale.set(1.1, 0.4, 1.1); } // листяні пучки на шоломі
       for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) { const t = put(sph(0.09), std(gh[(i + 1) % 4], 0.95), sx * 0.34, hc.y - 0.36, -0.12 + i * 0.12, torso); t.scale.set(0.8, 0.5, 1); } } // і на плечах
     else if (cls === 'engineer') { put(box(0.62, 0.06, 0.34), std(0xe0b020, 0.7), hc.x, hc.y + 0.37, hc.z, head); put(box(0.1, 0.4, 0.1), std(0xe0b020, 0.7), 0.0, hc.y - 0.55, 0.3, torso); /* жёлтые акценты */ put(cyl(0.05, 0.5, 6), std(0x7a7f85, 0.4, 0.6), -0.28, hc.y - 0.62, -0.28, torso, [0.2, 0, 0.3]); }
@@ -666,7 +693,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
       if (map[mat.name] !== undefined) { mat.color.setHex(map[mat.name]); if (mat.name === 'Skin') mat.emissive.setHex(0x3a4646); else mat.emissive.setHex(0x161a24); mat.emissiveIntensity = 1; }
     } else if (name !== 'Soldier' && mat.color) { const hsl = { h: 0, s: 0, l: 0 }; mat.color.getHSL(hsl); mat.color.setHSL(hsl.h, hsl.s * 0.72, hsl.l * 0.78); mat.roughness = 0.65; } // пришельцы: темнее и приглушённее
     if (name === 'Soldier' && mat.name === 'Grey') { const pn = mesh.name + '|' + (mesh.parent?.name ?? ''); if (pn.includes('ShoulderPad')) { mat.color.setHex(0x434d34); mat.roughness = 0.9; } else if (pn.includes('Head')) { mat.color.setHex(0x2c312a); mat.roughness = 0.8; } } // наплічники й смуга на шоломі — не сяють білим
-    if (name === 'Soldier' && mat.name === 'Skin') { mat.color.setHex(TONES[(who?.id ?? 0) % TONES.length]); mat.roughness = 0.62; }
+    if (name === 'Soldier' && mat.name === 'Skin') { mat.color.setHex(TONES[(who?.id ?? 0) % TONES.length]); mat.roughness = 0.62; if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) gloves(mesh as THREE.SkinnedMesh, mat, (who?.gear ?? []).includes('gloves') ? 0x17191b : [0x2a2c2a, 0x3b4230, 0x6e5a40][(who?.id ?? 0) % 3]); }
     mesh.material = mat;
   });
   if (name === 'Enemy') inner.traverse(o => { if (/Enemy_Head/.test(o.name)) o.visible = false; });
