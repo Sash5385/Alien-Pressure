@@ -1476,9 +1476,11 @@ export class GameView {
 vec3 gdet = texture2D(tGrass, vW.xz * 0.4).rgb, ddet = texture2D(tDirt, vW.xz * 0.4).rgb;
 diffuseColor.rgb *= mix(vec3(1.0), gdet * 1.9, 0.85);
 float gl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(vec3(gl), diffuseColor.rgb, 0.8); // естественнее: меньше насыщенность
-diffuseColor.rgb = mix(diffuseColor.rgb, uSand * (0.85 + 0.3 * diffuseColor.g) * (0.45 + ddet * 1.3), vSand);
-{ float dry = smoothstep(0.4, 0.7, texture2D(tDirt, vW.xz * 0.017 + 0.53).r) * (1.0 - vSand); // суха трава плямами
-  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.1, 1.03, 0.8), dry * 0.45); }
+float sandM = vSand <= 0.001 ? 0.0 : vSand >= 0.999 ? 1.0 : smoothstep(0.17, 0.42, vSand + (ddet.r - 0.5) * 0.3 + (texture2D(tDirt, vW.xz * 0.11 + 0.3).r - 0.5) * 0.22); // рвана межа піску й трави замість розмитої плями
+{ float lush = 1.0 - smoothstep(0.32, 0.48, texture2D(tDirt, vW.xz * 0.013 + 0.17).r); diffuseColor.rgb *= mix(vec3(1.0), vec3(0.68, 0.84, 0.66), lush * 0.75 * (1.0 - sandM)); } // соковитіші темні куртини трави
+diffuseColor.rgb = mix(diffuseColor.rgb, uSand * (0.85 + 0.3 * diffuseColor.g) * (0.45 + ddet * 1.3), sandM);
+{ float dry = smoothstep(0.4, 0.7, texture2D(tDirt, vW.xz * 0.017 + 0.53).r) * (1.0 - sandM); // суха трава плямами
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.06, 0.74), dry * 0.6); }
 if (uSnow > 0.0) { float sn = smoothstep(0.3, 0.55, texture2D(tDirt, vW.xz * 0.07 + 0.21).r * 0.9 + 0.25 + texture2D(tDirt, vW.xz * 0.5).r * 0.15) * max(smoothstep(-0.36, -0.22, vW.y), step(min(min(vW.x, vW.z), min(${n.toFixed(1)} - vW.x, ${n.toFixed(1)} - vW.z)), 0.0)); // сніг: майже суцільно, проталини плямами, не на воді
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.64, 0.7) * (0.88 + 0.12 * ddet.r), sn * uSnow); }
 if (uFrost > 0.0) { float fz = smoothstep(0.24, 0.46, texture2D(tDirt, vW.xz * 0.045 + 0.7).r * 0.8 + gdet.g * 0.35) * smoothstep(-0.2, 0.0, vW.y); // іній плямами на світанку
