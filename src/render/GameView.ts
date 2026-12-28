@@ -2270,6 +2270,8 @@ void main(){
   private rain: THREE.LineSegments | null = null;
   private torch: THREE.SpotLight | null = null;
   private beam: THREE.Mesh | null = null;
+  private pools: THREE.Mesh[] = []; private poolTex?: THREE.Texture;
+  private beams: THREE.Mesh[] = []; // промені ліхтарів інших бійців (без справжнього світла — лише видимий конус)
   private mistAmt = 0; private mist: THREE.Mesh[] = [];
   private grassChunks: THREE.InstancedMesh[] = [];
   private followV = new THREE.Vector3(); private dragging = false;
@@ -2462,6 +2464,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     if (this.snow) { this.scene.remove(this.snow); this.snow.geometry.dispose(); this.snow = null; }
     if (this.torch) { this.scene.remove(this.torch, this.torch.target); this.torch = null; }
     if (this.beam) this.scene.remove(this.beam);
+    for (const b of this.beams) b.visible = false; for (const b of this.pools) b.visible = false;
     this.sun.position.set(this.state.size, 20, this.state.size * 0.2);
     this.sunOff.set(14, 30, 8); this.sun.shadow.intensity = 1;
     setAmbient(this.weatherOn ? (w === 'rain' ? 'rain' : this.state.biome === 'forest' ? 'wind' : this.state.biome === 'lake' ? 'water' : 'drone') : null);
@@ -2525,6 +2528,24 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
           this.beam.lookAt(m.position.x + Math.sin(yaw) * 6, m.position.y + 0.1, m.position.z + Math.cos(yaw) * 6);
           (this.beam.material as THREE.ShaderMaterial).uniforms.uI.value = 0.07 * Math.min(1, Math.max(0, this.nightAmt * 1.4 - 0.2));
         }
+      }
+      // ще до чотирьох найближчих до камери бійців світять ліхтарями: лише видимий конус, без справжнього світла (швидкодія)
+      const on = this.nightAmt > 0.3 && this.quality !== 'low', tg = this.controls.target, near: [number, Unit, THREE.Object3D][] = [];
+      if (on) for (const v of this.state.units) { if (v.team !== 'human' || v.hp <= 0 || v.down || v === u) continue; const mm = this.unitMeshes.get(v.id); if (!mm || !mm.visible) continue; near.push([(mm.position.x - tg.x) ** 2 + (mm.position.z - tg.z) ** 2, v, mm]); }
+      near.sort((a, b) => a[0] - b[0]);
+      for (let i = 0; i < 4; i++) {
+        const e = near[i]; let b = this.beams[i];
+        let pl = this.pools[i];
+        if (!e || e[0] > 400) { if (b) b.visible = false; if (pl) pl.visible = false; continue; }
+        if (!pl) { // пляма світла на землі перед бійцем (адитивна текстура замість справжнього світла)
+          if (!this.poolTex) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,205,130,1)'); gr.addColorStop(0.4, 'rgba(255,200,120,.5)'); gr.addColorStop(1, 'rgba(255,190,110,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); this.poolTex = new THREE.CanvasTexture(cv); }
+          pl = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.poolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 })); pl.renderOrder = 4; pl.userData.keep = true; this.pools.push(pl); this.scene.add(pl); }
+        if (!b) { b = this.makeBeam(); b.scale.setScalar(0.85); this.beams.push(b); this.scene.add(b); }
+        const [, v, mm] = e, yaw = mm.rotation.y, by = mm.position.y + (v.stance === 'prone' ? 0.25 : v.stance === 'kneel' ? 0.8 : 1.25);
+        b.visible = true; b.position.set(mm.position.x + Math.sin(yaw) * 0.35, by, mm.position.z + Math.cos(yaw) * 0.35);
+        { const d = v.stance === 'prone' ? 1.4 : 2.1, px = mm.position.x + Math.sin(yaw) * d, pz = mm.position.z + Math.cos(yaw) * d; pl.visible = true; pl.position.set(px, this.hs(px, pz) + 0.04, pz); pl.rotation.y = yaw; pl.scale.set(1.7, 1, 3.4); (pl.material as THREE.MeshBasicMaterial).opacity = 0.3 * Math.min(1, Math.max(0, this.nightAmt * 1.4 - 0.2)); }
+        b.lookAt(mm.position.x + Math.sin(yaw) * 6, mm.position.y + 0.1, mm.position.z + Math.cos(yaw) * 6);
+        (b.material as THREE.ShaderMaterial).uniforms.uI.value = 0.07 * Math.min(1, Math.max(0, this.nightAmt * 1.4 - 0.2));
       }
     }
     this.snow?.position.set(this.controls.target.x, 0, this.controls.target.z);
