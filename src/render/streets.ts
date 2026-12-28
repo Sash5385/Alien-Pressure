@@ -28,6 +28,8 @@ float rn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (r > 0.72) { vec2 h = vec2(0.45 + r * 0.5, 0.3); vec2 d2 = abs(f - vec2(1.35, 0.5)) - h; float d = max(d2.x, d2.y); c *= mix(1.0, 0.68, smoothstep(px, -px, d)); c *= 1.0 - 0.45 * near * smoothstep(0.03, 0.008, abs(d)); } }
   c *= 1.0 - 0.65 * near * smoothstep(0.016, 0.004, abs(rn(p * 1.3 + 7.0) - 0.5)) * smoothstep(0.45, 0.62, rn(p * 0.6 + 3.0)); // тріщини
   c *= 1.0 - 0.5 * smoothstep(0.7, 0.82, rn(p * 1.7 + 21.0)); // масляні плями
+  { float gut = smoothstep(${WALK.toFixed(2)} + 0.32, ${WALK.toFixed(2)} + 0.02, e) * (1.0 - rWalk); c = mix(c, c * vec3(0.62, 0.58, 0.5), gut * (0.55 + 0.45 * rn(p * 2.3 + 31.0))); // бруд і пісок у стоку біля бордюру
+    float lane = abs(abs(a - W * 0.5) - W * 0.25), tyre = smoothstep(0.38, 0.12, abs(lane - 0.0)) * (1.0 - rWalk); c *= 1.0 - 0.14 * tyre * (0.6 + 0.4 * rn(vec2(x * 0.3, a * 4.0))); } // накатані колії темніші
   float worn = smoothstep(0.28, 0.5, rn(p * 5.0) * 0.55 + rn(p * 17.0) * 0.45), blk = floor(x / 13.0), xc = blk * 13.0 + 3.0 + rh(vec2(blk, sd)) * 7.0, zebra = step(abs(x - xc), 0.62) * step(0.45, rh(vec2(blk + 9.0, sd)));
   float mark = smoothstep(0.032 + px, 0.032, abs(a - W * 0.5)) * step(fract(x / 1.5), 0.52) * (1.0 - step(abs(x - xc), 0.95) * step(0.45, rh(vec2(blk + 9.0, sd)))); // осьова
   mark = max(mark, zebra * smoothstep(0.30, 0.25, abs(fract((a - ${WALK.toFixed(2)}) / 0.254) - 0.5)) ); // перехід

@@ -119,7 +119,7 @@ const TOD_KEYS: [number, string][] = [[0, 'night'], [0.2, 'night'], [0.27, 'dawn
 /** Кольорокорекція без окремого проходу (для телефонів): Neutral + насиченість і м'яка S-крива прямо в шейдері матеріалу; рахуємо в sRGB (як прохід на «високій»), плюс легка повітряна димка — замість світіння (bloom) високої. */
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
   'vec3 CustomToneMapping( vec3 color ) { return color; }',
-  'vec3 CustomToneMapping( vec3 color ) { vec3 c = pow( clamp( NeutralToneMapping( color ), 0.0, 1.0 ), vec3( 1.0 / 2.2 ) ); float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); c = clamp( mix( vec3( l ), c, 1.12 ), 0.0, 1.0 ); c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.22 ); c += vec3( 0.1, 0.07, 0.17 ) * ( 1.0 - c ); float pk = max( color.r, max( color.g, color.b ) ); if ( pk > 0.9 ) { vec3 hue = pow( color / pk, vec3( 1.0 / 2.2 ) ); c = mix( c, mix( hue, vec3( 1.0 ), 0.25 ), smoothstep( 0.9, 2.4, pk ) * 0.7 ); } return pow( c, vec3( 2.2 ) ); }'); // яскраве (пересвічене) — насиченим кольором, а не білим: світіння без bloom
+  'vec3 CustomToneMapping( vec3 color ) { vec3 c = pow( clamp( NeutralToneMapping( color ), 0.0, 1.0 ), vec3( 1.0 / 2.2 ) ); float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); c = clamp( mix( vec3( l ), c, 1.12 ), 0.0, 1.0 ); c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.22 ); { float gr = smoothstep( 0.04, 0.28, c.g - max( c.r, c.b ) ); c = mix( c, mix( vec3( l ), c, 0.8 ) * vec3( 1.05, 1.0, 0.9 ), gr * 0.65 ); } c += vec3( 0.1, 0.07, 0.17 ) * ( 1.0 - c ); float pk = max( color.r, max( color.g, color.b ) ); if ( pk > 0.9 ) { vec3 hue = pow( color / pk, vec3( 1.0 / 2.2 ) ); c = mix( c, mix( hue, vec3( 1.0 ), 0.25 ), smoothstep( 0.9, 2.4, pk ) * 0.7 ); } return pow( c, vec3( 2.2 ) ); }'); // яскраве (пересвічене) — насиченим кольором, а не білим: світіння без bloom
 type Quality = 'high' | 'mid' | 'low';
 const RIM = { value: 0.3 }; // сила обвідки бійців
 const GROUND_CLOUD = { value: 0 }; // скільки хмар (0–1): по землі пливуть їхні тіні
@@ -1518,6 +1518,13 @@ if (uWet > 0.0) { // дощ: усе темніше й глянцевіше, у �
       outer.rotation.x = -Math.PI / 2;
       outer.position.set(n / 2, -0.75, n / 2);
       outer.receiveShadow = true;
+      { const om = outer.material as THREE.MeshStandardMaterial; om.customProgramCacheKey = () => 'outer-tex'; om.onBeforeCompile = sh => { // за межею поля — та сама трава з плямами, а не гладка заливка
+        sh.uniforms.tGrass = { value: tGrass }; sh.uniforms.tDirt = { value: tDirt };
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vOW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOW = (modelMatrix * vec4(position, 1.0)).xz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vOW; uniform sampler2D tGrass; uniform sampler2D tDirt;').replace('#include <color_fragment>', `#include <color_fragment>
+diffuseColor.rgb *= mix(vec3(1.0), texture2D(tGrass, vOW * 0.4).rgb * 1.9, 0.7);
+{ float dry = smoothstep(0.4, 0.7, texture2D(tDirt, vOW * 0.017 + 0.53).r), lush = 1.0 - smoothstep(0.32, 0.48, texture2D(tDirt, vOW * 0.013 + 0.17).r);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.06, 0.74), dry * 0.6) * mix(vec3(1.0), vec3(0.68, 0.84, 0.66), lush * 0.75); }`); }; }
       snowTop(outer.material);
       this.scene.add(outer);
     } else this.scene.add(buildOutskirts(n, biome, new THREE.Color(pal.g), tGrass, tDirt, sandCol, this.quality === 'low'));
@@ -2882,7 +2889,7 @@ void main(){ vec2 off = vec2(0.0);
       c.addPass(new ShaderPass({ // цветокоррекция: лёгкая S-кривая, насыщенность и виньетка
         uniforms: { tDiffuse: { value: null } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); float d = distance(vUv, vec2(0.5)); c.rgb *= 1.0 - smoothstep(0.45, 0.95, d) * 0.3; float l = dot(c.rgb, vec3(0.299, 0.587, 0.114)); c.rgb = mix(vec3(l), c.rgb, 1.12); c.rgb = mix(c.rgb, c.rgb * c.rgb * (3.0 - 2.0 * c.rgb), 0.22); gl_FragColor = c; }',
+        fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); float d = distance(vUv, vec2(0.5)); c.rgb *= 1.0 - smoothstep(0.45, 0.95, d) * 0.3; float l = dot(c.rgb, vec3(0.299, 0.587, 0.114)); c.rgb = mix(vec3(l), c.rgb, 1.12); c.rgb = mix(c.rgb, c.rgb * c.rgb * (3.0 - 2.0 * c.rgb), 0.22); { float gr = smoothstep(0.04, 0.28, c.g - max(c.r, c.b)); c.rgb = mix(c.rgb, mix(vec3(l), c.rgb, 0.8) * vec3(1.05, 1.0, 0.9), gr * 0.65); } gl_FragColor = c; }' // кислотну зелень — м'якшою й теплішою,
       }));
       this.composer = c;
     }
