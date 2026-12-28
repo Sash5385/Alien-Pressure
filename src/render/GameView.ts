@@ -29,7 +29,7 @@ import { bareMaterial, clods, craterGeo, craterMaterial, groundLitter, pathStone
 import { buildInterior } from './interior';
 import { shorePlants, waterMaterial } from './lake';
 import { COLLAPSE_SECS, type Fall } from './collapse';
-import { buildOutskirts, OUT_Y, VIEW } from './outskirts';
+import { buildFarTrees, buildOutskirts, OUT_Y, VIEW } from './outskirts';
 import { compactGroups, mergeStatic } from './merge';
 import { buildBuilding, lampParts, setWeatherVisuals, showFloors, STOREY, type BuildingObj } from './buildings';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
@@ -1530,6 +1530,7 @@ diffuseColor.rgb *= mix(vec3(1.0), texture2D(tGrass, vOW * 0.4).rgb * 1.9, 0.7);
 #endif`); }; }
       snowTop(outer.material);
       this.scene.add(outer);
+      this.scene.add(buildFarTrees(n, biome, this.quality === 'low', -0.75)); // гаї на горизонті, як і на звичайних картах
     } else this.scene.add(buildOutskirts(n, biome, new THREE.Color(pal.g), tGrass, tDirt, sandCol, this.quality === 'low'));
     const skyU = {
       top: { value: new THREE.Color(pal.top) }, mid: { value: new THREE.Color(pal.top) }, hor: { value: new THREE.Color(pal.hor) },
