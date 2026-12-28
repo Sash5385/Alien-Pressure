@@ -111,7 +111,7 @@ const SKY: Record<string, { top: number; mid: number; hor: number; sun: number; 
 const LIGHT: Record<string, { exp: number; sun: number; sunI: number; hemi: number; fogTo: number | null; fogAmt: number; near: number | null; far: number | null; off: [number, number, number]; night: number }> = {
   clear: { exp: 3.5, sun: 0xfff0d0, sunI: 2.0, hemi: 1.3, fogTo: null, fogAmt: 0, near: null, far: null, off: [14, 30, 8], night: 0 },
   dawn: { exp: 3.0, sun: 0xffb070, sunI: 1.8, hemi: 1.0, fogTo: 0xd9a07a, fogAmt: 0.45, near: null, far: null, off: [34, 11, 6], night: 0.25 },
-  dusk: { exp: 2.7, sun: 0xff9a60, sunI: 1.5, hemi: 0.9, fogTo: 0x4a3a50, fogAmt: 0.5, near: null, far: null, off: [-30, 10, 9], night: 0.3 },
+  dusk: { exp: 3.05, sun: 0xff9a60, sunI: 1.85, hemi: 1.2, fogTo: 0x4a3a50, fogAmt: 0.5, near: null, far: null, off: [-30, 12.5, 9], night: 0.3 },
   night: { exp: 2.2, sun: 0x8aa6ff, sunI: 0.7, hemi: 0.68, fogTo: 0x0c1424, fogAmt: 0.8, near: 10, far: 60, off: [-12, 26, -10], night: 1 },
 };
 const TOD_KEYS: [number, string][] = [[0, 'night'], [0.2, 'night'], [0.27, 'dawn'], [0.37, 'clear'], [0.63, 'clear'], [0.73, 'dusk'], [0.81, 'night'], [1, 'night']];
@@ -1524,7 +1524,10 @@ if (uWet > 0.0) { // дощ: усе темніше й глянцевіше, у �
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vOW; uniform sampler2D tGrass; uniform sampler2D tDirt;').replace('#include <color_fragment>', `#include <color_fragment>
 diffuseColor.rgb *= mix(vec3(1.0), texture2D(tGrass, vOW * 0.4).rgb * 1.9, 0.7);
 { float dry = smoothstep(0.4, 0.7, texture2D(tDirt, vOW * 0.017 + 0.53).r), lush = 1.0 - smoothstep(0.32, 0.48, texture2D(tDirt, vOW * 0.013 + 0.17).r);
-  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.06, 0.74), dry * 0.6) * mix(vec3(1.0), vec3(0.68, 0.84, 0.66), lush * 0.75); }`); }; }
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.06, 0.74), dry * 0.6) * mix(vec3(1.0), vec3(0.68, 0.84, 0.66), lush * 0.75); }`).replace('#include <fog_fragment>', `#include <fog_fragment>
+#ifdef USE_FOG
+{ vec2 o = max(abs(vOW - ${(n / 2).toFixed(1)}) - ${(n / 2).toFixed(1)}, 0.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(4.0, 70.0, length(o)) * 0.75); } // повітряна перспектива: далечінь тане в небі
+#endif`); }; }
       snowTop(outer.material);
       this.scene.add(outer);
     } else this.scene.add(buildOutskirts(n, biome, new THREE.Color(pal.g), tGrass, tDirt, sandCol, this.quality === 'low'));
@@ -2428,7 +2431,8 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     }
     { // заповнююче світло в кольорі неба: на світанку рожеве, на заході теплий бузок, уночі синє; знизу — відбите від сонця
       const sky = new THREE.Color(sa.mid).lerp(new THREE.Color(sb.mid), f), sc = new THREE.Color(sa.sun).lerp(new THREE.Color(sb.sun), f);
-      this.hemi.color.set(0xc2d0e0).lerp(sky, 0.25); this.hemi.groundColor.set(0x5a5040).lerp(sc, 0.12);
+      const gw = (k0 === 'dusk' || k0 === 'dawn' ? 1 - f : 0) + (k1 === 'dusk' || k1 === 'dawn' ? f : 0); // на заході/світанку все бере колір неба сильніше
+      this.hemi.color.set(0xc2d0e0).lerp(sky, 0.25 + 0.2 * gw); this.hemi.groundColor.set(0x5a5040).lerp(sc, 0.12 + 0.13 * gw);
     }
     this.nightAmt = mix(A.night, B.night);
     this.sun.shadow.intensity = 1 - 0.3 * this.nightAmt;
@@ -2466,7 +2470,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       u.cloud.value = k.cloud; u.stars.value = k.stars; u.sunDir.value.set(...k.dir);
     }
     this.hemi.color.set(0xc2d0e0); this.hemi.groundColor.set(0x5a5040);
-    if (w !== 'clear') { const k = SKY[w] ?? SKY.clear; this.hemi.color.lerp(new THREE.Color(k.mid), 0.25); this.hemi.groundColor.lerp(new THREE.Color(k.sun), 0.12); } // заповнююче світло в кольорі неба
+    if (w !== 'clear') { const k = SKY[w] ?? SKY.clear; const gw = w === 'dusk' || w === 'dawn' ? 1 : 0; this.hemi.color.lerp(new THREE.Color(k.mid), 0.25 + 0.2 * gw); this.hemi.groundColor.lerp(new THREE.Color(k.sun), 0.12 + 0.13 * gw); } // заповнююче світло в кольорі неба
     fog.color.set(this.baseFog.color); fog.near = this.baseFog.near; fog.far = this.baseFog.far;
     this.renderer.toneMappingExposure = 3.5; this.sun.color.set(0xfff0d0); this.sun.intensity = 2.0; this.hemi.intensity = 1.3;
     if (this.rain) { this.scene.remove(this.rain); this.rain.geometry.dispose(); this.rain = null; }
@@ -2494,7 +2498,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       this.scene.add(this.beam ??= this.makeBeam());
     }
     if (w === 'fog') { this.sun.shadow.intensity = 0.4; fog.color.lerp(new THREE.Color(0x9aa6a2), 0.7); fog.near = 6; fog.far = 46; }
-    if (w === 'dusk') { this.sunOff.set(-30, 10, 9); this.renderer.toneMappingExposure = 2.7; this.sun.color.set(0xff9a60); this.sun.intensity = 1.5; this.hemi.intensity = 0.9; fog.color.lerp(new THREE.Color(0x4a3a50), 0.5); }
+    if (w === 'dusk') { this.sunOff.set(-30, 12.5, 9); this.renderer.toneMappingExposure = 3.05; this.sun.color.set(0xff9a60); this.sun.intensity = 1.85; this.hemi.intensity = 1.2; fog.color.lerp(new THREE.Color(0x4a3a50), 0.5); }
     if (this.skyU && (w === 'dawn' || w === 'dusk' || w === 'clear')) fog.color.lerp(this.skyU.hor.value, 0.75); // дымка в цвет горизонта
     if (w === 'snow') { // сніг: м'яке холодне світло, світла димка, пластівці падають і кружляють (рух — у шейдері)
       this.sun.shadow.intensity = 0.55; this.renderer.toneMappingExposure = 2.0; this.sun.color.set(0xe8f0ff); this.hemi.intensity = 0.85; fog.color.lerp(new THREE.Color(0xc4ccd6), 0.7); fog.near = 12; fog.far = 62;
