@@ -228,7 +228,14 @@ function blinkEyes(inner: THREE.Object3D) {
   const u = { value: 0 }, mat = (hm.material as THREE.Material).clone(), prev = mat.onBeforeCompile.bind(mat), pk = mat.customProgramCacheKey();
   mat.customProgramCacheKey = () => pk + '|blink';
   mat.onBeforeCompile = (sh, r) => { prev(sh, r); sh.uniforms.uBlink = u;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aEye; uniform float uBlink;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y = mix(transformed.y, 3.1, aEye * uBlink * .88);'); };
+    sh.uniforms.uRainW = WEATHER_FX.rain; sh.uniforms.uSnowW = WEATHER_FX.snow;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aEye; uniform float uBlink; varying vec3 vHP;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y = mix(transformed.y, 3.1, aEye * uBlink * .88); vHP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRainW; uniform float uSnowW; varying vec3 vHP;\nfloat hh(vec3 p){return fract(sin(dot(floor(p), vec3(127.1, 311.7, 74.7))) * 43758.5);}')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{ vec3 fnV = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), upV = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); float top = smoothstep(.45, .75, dot(fnV, upV));
+  if (uSnowW > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .93), top * uSnowW * (.55 + .45 * hh(vHP * 9.0)) * .9); // сніг на шоломі
+  if (uRainW > 0.0) diffuseColor.rgb *= 1. - .18 * uRainW; }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .3, uRainW * .7);'); };
   hm.material = mat; inner.userData.blink = u;
 }
 
@@ -255,13 +262,13 @@ export function alienSkin(mat: THREE.MeshStandardMaterial) {
 
 /** Форма бійця: камуфляж із кольору однострою (міняється з вибором форми в таборі). */
 export function camo(mat: THREE.MeshStandardMaterial) {
-  mat.customProgramCacheKey = () => 'camo4';
+  mat.customProgramCacheKey = () => 'camo5';
   const wound = mat.userData.wound = { value: 0 }; // 0..1 — наскільки поранений: плями крові й подерта тканина
   const dirt = mat.userData.dirt = { value: new THREE.Vector3() }; // бруд за місію: x — коліна (з колiна), y — живіт і груди (лежачи), z — гомілки (ходьба)
-  mat.onBeforeCompile = sh => { sh.uniforms.uWound = wound; sh.uniforms.uDirt = dirt;
+  mat.onBeforeCompile = sh => { sh.uniforms.uWound = wound; sh.uniforms.uDirt = dirt; sh.uniforms.uRainW = WEATHER_FX.rain; sh.uniforms.uSnowW = WEATHER_FX.snow;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCP; uniform float uWound; uniform vec3 uDirt;' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCP; uniform float uWound; uniform vec3 uDirt; uniform float uRainW; uniform float uSnowW;' + NOISE_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
 diffuseColor.rgb=fabric(diffuseColor.rgb, vCP, 1., 2.2);
 if (uDirt.x + uDirt.y + uDirt.z > 0.0) { float fr = smoothstep(-.02, .08, vCP.z), nz = vn(vCP * 5.0 + 1.3) * .65 + vn(vCP * 17.0) * .35;
@@ -271,19 +278,25 @@ if (uDirt.x + uDirt.y + uDirt.z > 0.0) { float fr = smoothstep(-.02, .08, vCP.z)
 if (uWound > 0.0) { float b = vn(vCP * 4.5 + 3.7) * .65 + vn(vCP * 11.0) * .35, th = .74 - uWound * .26;
   float blood = smoothstep(th, th + .05, b), rip = smoothstep(th + .1, th + .13, vn(vCP * 11.0 + 9.1)) * step(.4, uWound);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.28, .03, .03) * (.7 + .3 * vn(vCP * 20.0)), blood * .85);
-  diffuseColor.rgb *= 1.0 - rip * .55; }`);
+  diffuseColor.rgb *= 1.0 - rip * .55; }
+{ vec3 fnV = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), upV = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); float top = smoothstep(.5, .8, dot(fnV, upV)); // верх поверхні
+  if (uRainW > 0.0) diffuseColor.rgb *= 1. - .3 * uRainW;
+  if (uSnowW > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .93), top * uSnowW * smoothstep(.35, .55, vn(vCP * 12.0)) * .9); }`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .4, uRainW * .8);');
   };
 }
 /** Злите спорядження: атрибут aFab — 1 камуфльована тканина, .5 гладка тканина, 0 тверде (пластини, метал). */
 /** Зимовий режим (місія в сніг): форма — «Сніг», чохли й ремені спорядження — білі/світло-сірі. */
 export const WINTER = { value: 0 };
+/** Погода на бійцях: rain — мокра темна тканина з полиском, snow — сніг на верхніх поверхнях (шолом, плечі, рюкзак). */
+export const WEATHER_FX = { rain: { value: 0 }, snow: { value: 0 } };
 export const setWinter = (on: boolean) => { WINTER.value = on ? 1 : 0; };
 function fabricMat(m: THREE.MeshStandardMaterial) {
-  m.customProgramCacheKey = () => 'fab' + (m.flatShading ? 'f' : 's');
-  m.onBeforeCompile = sh => { sh.uniforms.uWinter = WINTER;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFab;\nvarying float vFab;\nvarying vec3 vFP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFab = aFab; vFP = position;');
+  m.customProgramCacheKey = () => 'fab2' + (m.flatShading ? 'f' : 's');
+  const dirt = m.userData.dirt = { value: new THREE.Vector3() }, base = m.userData.dirtBase = { value: 0 }; // бруд на спорядженні: ті самі x/y/z, що й на формі; base — висота ніг бійця у світі
+  m.onBeforeCompile = sh => { sh.uniforms.uWinter = WINTER; sh.uniforms.uDirt = dirt; sh.uniforms.uDBase = base; sh.uniforms.uRainW = WEATHER_FX.rain; sh.uniforms.uSnowW = WEATHER_FX.snow;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFab;\nvarying float vFab;\nvarying vec3 vFP;\nvarying float vWY;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFab = aFab; vFP = position;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWY = (modelMatrix * vec4(transformed, 1.0)).y;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vFab;\nvarying vec3 vFP;\nuniform float uWinter;' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying float vFab;\nvarying vec3 vFP;\nvarying float vWY;\nuniform float uWinter; uniform vec3 uDirt; uniform float uDBase; uniform float uRainW; uniform float uSnowW;' + NOISE_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
 if (uWinter > 0.0 && vFab > .2 && vFab < 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.74, .77, .8) * (vFab > .75 ? 1.0 : .7), uWinter * (vFab > .75 ? .9 : .6)); // зимові чохли
 if (vFab > 1.5) { // хітиново-металевий панцир прибульців: шестикутні пластини з темними швами
@@ -291,7 +304,15 @@ if (vFab > 1.5) { // хітиново-металевий панцир прибу
   vec2 a = mod(hp, r) - h, b = mod(hp - h, r) - h; vec2 gv = dot(a, a) < dot(b, b) ? a : b;
   float edge = smoothstep(.36, .46, max(abs(gv.x) * .866 + abs(gv.y) * .5, abs(gv.y)));
   diffuseColor.rgb *= (1.0 - .45 * edge) * (.92 + .16 * vn(vFP * 9.0));
-} else if (vFab > .2) diffuseColor.rgb = fabric(diffuseColor.rgb, vFP, step(.75, vFab), 1.6);`)
+} else if (vFab > .2) diffuseColor.rgb = fabric(diffuseColor.rgb, vFP, step(.75, vFab), 1.6);
+if (vFab < 1.5 && uDirt.x + uDirt.y + uDirt.z > 0.0) { float h = vWY - uDBase; // бруд знизу вгору: гомілки, коліна, живіт (лежачи — усе низько)
+  float amt = max(max(uDirt.z * (1. - smoothstep(.12, .22, h)), uDirt.x * (1. - smoothstep(.25, .4, h))), uDirt.y * .7 * (1. - smoothstep(.3, .45, h)));
+  float nz = vn(vFP * 9.0 + 2.1) * .65 + vn(vFP * 23.0) * .35, mud = (1. - smoothstep(.5, .62, nz)) * clamp(amt * 1.5, 0., 1.) * (vFab > .2 ? 1. : .6);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.21, .165, .1) * (.8 + .4 * vn(vFP * 40.0)), mud * .9); }
+if (vFab < 1.5)
+{ vec3 fnV = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), upV = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); float top = smoothstep(.5, .8, dot(fnV, upV)); // верх поверхні
+  if (uRainW > 0.0) diffuseColor.rgb *= 1. - .3 * uRainW;
+  if (uSnowW > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .93), top * uSnowW * smoothstep(.35, .55, vn(vFP * 12.0)) * .9); }`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .4, uRainW * .8);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vFab > 1.5) { float fr = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.5); // переливи по краях: бірюза → фіолет
   totalEmissiveRadiance += mix(vec3(.05, .55, .6), vec3(.5, .15, .7), .5 + .5 * sin(vFP.y * 7.0 + fr * 4.0)) * fr * .55; }`);

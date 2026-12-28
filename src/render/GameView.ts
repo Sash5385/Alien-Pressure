@@ -15,7 +15,7 @@ import { roofRain, sfx, setAmbient, setLife, setReverb, type Sfx } from '../audi
 import { Particles, collapseDust, explosionFx, fireEmit } from './fx';
 import { DROP_AT, endReload, RELOAD_SECS } from './hold';
 import { Litter } from './litter';
-import { applyTwoHands, EYE_MATS, gunForWeapon, setWinter, spawnCover, spawnModel, type Spawned } from './models';
+import { applyTwoHands, EYE_MATS, gunForWeapon, setWinter, WEATHER_FX, spawnCover, spawnModel, type Spawned } from './models';
 import { buildShip } from './ship';
 import { FIRE, fireLit, SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec } from './wind';
 import { Leaves } from './leaves';
@@ -602,7 +602,7 @@ export class GameView {
           const D = (sp.obj.userData.dirts ??= (() => { const r: THREE.Vector3[] = []; sp.obj.traverse(o => { const mm = (o as THREE.Mesh).material; for (const q of ([] as THREE.Material[]).concat(mm ?? [])) if (q.userData.dirt?.value?.isVector3) r.push(q.userData.dirt.value); }); return r; })()) as THREE.Vector3[];
           if (D.length) { const d = this.dirt.get(id) ?? new THREE.Vector3(), mv = Math.min(1, this.vel.get(id) ?? 0), k = dt * TS; // бруд набирається за місію: з коліна — коліна, лежачи й повзком — живіт, на ходу — гомілки
             if (u.stance === 'kneel') d.x = Math.min(1, d.x + k * 0.05); if (u.stance === 'prone' || u.down) d.y = Math.min(1, d.y + k * (0.04 + mv * 0.1)); d.z = Math.min(0.8, d.z + k * mv * 0.012); if (u.stance === 'prone') d.x = Math.min(1, d.x + k * 0.02);
-            this.dirt.set(id, d); for (const v of D) v.copy(d); }
+            this.dirt.set(id, d); for (const v of D) v.copy(d); const B = (sp.obj.userData.dbase ??= (() => { const r: { value: number }[] = []; sp.obj.traverse(o => { const mm = (o as THREE.Mesh).material; for (const q of ([] as THREE.Material[]).concat(mm ?? [])) if (q.userData.dirtBase && typeof q.userData.dirtBase.value === 'number') r.push(q.userData.dirtBase); }); return r; })()) as { value: number }[]; for (const b of B) b.value = m.position.y; }
         }
         if (sp && u && !this.dying.has(id)) { sp.modBase = sp.mod.map(b => b.quaternion.clone()); const pk = Math.max(0, sp.inner.rotation.x - 0.1) / 1.35; if (!sp.hold) this.proneArms(sp, pk); this.lookAtTarget(sp, m, u, id, dt, pk);
           if (sp.hold) { // зброя: піднята до плеча, коли є ціль, засідка або постріл; інакше ствол опущено
@@ -2427,7 +2427,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     this.nightAmt = w === 'night' ? 1 : w === 'dusk' ? 0.3 : 0;
     WINDOW_GLOW.value = this.nightAmt; setWeatherVisuals(this.nightAmt, w === 'rain');
     GROUND_WET.value = ROAD_WET.value = w === 'rain' ? 1 : 0;
-    GROUND_SNOW.value = SNOW.value = w === 'snow' ? 1 : 0; for (const o of this.lilies) o.visible = w !== 'snow';
+    GROUND_SNOW.value = SNOW.value = w === 'snow' ? 1 : 0; WEATHER_FX.rain.value = w === 'rain' ? 1 : 0; WEATHER_FX.snow.value = w === 'snow' ? 1 : 0; for (const o of this.lilies) o.visible = w !== 'snow';
     if (this.grassMat) this.grassMat.visible = w !== 'snow'; // трава під снігом
     for (const b of this.grassChunks) b.visible = w !== 'snow';
     this.mistAmt = w === 'dawn' ? 1 : w === 'fog' ? 0.6 : 0;
