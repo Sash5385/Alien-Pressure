@@ -415,13 +415,6 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
   const F = hc.z + 0.26; // передняя плоскость лица
   if (name === 'Soldier') {
     const dk = std(0x15110e, 0.9), white = std(0xf0f0ea, 0.8), red = std(0xc42a2a, 0.7);
-    const tone = TONES[who.id % TONES.length], skinM = std(tone, 0.62), shade = std(new THREE.Color(tone).multiplyScalar(0.72).getHex(), 0.7), brow = std([0x3a2a1e, 0x24180f, 0x5a4026, 0x15100c][who.id % 4], 0.95), eyeW = std(0xf4f1ea, 0.35), iris = std([0x3a5a7a, 0x4a3524, 0x3f5a34, 0x2a1d14][(who.id >> 1) % 4], 0.3), glint = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    for (const x of [-0.1, 0.1]) { // очі: білок, райдужка, відблиск; брови з нахилом
-      const w = put(sph(0.042), eyeW, hc.x + x, hc.y + 0.0, F - 0.012, head); w.scale.set(1, 0.85, 0.55);
-      put(sph(0.026), iris, hc.x + x * 0.96, hc.y - 0.002, F + 0.004, head); put(sph(0.008), glint, hc.x + x * 0.96 + 0.01, hc.y + 0.012, F + 0.022, head);
-      put(rbox(0.1, 0.026, 0.035), brow, hc.x + x * 1.02, hc.y + 0.068, F - 0.005, head, [0, 0, x > 0 ? -0.12 : 0.12]); }
-    { const n = put(sph(0.042), skinM, hc.x, hc.y - 0.06, F + 0.0, head); n.scale.set(0.8, 1, 0.9); } // ніс
-    put(rbox(0.13, 0.022, 0.03), shade, hc.x, hc.y - 0.135, F - 0.02, head); put(rbox(0.09, 0.016, 0.02), std(0xa0524a, 0.6), hc.x, hc.y - 0.152, F - 0.022, head); // рот: губи
     put(box(0.58, 0.05, 0.05), std(0x1b1d1a, 0.8), hc.x, hc.y + 0.17, F - 0.04, head); // ремешок подшлемника/очков
     const gl = glow(0x6fd0ff, 0.5); for (const x of [-0.12, 0.12]) put(cyl(0.065, 0.07, 10), std(0x20262b, 0.4, 0.4), hc.x + x, hc.y + 0.2, F + 0.02, head, [Math.PI / 2, 0, 0]), put(cyl(0.048, 0.02, 10), gl, hc.x + x, hc.y + 0.2, F + 0.065, head, [Math.PI / 2, 0, 0]); // очки на шлеме
     for (const x of [-0.3, 0.3]) put(box(0.07, 0.15, 0.13), std(0x23272b, 0.5, 0.3), hc.x + x, hc.y - 0.02, hc.z, head); // наушники гарнитуры
