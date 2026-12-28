@@ -123,6 +123,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
   'vec3 CustomToneMapping( vec3 color ) { vec3 c = pow( clamp( NeutralToneMapping( color ), 0.0, 1.0 ), vec3( 1.0 / 2.2 ) ); float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); c = clamp( mix( vec3( l ), c, 1.12 ), 0.0, 1.0 ); c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.22 ); { float gr = smoothstep( 0.04, 0.28, c.g - max( c.r, c.b ) ); c = mix( c, mix( vec3( l ), c, 0.8 ) * vec3( 1.05, 1.0, 0.9 ), gr * 0.65 ); } c += vec3( 0.1, 0.07, 0.17 ) * ( 1.0 - c ); float pk = max( color.r, max( color.g, color.b ) ); if ( pk > 0.9 ) { vec3 hue = pow( color / pk, vec3( 1.0 / 2.2 ) ); c = mix( c, mix( hue, vec3( 1.0 ), 0.25 ), smoothstep( 0.9, 2.4, pk ) * 0.7 ); } return pow( c, vec3( 2.2 ) ); }'); // яскраве (пересвічене) — насиченим кольором, а не білим: світіння без bloom
 type Quality = 'high' | 'mid' | 'low';
 const RIM = { value: 0.3 }; // сила обвідки бійців
+const SHROUD = { value: 0 }; // 0..1: наскільки темрява/туман ховає тіла прибульців здалеку
 const SUN_RIM = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color() }, amt: { value: 0 } }; // контрове світло: краї фігур сяють, коли сонце позаду
 const GROUND_CLOUD = { value: 0 }; // скільки хмар (0–1): по землі пливуть їхні тіні
 const FROST = { value: 0 }; // 0…1 — іній на землі (світанок)
@@ -501,6 +502,12 @@ export class GameView {
         if (!this.boltLight.parent) this.scene.add(this.boltLight);
         if (this.boltAge >= 1) this.boltLight.intensity = 0;
       }
+      if (!this.state.rt?.paused && this.state.status === 'playing' && (this.creepT -= rawDt) < 0) { // моторошні звуки, коли прибулець підкрався близько
+        this.creepT = 5 + Math.random() * 6; const hs = this.state.units.filter(h => h.team === 'human' && h.hp > 0 && !h.down); let best: Unit | null = null, bd = 1e9;
+        for (const a of this.state.units) { if (a.team !== 'alien' || a.hp <= 0 || a.down) continue; for (const h of hs) { const d = Math.hypot(a.x - h.x, a.y - h.y); if (d < bd) { bd = d; best = a; } } }
+        if (best && bd <= 9) { const m = this.unitMeshes.get(best.id), seen = !!m?.visible; let pan = (Math.random() - 0.5) * 0.8;
+          if (seen && m) { const v = m.position.clone().project(this.camera); pan = Math.max(-1, Math.min(1, v.x)); }
+          sfx('creep', { vol: 0.35 + 0.65 * (1 - bd / 9), pan, pitch: 0.9 + Math.random() * 0.25 }); } }
       if (this.state.huge && !this.state.rt?.paused && (this.cityT -= rawDt) < 0) { this.cityT = 22 + Math.random() * 30; sfx('cityFar', { pan: Math.random() * 1.6 - 0.8 }); } // порожнє місто зрідка озивається
       if (this.frameNo % 30 === 15 && this.weatherOn && weatherNow(this.state) === 'rain') { // дощ по дахах: гучніше біля будинків
         const s = this.state, tx = Math.floor(this.controls.target.x), tz = Math.floor(this.controls.target.z); let best = 99;
@@ -511,7 +518,8 @@ export class GameView {
       if (this.state.status === 'won' && !this.cheered) { this.cheered = true; let i = 0; for (const v of this.state.units) if (v.team === 'human' && v.hp > 0 && !v.down) this.play(v.id, i++ % 2 ? 'Yes' : 'Wave'); } // перемога: загін радіє
       if (this.frameNo % 30 === 0) for (const v of this.state.units) if (v.team === 'alien' && v.hp > 0 && !v.alert && this.anim.get(v.id) === 'Idle' && Math.random() < 0.06 && this.unitMeshes.get(v.id)?.visible) this.play(v.id, 'No', true); // прибулець у спокої крутить головою — принюхується
       for (const v of this.state.units) { if (v.team !== 'alien' || v.kind !== 'commander' || v.hp <= 0) continue; if (v.alert && !this.waved.has(v.id) && isVisible(this.state, v)) { this.waved.add(v.id); this.play(v.id, 'Wave', true); } } // командир прибульців махає — підганяє своїх
-      RIM.value = 0.22 + 0.6 * this.nightAmt;
+      this.eyeGlints();
+      RIM.value = 0.22 + 0.6 * this.nightAmt; SHROUD.value = Math.max(Math.min(1, Math.max(0, this.nightAmt - 0.45) * 2) * 0.92, this.getWeather() === 'fog' ? 0.8 : 0);
       { const d = SUN_RIM.dir.value.copy(this.sun.position).sub(this.sun.target.position).normalize(), low = 1 - Math.min(1, Math.max(0, (d.y - 0.25) / 0.45)); // що нижче сонце, то яскравіший контур
         SUN_RIM.amt.value = this.quality === 'low' ? 0 : this.sun.intensity * 0.6 * low * (1 - this.nightAmt * 0.9) * (this.getWeather() === 'fog' || this.getWeather() === 'rain' ? 0.3 : 1);
         d.transformDirection(this.camera.matrixWorldInverse); SUN_RIM.col.value.copy(this.sun.color); } if (!this.state.huge) this.updateMist();
@@ -1063,7 +1071,7 @@ export class GameView {
   private chunks = new Map<string, { terrain: THREE.Mesh; objs: THREE.Object3D[]; grass: THREE.Object3D | null; sig: number; roads: THREE.Mesh[]; blds: { b: BuildingObj; x: number; y: number; w: number; d: number; sp: NonNullable<GameState['bldgs']>[number]; rev: number; fac?: Generator<void> }[] }>();
   private bldgByChunk = new Map<string, NonNullable<GameState['bldgs']>>();
   private roadByChunk = new Map<string, { x: number; y: number; w: number; h: number }[]>();
-  private hugeT = 0; private hugeSigT = 0;
+  private hugeT = 0; private hugeSigT = 0; private creepT = 8;
   private treeGeo!: THREE.BufferGeometry; private treeMat!: THREE.Material;
   private bushGeo!: THREE.BufferGeometry; private rockGeo!: THREE.BufferGeometry;
   private oakGeo!: THREE.BufferGeometry; private deadGeo!: THREE.BufferGeometry; private crateGeo!: THREE.BufferGeometry; private containerGeo!: THREE.BufferGeometry; private crateMat!: THREE.Material; private contMat!: THREE.Material; private flowerGeo!: THREE.BufferGeometry;
@@ -1954,7 +1962,7 @@ void main(){
     }
     this.rigs.set(u.id, sp);
     this.play(u.id, 'Idle');
-    this.addRim(sp.obj, u.team === 'human' ? 0xcfe6ff : 0xa8ffb0);
+    this.addRim(sp.obj, u.team === 'human' ? 0xcfe6ff : 0xa8ffb0, u.team === 'alien');
     const UNI = uniformOf();
     if (u.team === 'human') { // силует крізь стіни: малюється лише там, де бійця щось закриває
       const sil: THREE.SkinnedMesh[] = [];
@@ -1985,7 +1993,30 @@ void main(){
 
   /** Мягкая тень-пятно под юнитом — «привязывает» его к земле. */
   /** Обвідка світлом по контуру (френель): фігури не зливаються з темною землею й уночі. Сила — RIM (вночі більша). */
-  private addRim(o: THREE.Object3D, color: number) {
+  private glintTex?: THREE.Texture; private glints = new Map<number, THREE.Sprite>();
+  /** Уночі й у тумані здалеку видно лише пару світних очей прибульця (тіло ховає SHROUD). */
+  private eyeGlints() {
+    const on = SHROUD.value > 0.05 && this.quality !== 'low';
+    for (const [id, g] of this.glints) if (!on || !this.unitMeshes.has(id)) { g.visible = false; if (!this.unitMeshes.has(id)) { this.scene.remove(g); g.material.dispose(); this.glints.delete(id); } }
+    if (!on) return;
+    const cam = this.camera.position, V = new THREE.Vector3(), F = new THREE.Vector3();
+    for (const u of this.state.units) {
+      if (u.team !== 'alien') continue; const m = this.unitMeshes.get(u.id); let g = this.glints.get(u.id);
+      if (!m || !m.visible || u.hp <= 0 || u.down) { if (g) g.visible = false; continue; }
+      const eye = (m.userData.eyeM ??= (() => { let r: THREE.Mesh | null = null; m.traverse(o => { const q = o as THREE.Mesh, mm = q.material as THREE.MeshStandardMaterial; if (!r && q.isMesh && !Array.isArray(mm) && mm.fog === false && mm.isMeshStandardMaterial && mm.emissiveIntensity > 2) r = q; }); return r ?? false; })()) as THREE.Mesh | false;
+      if (!eye) continue;
+      if (!eye.geometry.boundingBox) eye.geometry.computeBoundingBox(); eye.geometry.boundingBox!.getCenter(V); eye.localToWorld(V);
+      const d = V.distanceTo(cam), face = F.set(Math.sin(m.rotation.y), 0, Math.cos(m.rotation.y)).dot(new THREE.Vector3(cam.x - V.x, 0, cam.z - V.z).normalize());
+      const a = SHROUD.value * THREE.MathUtils.smoothstep(d, 6, 11) * THREE.MathUtils.smoothstep(face, -0.1, 0.4);
+      if (a < 0.02) { if (g) g.visible = false; continue; }
+      if (!g) {
+        if (!this.glintTex) { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 32; const x = cv.getContext('2d')!; for (const cx of [17, 47]) { const gr = x.createRadialGradient(cx, 16, 0, cx, 16, 12); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(cx - 14, 0, 28, 32); } this.glintTex = new THREE.CanvasTexture(cv); }
+        g = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glintTex, color: (eye.material as THREE.MeshStandardMaterial).emissive.clone().multiplyScalar(2.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        g.renderOrder = 6; g.userData.keep = true; this.glints.set(u.id, g); this.scene.add(g); }
+      const w = 0.42 + d * 0.022; g.visible = true; g.position.copy(V); g.scale.set(w, w * 0.5, 1); g.material.opacity = a; g.material.rotation = 0;
+    }
+  }
+  private addRim(o: THREE.Object3D, color: number, shroud = false) {
     o.traverse(c => {
       const mm = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       if (!mm || Array.isArray(mm) || !(mm as THREE.MeshStandardMaterial).isMeshStandardMaterial || mm.userData.rim) return;
@@ -1993,10 +2024,11 @@ void main(){
       mm.onBeforeCompile = (sh, r) => {
         prev.call(mm, sh, r);
         sh.uniforms.uRim = RIM; sh.uniforms.uRimCol = { value: col }; sh.uniforms.uSunV = SUN_RIM.dir; sh.uniforms.uSunC = SUN_RIM.col; sh.uniforms.uSunR = SUN_RIM.amt;
+        if (shroud && mm.fog !== false) { sh.uniforms.uShroud = SHROUD; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uShroud;').replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 0.7, uShroud * smoothstep(6.5, 13.0, length(vViewPosition)));\n#endif'); } // уночі й у тумані здалеку видно лише світні очі
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRim, uSunR; uniform vec3 uRimCol, uSunV, uSunC;')
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uSunR > 0.0) { vec3 vd = normalize(vViewPosition); float ed = pow(1.0 - clamp(abs(dot(normal, vd)), 0.0, 1.0), 4.0); totalEmissiveRadiance += uSunC * ed * max(0.0, -dot(uSunV, vd)) * (0.4 + 0.6 * max(0.0, dot(normal, uSunV))) * uSunR; }\ntotalEmissiveRadiance += uRimCol * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0) * uRim;');
       };
-      mm.customProgramCacheKey = () => prevKey + '|rim'; mm.needsUpdate = true;
+      mm.customProgramCacheKey = () => prevKey + (shroud ? '|rimS' : '|rim'); mm.needsUpdate = true;
     });
   }
   /** Контактна тінь під ногами: м'яка радіальна пляма (спільні геометрія й матеріал) — бійці «стоять» на землі навіть без тіней від сонця. */

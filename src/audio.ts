@@ -3,7 +3,7 @@ import { sndProfile } from './game/catalog';
 export type Sfx =
   | 'alert' | 'throw' | 'pin' | 'grenade' | 'shot' | 'alienShot' | 'hit' | 'miss' | 'psi' | 'death' | 'panic'
   | 'reload' | 'click' | 'select' | 'step' | 'dig' | 'heal' | 'bandage' | 'stance' | 'stanceProne' | 'roll' | 'emerge' | 'mine' | 'charge'
-  | 'kick' | 'radio' | 'launcher' | 'mortar' | 'overwatch' | 'fire' | 'collapse' | 'splash' | 'crumble' | 'wound' | 'turnPlayer' | 'turnEnemy' | 'win' | 'lose' | 'ring' | 'thunder' | 'carBoom' | 'carAlarm' | 'glass' | 'sink' | 'cityFar';
+  | 'kick' | 'radio' | 'launcher' | 'mortar' | 'overwatch' | 'fire' | 'collapse' | 'splash' | 'crumble' | 'wound' | 'turnPlayer' | 'turnEnemy' | 'win' | 'lose' | 'ring' | 'thunder' | 'carBoom' | 'carAlarm' | 'glass' | 'sink' | 'cityFar' | 'creep';
 
 export interface SfxOpts { vol?: number; pitch?: number; variant?: string; pan?: number; slow?: number }
 
@@ -245,6 +245,12 @@ function sfxRaw(kind: Sfx, o: SfxOpts = {}) {
       tone(c, t, 0.7, 62, 48, 0.3, 'sawtooth'); noise(c, t, 0.8, 0.2, 'bandpass', 190); pops(c, t, 12, 0.7, 0.2, 400, 1400);
       noise(c, t + 0.75, 1.3, 0.75, 'lowpass', 170); tone(c, t + 0.75, 0.9, 58, 22, 0.65); if (!samp(c, t + 0.75, 'crumble', 0.9, 0.7)) noise(c, t + 0.75, 0.8, 0.3, 'lowpass', 600);
       pops(c, t + 0.85, 30, 1.9, 0.16, 500, 2200); shards(c, t + 0.7, 14, 1.0, 0.045); noise(c, t + 1.1, 2.4, 0.13, 'lowpass', 480); break;
+    case 'creep': // прибулець поруч: комашине клацання, шепіт або вологе гарчання
+      switch (Math.floor(Math.random() * 3)) {
+        case 0: { let q = t; for (let i = 0, k = 6 + Math.floor(Math.random() * 6); i < k; i++) { noise(c, q, 0.018, 0.16, 'bandpass', 2600 + Math.random() * 1400); q += 0.035 + Math.random() * 0.045; } break; }
+        case 1: noise(c, t, 0.9, 0.06, 'bandpass', 1500); noise(c, t + 0.35, 0.7, 0.05, 'bandpass', 2300); tone(c, t + 0.1, 0.8, 140, 95, 0.025, 'sawtooth'); break;
+        default: tone(c, t, 0.7, 72, 52, 0.12, 'sawtooth'); noise(c, t, 0.6, 0.1, 'lowpass', 320); tone(c, t + 0.05, 0.6, 108, 80, 0.05, 'square'); }
+      break;
     case 'cityFar': // далекий звук порожнього міста: скрегіт бляхи, удар дверей або собака
       switch (Math.floor(Math.random() * 3)) { case 0: for (let i = 0; i < 3; i++) clang(c, t + i * (0.5 + Math.random() * 0.4), 170 + Math.random() * 90, 0.025, 0.9); break; case 1: noise(c, t, 0.25, 0.09, 'lowpass', 260); tone(c, t, 0.2, 95, 55, 0.08); noise(c, t + 0.5, 0.2, 0.05, 'lowpass', 240); break; default: for (let i = 0; i < 3; i++) { const q = t + i * 0.42 + Math.random() * 0.06; tone(c, q, 0.13, 420, 230, 0.022, 'sawtooth'); noise(c, q, 0.11, 0.03, 'bandpass', 700); } } break;
     case 'fire': noise(c, t, 0.9, 0.16, 'lowpass', 300); pops(c, t, 14, 0.8, 0.14, 1500, 3500); break;
