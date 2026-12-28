@@ -1,3 +1,4 @@
+import { GLASS_SKY } from './wind';
 import { uniformOf } from '../game/uniform';
 import { catOf, SPEC } from '../game/catalog';
 import { weatherNow, weatherOf, type Weather } from '../game/weather';
@@ -122,6 +123,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
   'vec3 CustomToneMapping( vec3 color ) { vec3 c = pow( clamp( NeutralToneMapping( color ), 0.0, 1.0 ), vec3( 1.0 / 2.2 ) ); float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); c = clamp( mix( vec3( l ), c, 1.12 ), 0.0, 1.0 ); c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.22 ); { float gr = smoothstep( 0.04, 0.28, c.g - max( c.r, c.b ) ); c = mix( c, mix( vec3( l ), c, 0.8 ) * vec3( 1.05, 1.0, 0.9 ), gr * 0.65 ); } c += vec3( 0.1, 0.07, 0.17 ) * ( 1.0 - c ); float pk = max( color.r, max( color.g, color.b ) ); if ( pk > 0.9 ) { vec3 hue = pow( color / pk, vec3( 1.0 / 2.2 ) ); c = mix( c, mix( hue, vec3( 1.0 ), 0.25 ), smoothstep( 0.9, 2.4, pk ) * 0.7 ); } return pow( c, vec3( 2.2 ) ); }'); // яскраве (пересвічене) — насиченим кольором, а не білим: світіння без bloom
 type Quality = 'high' | 'mid' | 'low';
 const RIM = { value: 0.3 }; // сила обвідки бійців
+const SUN_RIM = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color() }, amt: { value: 0 } }; // контрове світло: краї фігур сяють, коли сонце позаду
 const GROUND_CLOUD = { value: 0 }; // скільки хмар (0–1): по землі пливуть їхні тіні
 const FROST = { value: 0 }; // 0…1 — іній на землі (світанок)
 const DEW = { value: 0 }; // 0…1 — роса на траві (світанок)
@@ -452,7 +454,7 @@ export class GameView {
       this.perfGovernor(rawDt);
       this.stepRain(dt); this.litter.step(dt * TS);
       if (this.skyU) this.skyU.uTime.value = this.clock.elapsedTime;
-      this.todT += rawDt; if (this.todT > 0.4) { this.todT = 0; GROUND_SKY.value.copy((this.scene.fog as THREE.Fog).color).lerp(this.hemi.color, 0.4); if (this.state.todOn) this.applyTod(this.state.tod ?? 0.5); if (this.lampLights.length) this.updateLampLights(); this.updateSoundScape(); }
+      this.todT += rawDt; if (this.todT > 0.4) { this.todT = 0; GROUND_SKY.value.copy((this.scene.fog as THREE.Fog).color).lerp(this.hemi.color, 0.4); if (this.skyU) { GLASS_SKY.top.value.copy(this.skyU.top.value).lerp(this.skyU.mid.value, 0.3); GLASS_SKY.hor.value.copy(this.skyU.hor.value); } if (this.state.todOn) this.applyTod(this.state.tod ?? 0.5); if (this.lampLights.length) this.updateLampLights(); this.updateSoundScape(); }
       tickWind(this.clock.elapsedTime); this.updateGrassPush();
       for (const c of this.highlight.children) if (c.userData.pulse) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 4); c.scale.setScalar(1 + 0.12 * k); ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.14 + 0.24 * (1 - k); }
       { const tg = this.controls.target, R = Math.max(24, this.camera.position.distanceTo(tg) * 1.1) + 9; for (const g of this.grassChunks) g.visible = !GROUND_SNOW.value && (g.userData.gc.x - tg.x) ** 2 + (g.userData.gc.y - tg.z) ** 2 < R * R; } // далека трава дрібна — не малюємо
@@ -509,7 +511,10 @@ export class GameView {
       if (this.state.status === 'won' && !this.cheered) { this.cheered = true; let i = 0; for (const v of this.state.units) if (v.team === 'human' && v.hp > 0 && !v.down) this.play(v.id, i++ % 2 ? 'Yes' : 'Wave'); } // перемога: загін радіє
       if (this.frameNo % 30 === 0) for (const v of this.state.units) if (v.team === 'alien' && v.hp > 0 && !v.alert && this.anim.get(v.id) === 'Idle' && Math.random() < 0.06 && this.unitMeshes.get(v.id)?.visible) this.play(v.id, 'No', true); // прибулець у спокої крутить головою — принюхується
       for (const v of this.state.units) { if (v.team !== 'alien' || v.kind !== 'commander' || v.hp <= 0) continue; if (v.alert && !this.waved.has(v.id) && isVisible(this.state, v)) { this.waved.add(v.id); this.play(v.id, 'Wave', true); } } // командир прибульців махає — підганяє своїх
-      RIM.value = 0.22 + 0.6 * this.nightAmt; if (!this.state.huge) this.updateMist();
+      RIM.value = 0.22 + 0.6 * this.nightAmt;
+      { const d = SUN_RIM.dir.value.copy(this.sun.position).sub(this.sun.target.position).normalize(), low = 1 - Math.min(1, Math.max(0, (d.y - 0.25) / 0.45)); // що нижче сонце, то яскравіший контур
+        SUN_RIM.amt.value = this.quality === 'low' ? 0 : this.sun.intensity * 0.6 * low * (1 - this.nightAmt * 0.9) * (this.getWeather() === 'fog' || this.getWeather() === 'rain' ? 0.3 : 1);
+        d.transformDirection(this.camera.matrixWorldInverse); SUN_RIM.col.value.copy(this.sun.color); } if (!this.state.huge) this.updateMist();
       GROUND_CLOUD.value = (this.skyU?.cloud.value ?? 0) * (1 - this.nightAmt) * (this.getWeather() === 'rain' || this.getWeather() === 'fog' ? 0.3 : 1);
       this.dustLight.set(0xffffff).lerp(this.sun.color, 0.35).multiplyScalar(1 - 0.62 * this.nightAmt); this.fxN.light.copy(this.dustLight); // дим і пил: темніші вночі, теплі на заході
       if (this.state.huge) { if (this.skyMesh) this.skyMesh.position.set(this.controls.target.x, 0, this.controls.target.z); this.hugeT += rawDt; if (this.hugeT > 0.15) { this.hugeT = 0; this.updateHuge(); this.updateFacades(); } }
@@ -1983,9 +1988,9 @@ void main(){
       mm.userData.rim = true; const col = new THREE.Color(color), prev = mm.onBeforeCompile, prevKey = mm.customProgramCacheKey(); // поверх наявного шейдера (камуфляж тощо)
       mm.onBeforeCompile = (sh, r) => {
         prev.call(mm, sh, r);
-        sh.uniforms.uRim = RIM; sh.uniforms.uRimCol = { value: col };
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRim; uniform vec3 uRimCol;')
-          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uRimCol * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0) * uRim;');
+        sh.uniforms.uRim = RIM; sh.uniforms.uRimCol = { value: col }; sh.uniforms.uSunV = SUN_RIM.dir; sh.uniforms.uSunC = SUN_RIM.col; sh.uniforms.uSunR = SUN_RIM.amt;
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRim, uSunR; uniform vec3 uRimCol, uSunV, uSunC;')
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uSunR > 0.0) { vec3 vd = normalize(vViewPosition); float ed = pow(1.0 - clamp(abs(dot(normal, vd)), 0.0, 1.0), 4.0); totalEmissiveRadiance += uSunC * ed * max(0.0, -dot(uSunV, vd)) * (0.4 + 0.6 * max(0.0, dot(normal, uSunV))) * uSunR; }\ntotalEmissiveRadiance += uRimCol * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0) * uRim;');
       };
       mm.customProgramCacheKey = () => prevKey + '|rim'; mm.needsUpdate = true;
     });

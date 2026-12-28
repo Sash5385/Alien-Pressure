@@ -99,3 +99,16 @@ for (int i = 0; i < 8; i++) { vec4 f = uFire[i]; if (f.w <= 0.0) continue; vec3 
   m.customProgramCacheKey = () => pk() + '|fire';
   return m;
 }
+
+/** Кольори неба для відбиття у шибках (оновлює GameView). */
+export const GLASS_SKY = { top: { value: new THREE.Color(0x5a86c0) }, hor: { value: new THREE.Color(0xb8cad8) } };
+/** Шибка відбиває небо: зверху колір зеніту, внизу — горизонту, сильніше під гострим кутом. */
+export function glassSky<M extends THREE.MeshStandardMaterial>(m: M): M {
+  m.onBeforeCompile = sh => { sh.uniforms.uGTop = GLASS_SKY.top; sh.uniforms.uGHor = GLASS_SKY.hor;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGTop, uGHor;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{ vec3 vd = normalize(vViewPosition), n = normalize(normal); n *= sign(dot(n, vd)); vec3 r = (vec4(reflect(-vd, n), 0.0) * viewMatrix).xyz; // у світі
+  float fr = 0.12 + 0.88 * pow(1.0 - clamp(dot(vd, n), 0.0, 1.0), 3.0), up = clamp(r.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 sk = mix(uGHor * 0.55, mix(uGHor, uGTop, smoothstep(0.5, 0.95, up)), smoothstep(0.38, 0.52, up)); // нижче горизонту — темніша земля
+  totalEmissiveRadiance += sk * fr * 0.7; diffuseColor.a = mix(diffuseColor.a, 0.92, fr * 0.6); }`); };
+  m.customProgramCacheKey = () => 'glass-sky'; return m;
+}
