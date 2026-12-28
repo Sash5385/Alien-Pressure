@@ -261,7 +261,7 @@ function addGear(inner: THREE.Object3D, mixer: THREE.AnimationMixer, aim?: THREE
     const o = new THREE.Mesh(rbox(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; inner.add(o); return { o, host };
   };
   const items: { o: THREE.Object3D; host: THREE.Object3D }[] = [];
-  const vest = mat(0x4a5538, 0.9, 1), pouch = mat(0x343b28, 0.9, 1), flap = mat(0x3e4630, 0.9, 1), tip = mat(0xb0a27a, 0.6, 0), grn = mat(0x2f4a23, 0.6), met = mat(0x8c8f93, 0.5), wood = mat(0x6b4a2a, 0.8), web = mat(0x1e2218, 0.95, 0.5), buckle = mat(0x15171a, 0.5, 0);
+  const vest = mat(0x4a5538, 0.9, 1), pouch = mat(0x343b28, 0.9, 1), flap = mat(0x3e4630, 0.9, 1), tip = mat(0xb0a27a, 0.6, 0), grn = mat(0x2f4a23, 0.6), met = mat(0x55595d, 0.5), wood = mat(0x6b4a2a, 0.8), web = mat(0x1e2218, 0.95, 0.5), buckle = mat(0x15171a, 0.5, 0);
   const look0 = ARMORS[armor]?.look ?? 'none', plated = ['vest', 'carrier', 'plate', 'heavy', 'exo', 'sapper', 'riot'].includes(look0);
   items.push(box(0.62, 0.4, 0.42, vest, 0, 0.97, 0.0, torso));
   for (const x of [-0.17, 0.17]) items.push(box(0.12, 0.05, 0.46, web, x, 1.18, 0.0, torso)); // плечові ремені
@@ -314,7 +314,7 @@ function addGear(inner: THREE.Object3D, mixer: THREE.AnimationMixer, aim?: THREE
 
 
 export interface Who { id: number; cls?: string; kind?: string; weapon?: string; helmet?: string; gear?: string[]; sec?: string; grenades?: number; mags?: number }
-const TONES = [0xffffff, 0xc89a78, 0x9a6a4a, 0xe2b48f];
+const TONES = [0xf0c4a2, 0xd8a47e, 0xa8714e, 0x7a4e34, 0xe6b48e]; // природні відтінки шкіри (замість помаранчевої базової)
 /** Детали внешности и экипировки: лицо, шлем, знаки класса; у пришельцев — светящиеся глаза, шипы, пластины. Позиции в системе модели, привязка к костям. */
 
 /** Одна спільна матеріал-«фарба» для злитого спорядження: колір у вершинах. */
@@ -388,17 +388,25 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
   const F = hc.z + 0.26; // передняя плоскость лица
   if (name === 'Soldier') {
     const dk = std(0x15110e, 0.9), white = std(0xf0f0ea, 0.8), red = std(0xc42a2a, 0.7);
-    for (const x of [-0.1, 0.1]) { put(sph(0.032), dk, hc.x + x, hc.y + 0.0, F, head); put(box(0.1, 0.022, 0.03), dk, hc.x + x, hc.y + 0.07, F - 0.01, head, [0, 0, x > 0 ? -0.15 : 0.15]); } // глаза и брови
-    put(box(0.12, 0.018, 0.03), dk, hc.x, hc.y - 0.13, F - 0.02, head); // рот
+    const tone = TONES[who.id % TONES.length], skinM = std(tone, 0.62), shade = std(new THREE.Color(tone).multiplyScalar(0.72).getHex(), 0.7), brow = std([0x3a2a1e, 0x24180f, 0x5a4026, 0x15100c][who.id % 4], 0.95), eyeW = std(0xf4f1ea, 0.35), iris = std([0x3a5a7a, 0x4a3524, 0x3f5a34, 0x2a1d14][(who.id >> 1) % 4], 0.3), glint = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (const x of [-0.1, 0.1]) { // очі: білок, райдужка, відблиск; брови з нахилом
+      const w = put(sph(0.042), eyeW, hc.x + x, hc.y + 0.0, F - 0.012, head); w.scale.set(1, 0.85, 0.55);
+      put(sph(0.026), iris, hc.x + x * 0.96, hc.y - 0.002, F + 0.004, head); put(sph(0.008), glint, hc.x + x * 0.96 + 0.01, hc.y + 0.012, F + 0.022, head);
+      put(rbox(0.1, 0.026, 0.035), brow, hc.x + x * 1.02, hc.y + 0.068, F - 0.005, head, [0, 0, x > 0 ? -0.12 : 0.12]); }
+    { const n = put(sph(0.042), skinM, hc.x, hc.y - 0.06, F + 0.0, head); n.scale.set(0.8, 1, 0.9); } // ніс
+    put(rbox(0.13, 0.022, 0.03), shade, hc.x, hc.y - 0.135, F - 0.02, head); put(rbox(0.09, 0.016, 0.02), std(0xa0524a, 0.6), hc.x, hc.y - 0.152, F - 0.022, head); // рот: губи
     put(box(0.58, 0.05, 0.05), std(0x1b1d1a, 0.8), hc.x, hc.y + 0.17, F - 0.04, head); // ремешок подшлемника/очков
     const gl = glow(0x6fd0ff, 0.5); for (const x of [-0.12, 0.12]) put(cyl(0.065, 0.07, 10), std(0x20262b, 0.4, 0.4), hc.x + x, hc.y + 0.2, F + 0.02, head, [Math.PI / 2, 0, 0]), put(cyl(0.048, 0.02, 10), gl, hc.x + x, hc.y + 0.2, F + 0.065, head, [Math.PI / 2, 0, 0]); // очки на шлеме
     for (const x of [-0.3, 0.3]) put(box(0.07, 0.15, 0.13), std(0x23272b, 0.5, 0.3), hc.x + x, hc.y - 0.02, hc.z, head); // наушники гарнитуры
     put(box(0.02, 0.2, 0.02), std(0x23272b), hc.x + 0.3, hc.y - 0.1, F - 0.14, head, [0.4, 0, 0]); // микрофон
     const cls = who.cls;
     if (cls === 'medic') { put(box(0.2, 0.2, 0.03), white, hc.x, hc.y + 0.3, F - 0.07, head, [-0.5, 0, 0]); put(box(0.14, 0.04, 0.035), red, hc.x, hc.y + 0.3, F - 0.065, head, [-0.5, 0, 0]); put(box(0.04, 0.14, 0.035), red, hc.x, hc.y + 0.3, F - 0.065, head, [-0.5, 0, 0]);
-      const ua = bone('UpperArm.L'); if (ua) { put(box(0.2, 0.1, 0.2), white, 0.62, hc.y - 0.3, 0.0, ua); put(box(0.14, 0.03, 0.14), red, 0.62, hc.y - 0.3, 0.0, ua); } }
-    else if (cls === 'sniper') { const gh = [0x4a5a2a, 0x6a5a32, 0x3a4a22, 0x5c6a34]; for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.283, r = 0.3 + (i % 3) * 0.03; put(box(0.03, 0.16 + (i % 4) * 0.05, 0.03), std(gh[i % 4], 0.95), hc.x + Math.cos(a) * r, hc.y + 0.22 - (i % 3) * 0.1, hc.z + Math.sin(a) * r, head, [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5]); }
-      for (const sx of [-1, 1]) for (let i = 0; i < 5; i++) put(box(0.03, 0.22, 0.03), std(gh[(i + 1) % 4], 0.95), sx * (0.34 + i * 0.05), hc.y - 0.42, -0.02 + (i - 2) * 0.07, torso, [0, 0, sx * 0.3]); }
+      const ua = bone('UpperArm.L'); if (ua) { put(new THREE.CylinderGeometry(0.108, 0.108, 0.1, 14, 1, true), white, 0.62, hc.y - 0.3, 0.0, ua, [0, 0, Math.PI / 2]); for (const [w2, h2] of [[0.08, 0.025], [0.025, 0.08]]) put(box(w2, 0.012, h2), red, 0.62, hc.y - 0.3 + 0.105, 0.0, ua); } } // пов’язка-кільце з хрестом зверху
+    else if (cls === 'sniper') { const gh = [0x4a5a2a, 0x6a5a32, 0x3a4a22, 0x5c6a34]; // маскхалат: смуги мішковини звисають із шолома й плечей, листяні пучки зверху
+      for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.283 + 0.2, r = 0.36; if (Math.sin(a) > -0.15) continue; // лише позаду й з боків, щоб не закривало обличчя
+        put(box(0.06, 0.2 + (i % 4) * 0.06, 0.012), std(gh[i % 4], 0.98), hc.x + Math.cos(a) * r, hc.y + 0.05 - (i % 3) * 0.04, hc.z + Math.sin(a) * r, head, [Math.sin(a) * -0.25, -a + Math.PI / 2, Math.cos(a) * 0.25]); }
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283, r = i % 2 ? 0.24 : 0.12; const t = put(sph(0.075), std(gh[(i + 2) % 4], 0.95), hc.x + Math.cos(a) * r, hc.y + 0.04 + Math.sqrt(0.36 * 0.36 - r * r), hc.z + Math.sin(a) * r, head, [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5]); t.scale.set(1.1, 0.4, 1.1); } // листяні пучки на шоломі
+      for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) { const t = put(sph(0.09), std(gh[(i + 1) % 4], 0.95), sx * 0.34, hc.y - 0.36, -0.12 + i * 0.12, torso); t.scale.set(0.8, 0.5, 1); } } // і на плечах
     else if (cls === 'engineer') { put(box(0.62, 0.06, 0.34), std(0xe0b020, 0.7), hc.x, hc.y + 0.37, hc.z, head); put(box(0.1, 0.4, 0.1), std(0xe0b020, 0.7), 0.0, hc.y - 0.55, 0.3, torso); /* жёлтые акценты */ put(cyl(0.05, 0.5, 6), std(0x7a7f85, 0.4, 0.6), -0.28, hc.y - 0.62, -0.28, torso, [0.2, 0, 0.3]); }
     else { put(box(0.5, 0.2, 0.46), dk, hc.x, hc.y - 0.15, hc.z + 0.01, head); } // штурмовик: балаклава на нижней части лица
     // каска: форма и цвет по виду; обвес — подсумки, рюкзак, пояса
@@ -445,7 +453,7 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
     // колени и ботинки
     for (const n of ['L', 'R']) { const ul = bone('UpperLeg.' + n), ll = bone('LowerLeg.' + n), ft = bone('Foot.' + n); const kp = std(gset.includes('kneepads') ? 0x23282a : 0x1d211a, 0.8);
       if (ll && (gset.includes('kneepads') || who.gear === undefined)) { const kw = ll.getWorldPosition(new THREE.Vector3()); const kl = inner.worldToLocal(kw); put(box(0.18, 0.18, 0.14), kp, kl.x, kl.y + 0.02, kl.z + 0.12, ll); void ul; }
-      if (ft) { const fw = inner.worldToLocal(ft.getWorldPosition(new THREE.Vector3())); put(box(0.2, 0.16, 0.36), std(0x1a1512, 0.85), fw.x, fw.y + 0.02, fw.z + 0.1, ft); } }
+      if (ft) { const fw = inner.worldToLocal(ft.getWorldPosition(new THREE.Vector3())); put(rbox(0.2, 0.15, 0.36, 0.35), std(0x2a211a, 0.8), fw.x, fw.y + 0.035, fw.z + 0.1, ft); put(rbox(0.22, 0.05, 0.39, 0.3), std(0x111111, 0.9), fw.x, fw.y - 0.045, fw.z + 0.11, ft); put(rbox(0.19, 0.09, 0.15, 0.4), std(0x2a211a, 0.8), fw.x, fw.y + 0.13, fw.z + 0.0, ft); for (let i = 0; i < 3; i++) put(box(0.1, 0.012, 0.012), std(0x6a5a42, 0.9), fw.x, fw.y + 0.07 + i * 0.035, fw.z + 0.185 - i * 0.04, ft); } } // черевики: підошва, халява, шнурівка
     // рюкзак с скаткой и рацией (антенна у каждого третьего)
     put(rbox(0.5, 0.55, 0.24, 0.3), soft(0x4a5538), 0, hc.y - 0.62, -0.38, torso); put(rbox(0.48, 0.14, 0.26, 0.3), soft(0x3e4630), 0, hc.y - 0.38, -0.39, torso); put(cyl(0.1, 0.55, 12), soft(0x5a5a44, 0.5), 0, hc.y - 0.27, -0.38, torso, [0, 0, Math.PI / 2]);
     if (who.id % 3 === 0) put(cyl(0.012, 0.9, 4), std(0x15171a), 0.16, hc.y - 0.1, -0.4, torso);
@@ -657,7 +665,8 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
       const map: Record<string, number> = { Skin: 0x9aa3a6, Enemy_Red: 0x2a2e36, Grey: 0x353a44, DarkGrey: 0x22252b };
       if (map[mat.name] !== undefined) { mat.color.setHex(map[mat.name]); if (mat.name === 'Skin') mat.emissive.setHex(0x3a4646); else mat.emissive.setHex(0x161a24); mat.emissiveIntensity = 1; }
     } else if (name !== 'Soldier' && mat.color) { const hsl = { h: 0, s: 0, l: 0 }; mat.color.getHSL(hsl); mat.color.setHSL(hsl.h, hsl.s * 0.72, hsl.l * 0.78); mat.roughness = 0.65; } // пришельцы: темнее и приглушённее
-    if (who && name === 'Soldier' && mat.name === 'Skin') mat.color.multiply(new THREE.Color(TONES[who.id % TONES.length]));
+    if (name === 'Soldier' && mat.name === 'Grey') { const pn = mesh.name + '|' + (mesh.parent?.name ?? ''); if (pn.includes('ShoulderPad')) { mat.color.setHex(0x434d34); mat.roughness = 0.9; } else if (pn.includes('Head')) { mat.color.setHex(0x2c312a); mat.roughness = 0.8; } } // наплічники й смуга на шоломі — не сяють білим
+    if (name === 'Soldier' && mat.name === 'Skin') { mat.color.setHex(TONES[(who?.id ?? 0) % TONES.length]); mat.roughness = 0.62; }
     mesh.material = mat;
   });
   if (name === 'Enemy') inner.traverse(o => { if (/Enemy_Head/.test(o.name)) o.visible = false; });
