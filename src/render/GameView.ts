@@ -1849,6 +1849,10 @@ void main(){
     }
     const tt = this.clock.elapsedTime, alien = u.team === 'alien' && !u.down;
     if (!tp && alien) { const ph = tt * 0.37 + id * 1.7, s = Math.sin(ph); want = Math.sign(s) * Math.pow(Math.abs(s), 0.4) * 0.65; } // без цілі прибулець озирається: різкий поворот голови, пауза
+    const idle = !tp && !alien && u.team === 'human' && !u.down && pk < 0.05 && (this.vel.get(id) ?? 0) < 0.15;
+    if (idle) { // боєць без цілі оглядає місцевість: кожні 3–7 с новий напрям, інколи дивиться прямо
+      const per = 3 + (id * 13 % 40) / 10, seg = Math.floor((tt + id * 2.3) / per), r = Math.sin(seg * 12.9898 + id * 78.233) * 43758.5453, h = r - Math.floor(r);
+      want = h < 0.3 ? 0 : (h - 0.65) * 1.6; }
     const kq = 1 - Math.exp(-9 * dt);
     sp.look += (want - sp.look) * kq;
     sp.body += (want - sp.body) * (1 - Math.exp(-5 * dt));
@@ -1861,10 +1865,12 @@ void main(){
     };
     yaw(sp.torso, Math.max(-0.45, Math.min(0.45, sp.body * 0.4)));
     yaw(sp.neck, Math.max(-0.9, Math.min(0.9, sp.look * 0.8 - sp.body * 0.3)));
-    if (alien) { // дихання: груди й голова ледь гойдаються, у кожного свій ритм
+    if (alien || idle) { // дихання: груди й голова ледь гойдаються, у кожного свій ритм; боєць ще й переносить вагу з ноги на ногу
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(iq), br = Math.sin(tt * (1.5 + (id % 5) * 0.12) + id);
       const tilt = (b: THREE.Object3D, ang: number) => { const pq = b.parent!.getWorldQuaternion(new THREE.Quaternion()); b.quaternion.premultiply(pq).premultiply(new THREE.Quaternion().setFromAxisAngle(right, ang)).premultiply(pq.clone().invert()); b.updateMatrixWorld(true); };
-      tilt(sp.torso, br * 0.035); tilt(sp.neck, -br * 0.05 + Math.sin(tt * 0.8 + id) * 0.04);
+      tilt(sp.torso, br * (alien ? 0.035 : 0.022)); tilt(sp.neck, -br * (alien ? 0.05 : 0.03) + Math.sin(tt * 0.8 + id) * (alien ? 0.04 : 0.02));
+      if (idle) { const fw = new THREE.Vector3(0, 0, 1).applyQuaternion(iq), roll = (b: THREE.Object3D, ang: number) => { const pq = b.parent!.getWorldQuaternion(new THREE.Quaternion()); b.quaternion.premultiply(pq).premultiply(new THREE.Quaternion().setFromAxisAngle(fw, ang)).premultiply(pq.clone().invert()); b.updateMatrixWorld(true); };
+        roll(sp.torso, Math.sin(tt * 0.33 + id * 2.1) * 0.045); }
     }
   }
 
