@@ -4,12 +4,12 @@ import type { PerkId, Unit } from './types';
 export type TraitId = 'coward' | 'veteran' | 'medic' | 'marksman' | 'tough' | 'stoic' | 'runner';
 
 export const TRAITS: Record<TraitId, { name: string; desc: string; excludes?: TraitId[] }> = {
-  coward: { name: 'Боягуз', desc: 'Під придушенням влучність −35 (а не −25), псіоніка діє легше.', excludes: ['veteran', 'stoic'] },
+  coward: { name: 'Боягуз', desc: 'Під придушенням влучність −35 (а не −25).', excludes: ['veteran', 'stoic'] },
   veteran: { name: 'Ветеран', desc: 'Влучність +10, під придушенням лише −18.', excludes: ['coward'] },
   medic: { name: 'Медик', desc: 'Бинт лікує +4 HP і не витрачає аптечку.' },
   marksman: { name: 'Стрілець', desc: 'Влучність +15, хід −1.' },
   tough: { name: 'Міцний', desc: '+3 HP.' },
-  stoic: { name: 'Холоднокровний', desc: 'Під придушенням лише −10, псіоніка діє важче.', excludes: ['coward'] },
+  stoic: { name: 'Холоднокровний', desc: 'Під придушенням лише −10.', excludes: ['coward'] },
   runner: { name: 'Бігун', desc: 'Хід +1.' },
 };
 
