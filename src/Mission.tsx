@@ -570,9 +570,9 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   };
   hot.current = { fire: canFire ? () => void fire() : undefined, gren: canGrenade ? toggleGrenade : undefined };
   const fireBtn = (size: number, extra: React.CSSProperties = {}) => (
-    <button data-dk="fire" disabled={!canFire} onClick={fire} style={{ width: size, height: size, borderRadius: '50%', border: '4px solid #16213a', background: 'linear-gradient(180deg,#ff7a4a,#e8410c)', color: '#fff', textShadow: '0 2px 0 #16213a', fontWeight: 800, fontSize: size < 100 ? 14 : 16, font: 'inherit', cursor: canFire ? 'pointer' : 'default', opacity: canFire ? 1 : 0.45, boxShadow: OUT, display: 'grid', placeItems: 'center', alignContent: 'center', pointerEvents: 'auto', ...extra }}>
+    <button data-dk="fire" disabled={!canFire} onClick={fire} style={{ width: size, height: size, borderRadius: '50%', border: '4px solid #16213a', background: canFire ? 'linear-gradient(180deg,#ff7a4a,#e8410c)' : 'linear-gradient(180deg,#9aa3ad,#6c757f)', color: '#fff', textShadow: '0 2px 0 #16213a', /* неактивна — сіра, а не тьмяно-бура */ fontWeight: 800, fontSize: size < 100 ? 14 : 16, font: 'inherit', cursor: canFire ? 'pointer' : 'default', opacity: canFire ? 1 : 0.8, boxShadow: OUT, display: 'grid', placeItems: 'center', alignContent: 'center', pointerEvents: 'auto', ...extra }}>
       <span style={{ fontWeight: 800 }}>{peek && tgt ? 'ВИГЛЯНУТИ' : wl && !tgt ? 'ЦІЛЬ' : 'ВОГОНЬ'}</span>
-      <small style={{ fontWeight: 600, opacity: 0.75 }}>{wl ? LAUNCH[wl].name : fireC !== null ? `${fireC}%${tgt ? '' : ' авто'}` : tb ? 'бочка' : sel ? (s.targetId != null ? 'нема лінії' : 'нема цілі') : ''}</small>
+      <small style={{ fontWeight: 600, opacity: 0.75 }}>{wl ? LAUNCH[wl].name : fireC !== null ? `${fireC}%${tgt ? '' : ' авто'}` : tb ? 'бочка' : sel ? (s.targetId != null ? 'нема лінії' : 'нема цілі') : 'обери бійця'}</small>
     </button>
   );
   const rtPad = narrow ? '6px 9px' : '6px 12px';
