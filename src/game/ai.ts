@@ -43,7 +43,7 @@ async function patrol(s: GameState, u: Unit, h: AiHooks) {
 
 /** Привлекательность цели: шанс попадания (прямой или из-за укрытия «стрейфом»), для псионика — слабая мораль. */
 function score(s: GameState, u: Unit, t: Unit): number | null {
-  if (u.kind === 'psi') return canPsi(u, t) ? 100 - t.morale : null;
+  if (u.kind === 'psi') return canPsi(u, t) && !t.suppressed ? 40 : null;
   const c = hitChance(s, u, t);
   if (c !== null) return c;
   const pk = peekTile(s, u, t); return pk ? Math.max(5, pk.chance - 5) : null; // стрейф трохи менш бажаний за прямий постріл

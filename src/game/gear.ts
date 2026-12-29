@@ -14,7 +14,7 @@ export const HELMETS: Record<string, GearDef> = {
   recon: { name: 'Панама розвідника', desc: 'на 10% важче помітити, зір +1, 35% погашення', kg: 0.9, cost: 7, icon: '👒', fx: { hcut: 35, stealth: 0.1, sight: 1 }, look: 'boonie', color: 0x5a6038 },
   nvg: { name: 'Шолом з ПНБ', desc: 'Нічний зір: уночі бачить на 12; 45% погашення', kg: 1.6, cost: 9, icon: '🥽', fx: { hcut: 45, nvg: true }, look: 'nvg', color: 0x2a2e26 },
   visor: { name: 'Шолом із забралом', desc: '55% погашення, +1 HP, влучність −2', kg: 1.8, cost: 8, icon: '🛡', fx: { hcut: 55, hp: 1, aim: -2 }, look: 'visor', color: 0x30343a },
-  command: { name: 'Командирський шолом', desc: 'Рація в шоломі: скиди швидше; мораль +10; 40% погашення', kg: 1.4, cost: 8, icon: '📡', fx: { hcut: 40, radio: true, morale: 10 }, look: 'command', color: 0x4a4a32 },
+  command: { name: 'Командирський шолом', desc: 'Рація в шоломі: скиди швидше; 40% погашення', kg: 1.4, cost: 8, icon: '📡', fx: { hcut: 40, radio: true, morale: 10 }, look: 'command', color: 0x4a4a32 },
   hood: { name: 'Снайперський каптур', desc: 'на 20% важче помітити, +2 влучності', kg: 0.5, cost: 6, icon: '🥷', fx: { stealth: 0.2, aim: 2 }, look: 'hood', color: 0x4a5430 },
   heavy: { name: 'Важкий шолом', desc: '70% погашення, +2 HP, влучність −3', kg: 2.6, cost: 11, icon: '⛑', fx: { hcut: 70, hp: 2, aim: -3 }, look: 'heavy', color: 0x2c3036 },
 };
@@ -28,7 +28,7 @@ export const GEARS: Record<string, GearDef> = {
   ifak: { name: 'Аптечка IFAK', desc: 'Бинт лікує на 1 HP більше; опір кровотечі', kg: 0.5, cost: 4, icon: '🩹', fx: { heal: 1, bleedRes: 0.3 } },
   tourniquet: { name: 'Турнікет', desc: 'кровотеча починається на 50% рідше', kg: 0.2, cost: 3, icon: '🩸', fx: { bleedRes: 0.5 } },
   gloves: { name: 'Тактичні рукавички', desc: '+2 влучності', kg: 0.2, cost: 3, icon: '🧤', fx: { aim: 2 } },
-  goggles: { name: 'Балістичні окуляри', desc: '+1 дальність зору, +1 мораль захисту', kg: 0.2, cost: 3, icon: '🥽', fx: { sight: 1, morale: 5 } },
+  goggles: { name: 'Балістичні окуляри', desc: '+1 дальність зору', kg: 0.2, cost: 3, icon: '🥽', fx: { sight: 1 } },
   laser: { name: 'Лазерний цілевказівник', desc: '+3 влучності', kg: 0.3, cost: 5, icon: '🔴', fx: { aim: 3 } },
   headset: { name: 'Активна гарнітура', desc: 'Рація швидше; чує далі', kg: 0.4, cost: 5, icon: '🎧', fx: { radio: true, sight: 1 } },
   flask: { name: 'Фляга й пайок', desc: 'Витривалість відновлюється на 40% швидше', kg: 0.7, cost: 3, icon: '🧴', fx: { sta: 0.4 } },

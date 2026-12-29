@@ -118,10 +118,9 @@ function calcHit(s: GameState, a: Unit, t: Unit, reaction: boolean, bonus: numbe
   add('Постріл із засідки', reaction ? -10 : 0);
   add('Перелом', a.fracture ? -20 : 0);
   add('Поранена рука', a.team === 'alien' && hurtN(a, 'arm') === 1 ? -15 : 0);
-  add('Низька мораль', a.morale < 50 ? -10 : 0);
   add('Ціль не насторожі', t.team === 'alien' && !t.alert ? 15 : 0);
   add('Вміння', bonus);
-  add('Під придушенням', a.suppressed ? -25 : 0);
+  add('Під придушенням', a.suppressed ? -suppPen(a) : 0);
   add('Висота', heightBonus(s, a, t));
   { const w = weatherNow(s); add('Дощ', w === 'rain' ? -5 : 0); add('Сніг', w === 'snow' && dist > 6 ? -3 : 0); add('Туман', w === 'fog' && dist > 5 ? -8 : 0); }
   add('Втома', a.team === 'human' && (a.sta ?? 100) < 30 ? -Math.round((30 - (a.sta ?? 100)) / 2) : 0);
@@ -142,7 +141,9 @@ export function hitChance(s: GameState, a: Unit, t: Unit, reaction = false, bonu
 }
 
 const has = (u: Unit, t: string) => (u.traits as string[]).includes(t) || (u.perks as string[]).includes(t) || u.cls === t;
-export const panicAt = (u: Unit) => (has(u, 'stoic') ? 15 : 30);
+export const panicAt = (_u: Unit) => -1; // мораль вимкнено: паніки немає
+/** Штраф влучності під придушенням: холоднокровний/сталеві нерви — менше, боягуз — більше. */
+export const suppPen = (u: Unit) => (has(u, 'stoic') || has(u, 'nerve') ? 10 : has(u, 'coward') ? 35 : has(u, 'veteran') ? 18 : 25);
 const moraleFactor = (u: Unit) => (has(u, 'coward') ? 1.5 : 1) * (has(u, 'veteran') ? 0.7 : 1) * (has(u, 'nerve') ? 0.75 : 1);
 
 function shift(u: Unit, d: number) {
@@ -528,8 +529,8 @@ export function psiAttack(s: GameState, a: Unit, t: Unit): ShotResult {
   a.ap -= 1;
   const hit = rand(s) * 100 < chance;
   if (!s.revealed.includes(a.id)) s.revealed.push(a.id);
-  if (hit) shift(t, -20);
-  log(s, `${a.name} тисне на ${t.name}: ${hit ? 'мораль −20' : 'встояв'} (${chance}%)`);
+  if (hit) t.suppressed = true;
+  log(s, `${a.name} тисне на ${t.name}: ${hit ? 'придушений' : 'встояв'} (${chance}%)`);
   return { attackerId: a.id, targetId: t.id, hit, dmg: 0, chance, killed: false, reaction: false, psi: true };
 }
 
@@ -922,7 +923,7 @@ export function triggerMine(s: GameState, u: Unit): GrenadeResult | null {
 }
 
 /** Пастки прибульців: 2–3 біля їхніх позицій, далеко від загону (з другої місії, не в обороні). */
-/** Серія: третє вбивство за бій — «кураж» до кінця місії (+10 влучності, +15 моралі). */
+/** Серія: третє вбивство за бій — «кураж» до кінця місії (+10 влучності). */
 function streak(s: GameState, a: Unit) {
   if (a.team !== 'human' || a.kills !== 3) return;
   a.aim += 10; shift(a, 15); a.courage = true; log(s, `${a.name} у куражі: +10 до влучності до кінця бою.`);

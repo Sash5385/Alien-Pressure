@@ -4,12 +4,12 @@ import type { PerkId, Unit } from './types';
 export type TraitId = 'coward' | 'veteran' | 'medic' | 'marksman' | 'tough' | 'stoic' | 'runner';
 
 export const TRAITS: Record<TraitId, { name: string; desc: string; excludes?: TraitId[] }> = {
-  coward: { name: 'Боягуз', desc: 'Мораль падає в 1,5 раза сильніше, старт −15.', excludes: ['veteran', 'stoic'] },
-  veteran: { name: 'Ветеран', desc: 'Влучність +10, мораль падає на 30% слабше.', excludes: ['coward'] },
+  coward: { name: 'Боягуз', desc: 'Під придушенням влучність −35 (а не −25), псіоніка діє легше.', excludes: ['veteran', 'stoic'] },
+  veteran: { name: 'Ветеран', desc: 'Влучність +10, під придушенням лише −18.', excludes: ['coward'] },
   medic: { name: 'Медик', desc: 'Бинт лікує +4 HP і не витрачає аптечку.' },
   marksman: { name: 'Стрілець', desc: 'Влучність +15, хід −1.' },
   tough: { name: 'Міцний', desc: '+3 HP.' },
-  stoic: { name: 'Холоднокровний', desc: 'Паніка лише за моралі нижче 15.', excludes: ['coward'] },
+  stoic: { name: 'Холоднокровний', desc: 'Під придушенням лише −10, псіоніка діє важче.', excludes: ['coward'] },
   runner: { name: 'Бігун', desc: 'Хід +1.' },
 };
 
@@ -46,8 +46,7 @@ export function pickTraits(rng: { rng: number }): TraitId[] {
 
 export function applyTraits(u: Unit) {
   for (const t of u.traits) {
-    if (t === 'coward') u.morale -= 15;
-    if (t === 'veteran') { u.aim += 10; u.morale += 5; }
+    if (t === 'veteran') { u.aim += 10; }
     if (t === 'marksman') { u.aim += 15; u.move -= 1; }
     if (t === 'tough') { u.maxHp += 3; u.hp += 3; }
     if (t === 'runner') u.move += 1;
@@ -57,7 +56,7 @@ export function applyTraits(u: Unit) {
 export const PERKS: Record<PerkId, string> = {
   aim: 'Влучність +5',
   hp: 'Витривалість +2 HP',
-  nerve: 'Сталеві нерви (мораль падає на 25% слабше)',
+  nerve: 'Сталеві нерви (під придушенням лише −10)',
 };
 export const RANKS = ['Рядовий', 'Єфрейтор', 'Сержант', 'Лейтенант'];
 export const XP_STEPS = [3, 8, 15];
