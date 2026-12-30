@@ -448,7 +448,6 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
       if (s.status === 'playing') startHumanTurn(s);
       sfx('turnPlayer');
       if (s.fires.length) setTimeout(() => sfx('fire'), 400);
-      if (living(s, 'human').some(u => u.panic)) setTimeout(() => sfx('panic'), 500);
     }
     s.turn = 'human'; s.busy = false;
     view.current!.syncUnits();
@@ -886,6 +885,10 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
         const all = [bigL, ...itemsL, ...itemsR].filter(i => !i.off).sort((a, b) => (ORDER.indexOf(a.label) < 0 ? 99 : ORDER.indexOf(a.label)) - (ORDER.indexOf(b.label) < 0 ? 99 : ORDER.indexOf(b.label)));
         const radial: RadialItem[] = all.slice(0, 8).map(i => ({ key: i.label, icon: i.icon, label: i.label, sub: i.sub || undefined, on: i.on, title: i.title, click: i.click }));
         const showRadial = !pb && !!sel && s.radialOff === false && !s.turning && !s.aiming && !sel.dest && !help && !invOpen && !ordersOpen && radial.length > 0;
+        try { // одноразова підказка про кільце дій (для тих, хто пропустив навчання)
+          if (showRadial) localStorage.setItem('ap_ringTip', '1');
+          else if (!pb && sel && !brief && localStorage.getItem('ap_ringTip') !== '1') { localStorage.setItem('ap_ringTip', '1'); s.log.push((touch ? 'Підказка: тапни' : 'Підказка: клацни') + ' вибраного бійця ще раз — навколо нього з’являться його дії.'); }
+        } catch { /* без localStorage — без підказки */ }
         const target = sel && tgt && !wl ? { u: tgt, chance, peek: !!peek && direct === null, can: canFire && chance !== null, auto: false, parts: hitParts(s, sel, tgt), fire } : null;
         return <MapUI view={view.current} s={s} items={radial} stanceNow={stanceNow} zoom={Math.min(1.25, z)} narrow={narrow} showRadial={showRadial} target={target}
           stances={([['stand', '🧍', 'Стоячи'], ['kneel', '🧎', 'Навколішки'], ['prone', '🛌', 'Лежачи']] as const).map(([k, ic, lb]) => ({ key: k, icon: ic, label: lb, on: stanceNow === k, off: !canStance(k) && stanceNow !== k, click: () => doStance(k) }))} />;
