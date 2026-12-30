@@ -71,7 +71,7 @@ export function sagBuilding(s: GameState, bi: number): { id: number; dmg: number
     u.queue = undefined; u.dest = undefined; u.route = undefined; // план поверхів змінився
     if (f > top) drop(u); else if (f < top) continue; // на нижчих поверхах — лише пил
     const dmg = Math.min(u.hp - 1, Math.max(1, 2 - u.cut)); if (dmg > 0) { u.hp -= dmg; hits.push({ id: u.id, dmg }); }
-    if (u.team === 'alien') { u.dormant = false; u.alert = true; } else u.morale = Math.max(0, u.morale - 10);
+    if (u.team === 'alien') { u.dormant = false; u.alert = true; }
     u.stance = 'kneel'; u.overwatch = false;
   }
   for (const o of [...(s.captives ?? []), ...s.beacons]) if (inside(o) && (o.fl ?? 0) > top) drop(o);

@@ -141,14 +141,8 @@ export function hitChance(s: GameState, a: Unit, t: Unit, reaction = false, bonu
 }
 
 const has = (u: Unit, t: string) => (u.traits as string[]).includes(t) || (u.perks as string[]).includes(t) || u.cls === t;
-export const panicAt = (_u: Unit) => -1; // мораль вимкнено: паніки немає
 /** Штраф влучності під придушенням: холоднокровний/сталеві нерви — менше, боягуз — більше. */
 export const suppPen = (u: Unit) => (has(u, 'stoic') || has(u, 'nerve') ? 10 : has(u, 'coward') ? 35 : has(u, 'veteran') ? 18 : 25);
-const moraleFactor = (u: Unit) => (has(u, 'coward') ? 1.5 : 1) * (has(u, 'veteran') ? 0.7 : 1) * (has(u, 'nerve') ? 0.75 : 1);
-
-function shift(u: Unit, d: number) {
-  u.morale = Math.min(100, Math.max(0, Math.round(u.morale + (d < 0 ? d * moraleFactor(u) : d))));
-}
 
 /** Части тела бойца: голова — мгновенная смерть, торс — медлительность, руки — оружие, ноги — движение. */
 export type BodyPart = 'head' | 'torso' | 'armL' | 'armR' | 'legL' | 'legR';
@@ -219,21 +213,16 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
     } else if (t.hp > 0) maimed(t, part);
   }
   const killed = hit && t.hp <= 0;
-  if (flank && t.team === 'human' && a.team === 'alien') shift(t, -3);
   const alerted = a.team === 'human' ? raiseAlert(s, a.x, a.y, Math.max(4, Math.round(noiseOf(a) * 0.6))) : undefined; // выстрел слышно
   let wound: ShotResult['wound'];
   if (t.team === 'human') {
     if (hit && !killed) {
-      shift(t, -10);
       const roll = rand(s);
       if (roll < 0.25 * (1 - (t.bleedRes ?? 0)) && !t.bleeding) { t.bleeding = true; wound = 'bleed'; }
       else if (roll >= 0.25 && roll < 0.45 && !t.fracture) { t.fracture = true; wound = 'fracture'; }
-    } else if (!hit) shift(t, -4); // давление: пули свистят рядом
-    if (killed) living(s, 'human').forEach(h => shift(h, -15));
+    }
   } else if (killed) {
-    shift(a, 8);
     a.kills += 1; streak(s, a); if (a.team === 'human' && flOf(a) > 0) s.upKills = (s.upKills ?? 0) + 1; // «Із висоти»: рахуємо й постріли, не лише ближній бій
-    living(s, 'human').forEach(h => shift(h, 4));
   }
   let broken: ShotResult['broken'];
   if (a.kind === 'heavy') {
@@ -390,7 +379,7 @@ export function melee(s: GameState, a: Unit, t: Unit): ShotResult {
   if (hit && t.cut > 0) dmg = Math.max(1, dmg - t.cut);
   t.hp = Math.max(0, t.hp - dmg);
   const killed = hit && t.hp <= 0;
-  if (a.team === 'human') { raiseAlert(s, a.x, a.y, 3); if (killed) { a.kills += 1; streak(s, a); if (flOf(a) > 0) s.upKills = (s.upKills ?? 0) + 1; living(s, 'human').forEach(h => shift(h, 4)); } }
+  if (a.team === 'human') { raiseAlert(s, a.x, a.y, 3); if (killed) { a.kills += 1; streak(s, a); if (flOf(a) > 0) s.upKills = (s.upKills ?? 0) + 1; } }
   log(s, `${a.name} б’є в ближньому бою ${t.name}: ${hit ? `−${dmg} HP${killed ? ', вбито' : ''}` : 'повз'} (${chance}%)`);
   checkEnd(s);
   return { attackerId: a.id, targetId: t.id, hit, dmg, chance, killed, reaction: false, melee: true };
@@ -401,7 +390,7 @@ export const canRevive = (a: Unit, t: Unit) => a.hp > 0 && a.ap > 0 && !a.down &
 export function revive(s: GameState, a: Unit, t: Unit): boolean {
   if (!canRevive(a, t)) return false;
   a.ap -= 1; a.overwatch = false;
-  t.down = false; t.bleedOut = 0; t.hp = Math.min(t.maxHp, 2); t.stance = 'kneel'; t.morale = Math.min(100, t.morale + 10);
+  t.down = false; t.bleedOut = 0; t.hp = Math.min(t.maxHp, 2); t.stance = 'kneel';
   log(s, `${a.name} піднімає ${t.name}.`);
   return true;
 }
@@ -442,23 +431,17 @@ export function humanPulse(s: GameState) {
   for (const u of living(s, 'human')) {
     if (u.down) {
       u.bleedOut = (u.bleedOut ?? 3) - 1;
-      if (u.bleedOut <= 0) { u.hp = 0; u.down = false; log(s, `${u.name} не дочекався допомоги.`); living(s, 'human').forEach(h => { h.morale = Math.max(0, h.morale - 15); }); }
+      if (u.bleedOut <= 0) { u.hp = 0; u.down = false; log(s, `${u.name} не дочекався допомоги.`); }
       else log(s, `${u.name} лежить безсилий (лишилося ${u.bleedOut} ходи).`);
       continue;
     }
     if (u.bleeding) {
       u.hp -= 1;
       log(s, `${u.name} стікає кров’ю (−1 HP).`);
-      if (u.hp <= 0) { log(s, `${u.name} помер від крововтрати.`); living(s, 'human').forEach(h => { h.morale = Math.max(0, h.morale - 15); }); }
+      if (u.hp <= 0) { log(s, `${u.name} помер від крововтрати.`); }
     }
   }
   checkEnd(s);
-  for (const u of living(s, 'human')) {
-    if (u.down) { u.panic = false; continue; } // непритомний не панікує
-    const was = u.panic;
-    u.panic = u.morale < panicAt(u);
-    if (u.panic && !was) { u.cd = (u.cd ?? 0) + 6; u.morale = 40; u.dest = undefined; u.atk = undefined; log(s, `${u.name} у паніці й втрачає час.`); }
-  }
 }
 
 /** Начало хода людей: кровотечение, паника, восстановление AP. */
@@ -476,7 +459,7 @@ export function startHumanTurn(s: GameState) {
       if (u.bleedOut <= 0) {
         u.hp = 0; u.down = false;
         log(s, `${u.name} не дочекався допомоги.`);
-        living(s, 'human').forEach(h => { h.morale = Math.max(0, h.morale - 15); });
+       
       } else log(s, `${u.name} лежить безсилий (лишилося ${u.bleedOut} ходи).`);
       continue;
     }
@@ -485,15 +468,11 @@ export function startHumanTurn(s: GameState) {
       log(s, `${u.name} стікає кров’ю (−1 HP).`);
       if (u.hp <= 0) {
         log(s, `${u.name} помер від крововтрати.`);
-        living(s, 'human').forEach(h => { h.morale = Math.max(0, h.morale - 15); });
+       
       }
     }
   }
   checkEnd(s);
-  for (const u of living(s, 'human')) {
-    u.panic = !u.down && u.morale < panicAt(u);
-    if (u.panic) { u.ap = 0; u.morale = 40; log(s, `${u.name} у паніці й втрачає хід.`); }
-  }
 }
 
 /** Перев’язка: тратит 1 AP и бинт; стопорит кровотечение и даёт +2 HP. */
@@ -695,12 +674,9 @@ export function blast(s: GameState, owner: Unit | null, x: number, y: number, la
     const killed = t.hp <= 0;
     hits.push({ id: t.id, dmg, killed });
     if (t.team === 'human') {
-      shift(t, -10);
       if (!killed && !t.bleeding && rand(s) < 0.25 * (1 - (t.bleedRes ?? 0))) t.bleeding = true;
-      if (killed) living(s, 'human').forEach(h => shift(h, -15));
     } else if (killed) {
-      if (owner) { owner.kills += 1; shift(owner, 8); if (owner.team === 'human') streak(s, owner); }
-      living(s, 'human').forEach(h => shift(h, 4));
+      if (owner) { owner.kills += 1; if (owner.team === 'human') streak(s, owner); }
     }
   }
   const broken: GrenadeResult['broken'] = [], hot: { x: number; y: number }[] = [];
@@ -926,7 +902,7 @@ export function triggerMine(s: GameState, u: Unit): GrenadeResult | null {
 /** Серія: третє вбивство за бій — «кураж» до кінця місії (+10 влучності). */
 function streak(s: GameState, a: Unit) {
   if (a.team !== 'human' || a.kills !== 3) return;
-  a.aim += 10; shift(a, 15); a.courage = true; log(s, `${a.name} у куражі: +10 до влучності до кінця бою.`);
+  a.aim += 10; a.courage = true; log(s, `${a.name} у куражі: +10 до влучності до кінця бою.`);
 }
 
 export function placeTraps(s: GameState) {
@@ -1016,7 +992,6 @@ export function tickFire(s: GameState) {
     for (const u of living(s)) {
       if (u.x !== f.x || u.y !== f.y) continue;
       u.hp = Math.max(0, u.hp - Math.max(1, 2 - u.cut));
-      if (u.team === 'human') u.morale = Math.max(0, u.morale - 5);
       log(s, `${u.name} горить (−2 HP${u.hp <= 0 ? ', вбито' : ''}).`);
     }
   }

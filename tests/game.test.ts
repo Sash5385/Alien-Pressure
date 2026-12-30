@@ -336,7 +336,7 @@ test('поверхи: крізь перекриття не б’ють, не п�
 test('важке поранення в голову: показана шкода дорівнює втраченому здоров’ю', () => {
   const { s, h, a } = pair(); let saves = 0; h.maxHp = 12;
   for (let i = 0; i < 600; i++) {
-    h.hp = 12; h.hcut = 0; h.hurt = []; h.down = false; h.revived = false; h.bleeding = false; h.fracture = false; h.morale = 100; a.ammo = 9; s.status = 'playing';
+    h.hp = 12; h.hcut = 0; h.hurt = []; h.down = false; h.revived = false; h.bleeding = false; h.fracture = false; a.ammo = 9; s.status = 'playing';
     const r = shoot(s, a, h, false, 200); if (r.part === 'head') saves++; assert.equal(r.dmg, 12 - h.hp);
   }
   assert.ok(saves > 5);
@@ -349,8 +349,8 @@ test('«Із висоти»: постріл із верхнього поверх
 
 test('непритомний боєць не панікує', async () => {
   const { humanPulse } = await import('../src/game/combat'); const { s, h } = pair();
-  h.down = true; h.bleedOut = 3; h.hp = 1; h.morale = 5; h.cd = 0; humanPulse(s);
-  assert.equal(h.panic, false); assert.equal(h.cd, 0); assert.ok(!s.log.some(l => l.includes('у паніці')));
+  h.down = true; h.bleedOut = 3; h.hp = 1; h.cd = 0; humanPulse(s);
+  assert.equal(h.cd, 0); assert.ok(!s.log.some(l => l.includes('у паніці')));
 });
 
 test('важкий прибулець ламає стіну разом із моделлю будинку, а нижній поверх під ціллю — ні', () => {

@@ -2098,8 +2098,18 @@ void main(){
     }
   }
 
+  private courageSeen?: Set<number>;
   syncUnits(instant = false) {
     updateVision(this.state);
+    { // кураж: третє вбивство за бій — золотий спалах, напис і звук (один раз на бійця)
+      const cs = this.courageSeen ??= new Set(this.state.units.filter(u => u.courage).map(u => u.id));
+      for (const u of this.state.units) if (u.courage && u.hp > 0 && !cs.has(u.id)) {
+        cs.add(u.id); const x = u.x + 0.5, z = u.y + 0.5;
+        this.floatText(x, z, 'КУРАЖ! +10', '#ffd34d', 0.7, true);
+        this.burst(new THREE.Vector3(x, 1.2, z), 0xffd34d, 26, 3.2, 700);
+        sfx('courage');
+      }
+    }
     const tg = this.state.units.find(u => u.id === this.state.targetId);
     if (tg && !isVisible(this.state, tg)) this.state.targetId = null;
     if (this.state.targetBarrel && !barrelAt(this.state, this.state.targetBarrel.x, this.state.targetBarrel.y)) this.state.targetBarrel = null;
@@ -3047,7 +3057,6 @@ void main(){ vec2 off = vec2(0.0);
       }
     }
     for (const o of s.units) if (o.hp > 0 && o.bleeding) this.ring(o.x, o.y, 0xb01818, 0.54, 0.6);
-    for (const o of s.units) if (o.hp > 0 && o.panic) this.ring(o.x, o.y, 0xff9f43, 0.62, 0.68);
     for (const o of s.units) if (o.hp > 0 && o.team === 'alien' && !o.alert && isVisible(s, o)) this.ring(o.x, o.y, 0xe8e8a0, 0.5, 0.54);
     if (s.targetBarrel) this.ring(s.targetBarrel.x, s.targetBarrel.y, 0xff3b3b, 0.42, 0.52);
     for (const o of s.units) if (o.hp > 0 && isVisible(s, o)) this.coverBars(o.x, o.y);

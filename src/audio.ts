@@ -1,7 +1,7 @@
 /** Синтезированные звуки (WebAudio) — без файлов. Контекст создаётся лениво, после первого клика. */
 import { sndProfile } from './game/catalog';
 export type Sfx =
-  | 'alert' | 'throw' | 'pin' | 'grenade' | 'shot' | 'alienShot' | 'hit' | 'miss' | 'psi' | 'death'
+  | 'alert' | 'throw' | 'pin' | 'grenade' | 'shot' | 'alienShot' | 'hit' | 'miss' | 'psi' | 'death' | 'courage'
   | 'reload' | 'click' | 'select' | 'step' | 'dig' | 'heal' | 'bandage' | 'stance' | 'stanceProne' | 'roll' | 'emerge' | 'mine' | 'charge'
   | 'kick' | 'radio' | 'launcher' | 'mortar' | 'overwatch' | 'fire' | 'collapse' | 'splash' | 'crumble' | 'wound' | 'turnPlayer' | 'turnEnemy' | 'win' | 'lose' | 'ring' | 'thunder' | 'carBoom' | 'carAlarm' | 'glass' | 'sink' | 'cityFar' | 'creep';
 
@@ -191,6 +191,7 @@ function sfxRaw(kind: Sfx, o: SfxOpts = {}) {
     case 'hit': if (!samp(c, t, pick(['hit1', 'hit2']), 0.7, 1)) noise(c, t, 0.1, 0.35, 'lowpass', 700); break;
     case 'miss': tone(c, t, 0.14, 2600, 1100, 0.08); break;
     case 'psi': tone(c, t, 0.6, 200, 480, 0.18); tone(c, t, 0.6, 300, 360, 0.1, 'triangle'); break;
+    case 'courage': [392, 523, 659, 784].forEach((f, i) => tone(c, t + i * 0.08, 0.28, f, f * 1.01, 0.13, 'triangle')); tone(c, t + 0.32, 0.5, 1046, 1046, 0.08); break; // короткі фанфари
     case 'death': tone(c, t, 0.55, 320, 60, 0.25, 'triangle'); break;
     case 'alert': tone(c, t, 0.12, 700, 700, 0.12, 'square'); tone(c, t + 0.14, 0.18, 1000, 1000, 0.12, 'square'); break;
     case 'click': noise(c, t, 0.03, 0.15, 'highpass', 2500); break;

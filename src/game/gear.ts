@@ -2,7 +2,7 @@
 import { ARMORS } from './weapons';
 import type { Soldier, Unit } from './types';
 
-export interface Fx { hp?: number; aim?: number; move?: number; hcut?: number; stealth?: number; sight?: number; bag?: number; nvg?: boolean; kneelAim?: number; heal?: number; sta?: number; radio?: boolean; gren?: number; smoke?: number; bleedRes?: number; morale?: number }
+export interface Fx { hp?: number; aim?: number; move?: number; hcut?: number; stealth?: number; sight?: number; bag?: number; nvg?: boolean; kneelAim?: number; heal?: number; sta?: number; radio?: boolean; gren?: number; smoke?: number; bleedRes?: number }
 export interface GearDef { name: string; desc: string; kg: number; cost: number; icon: string; fx: Fx; look?: string; color?: number }
 
 export const HELMETS: Record<string, GearDef> = {
@@ -14,7 +14,7 @@ export const HELMETS: Record<string, GearDef> = {
   recon: { name: 'Панама розвідника', desc: 'на 10% важче помітити, зір +1, 35% погашення', kg: 0.9, cost: 7, icon: '👒', fx: { hcut: 35, stealth: 0.1, sight: 1 }, look: 'boonie', color: 0x5a6038 },
   nvg: { name: 'Шолом з ПНБ', desc: 'Нічний зір: уночі бачить на 12; 45% погашення', kg: 1.6, cost: 9, icon: '🥽', fx: { hcut: 45, nvg: true }, look: 'nvg', color: 0x2a2e26 },
   visor: { name: 'Шолом із забралом', desc: '55% погашення, +1 HP, влучність −2', kg: 1.8, cost: 8, icon: '🛡', fx: { hcut: 55, hp: 1, aim: -2 }, look: 'visor', color: 0x30343a },
-  command: { name: 'Командирський шолом', desc: 'Рація в шоломі: скиди швидше; 40% погашення', kg: 1.4, cost: 8, icon: '📡', fx: { hcut: 40, radio: true, morale: 10 }, look: 'command', color: 0x4a4a32 },
+  command: { name: 'Командирський шолом', desc: 'Рація в шоломі: скиди швидше; 40% погашення', kg: 1.4, cost: 8, icon: '📡', fx: { hcut: 40, radio: true }, look: 'command', color: 0x4a4a32 },
   hood: { name: 'Снайперський каптур', desc: 'на 20% важче помітити, +2 влучності', kg: 0.5, cost: 6, icon: '🥷', fx: { stealth: 0.2, aim: 2 }, look: 'hood', color: 0x4a5430 },
   heavy: { name: 'Важкий шолом', desc: '70% погашення, +2 HP, влучність −3', kg: 2.6, cost: 11, icon: '⛑', fx: { hcut: 70, hp: 2, aim: -3 }, look: 'heavy', color: 0x2c3036 },
 };
@@ -44,7 +44,7 @@ export function applyEquip(u: Unit, s: Soldier) {
   for (const f of fx) {
     u.maxHp += f.hp ?? 0; u.aim += f.aim ?? 0; u.move += f.move ?? 0; u.sightBonus = (u.sightBonus ?? 0) + (f.sight ?? 0);
     u.bagExtra = (u.bagExtra ?? 0) + (f.bag ?? 0); u.grenades += f.gren ?? 0; u.healBonus = (u.healBonus ?? 0) + (f.heal ?? 0); u.staRegen = (u.staRegen ?? 0) + (f.sta ?? 0);
-    u.kneelAim = (u.kneelAim ?? 0) + (f.kneelAim ?? 0); u.bleedRes = Math.min(0.8, (u.bleedRes ?? 0) + (f.bleedRes ?? 0)); u.morale = Math.min(100, u.morale + (f.morale ?? 0));
+    u.kneelAim = (u.kneelAim ?? 0) + (f.kneelAim ?? 0); u.bleedRes = Math.min(0.8, (u.bleedRes ?? 0) + (f.bleedRes ?? 0));
     if (f.hcut) u.hcut = Math.max(u.hcut ?? 0, f.hcut); if (f.nvg) u.nvg = true; if (f.radio) u.radio = true;
     if (f.smoke) u.smoke = { ...(u.smoke ?? {}), white: ((u.smoke ?? {}).white ?? 0) + f.smoke };
   }

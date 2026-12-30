@@ -81,7 +81,7 @@ function fire(s: GameState, u: Unit, t: Unit, hooks: RtHooks, peek = false) {
 }
 
 function humanThink(s: GameState, u: Unit, hooks: RtHooks) {
-  if (u.down || u.panic || u.busyRt || u.hp <= 0) { u.qAct = undefined; return; }
+  if (u.down || u.busyRt || u.hp <= 0) { u.qAct = undefined; return; }
   if (u.qAct) { const f = u.qAct; u.qAct = undefined; u.qLabel = undefined; f(); return; } // дія з черги — раніше за автовогонь
   if (u.ammo <= 0 && (u.mags > 0 || isAlienWeapon(u.weapon)) && !launcher(u)) { reload(s, u); return; }
   const t = u.atk !== undefined ? s.units.find(v => v.id === u.atk && v.hp > 0) : undefined;

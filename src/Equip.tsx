@@ -82,7 +82,7 @@ function FlatIcon({ kind, id, size = 72 }: { kind: EquipTab; id: string; size?: 
 const sign = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
 
 /** Показники предмета для порівняння: значення й чи «більше — краще». */
-type StatK = 'hp' | 'cut' | 'hcut' | 'aim' | 'move' | 'stealth' | 'sight' | 'bag' | 'gren' | 'smoke' | 'heal' | 'sta' | 'bleedRes' | 'morale' | 'kneelAim' | 'kg';
+type StatK = 'hp' | 'cut' | 'hcut' | 'aim' | 'move' | 'stealth' | 'sight' | 'bag' | 'gren' | 'smoke' | 'heal' | 'sta' | 'bleedRes' | 'kneelAim' | 'kg';
 const STAT: Record<StatK, { n: string; fmt: (v: number) => string; less?: boolean }> = {
   hp: { n: 'Здоров’я', fmt: v => `${sign(v)} HP` },
   cut: { n: 'Захист', fmt: v => `−${v} шкоди` },
@@ -97,7 +97,6 @@ const STAT: Record<StatK, { n: string; fmt: (v: number) => string; less?: boolea
   heal: { n: 'Лікування', fmt: v => `${sign(v)}` },
   sta: { n: 'Витривалість', fmt: v => `${sign(v)}` },
   bleedRes: { n: 'Від кровотечі', fmt: v => `кровотеча −${Math.round(v * 100)}%` },
-  morale: { n: 'Мораль', fmt: v => `${sign(v)}` },
   kneelAim: { n: 'Влучність з коліна', fmt: v => `${sign(v)}` },
   kg: { n: 'Вага', fmt: v => `${Math.round(v * 10) / 10} кг`, less: true },
 };
@@ -117,7 +116,7 @@ function Chips({ s, base, small }: { s: ReturnType<typeof statsOf>; base?: Retur
   const out = keys.map(k => {
     const v = s[k] ?? 0, b = base?.[k] ?? 0, better = STAT[k].less ? v < b : v > b, same = v === b;
     const col = !base || same ? '#e9eef6' : better ? '#d6f5dc' : '#ffdcd6', fg = !base || same ? HN.fg : better ? '#1d7a32' : '#b3261e';
-    return <span key={k} style={{ background: col, color: fg, borderRadius: 6, padding: small ? '1px 5px' : '2px 6px', fontSize: small ? 10.5 : 11.5, fontWeight: 800, whiteSpace: 'nowrap' }}>{STAT[k].fmt(v)}{k === 'aim' || k === 'gren' || k === 'bag' || k === 'heal' || k === 'sta' || k === 'morale' || k === 'smoke' || k === 'kneelAim' ? ' ' + STAT[k].n.toLowerCase() : ''}</span>;
+    return <span key={k} style={{ background: col, color: fg, borderRadius: 6, padding: small ? '1px 5px' : '2px 6px', fontSize: small ? 10.5 : 11.5, fontWeight: 800, whiteSpace: 'nowrap' }}>{STAT[k].fmt(v)}{k === 'aim' || k === 'gren' || k === 'bag' || k === 'heal' || k === 'sta' || k === 'smoke' || k === 'kneelAim' ? ' ' + STAT[k].n.toLowerCase() : ''}</span>;
   });
   if (s.nvg) out.push(<span key="nvg" style={{ background: '#e9eef6', borderRadius: 6, padding: '1px 5px', fontSize: small ? 10.5 : 11.5, fontWeight: 800 }}>ПНБ</span>);
   if (s.sling) out.push(<span key="sling" style={{ background: '#e9eef6', borderRadius: 6, padding: '1px 5px', fontSize: small ? 10.5 : 11.5, fontWeight: 800 }}>зброя −2 кг</span>);

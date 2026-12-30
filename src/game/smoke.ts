@@ -37,7 +37,7 @@ export function throwSmokeKind(s: GameState, u: Unit, x: number, y: number, kind
   log(s, `${u.name} кидає: ${d.name}.`);
   if (kind === 'wp') s.fires.push({ x, y, ttl: 2 });
   if (kind === 'red') { for (const a of living(s, 'alien')) if (Math.hypot(a.x - x, a.y - y) <= 8 && !s.revealed.includes(a.id)) s.revealed.push(a.id); log(s, 'Цілі позначено.'); }
-  if (kind === 'green') for (const h of living(s, 'human')) if (Math.hypot(h.x - x, h.y - y) <= 2.2) { h.panic = false; h.suppressed = false; h.morale = Math.min(100, h.morale + 15); h.hp = Math.min(h.maxHp, h.hp + 1); }
+  if (kind === 'green') for (const h of living(s, 'human')) if (Math.hypot(h.x - x, h.y - y) <= 2.2) { h.suppressed = false; h.hp = Math.min(h.maxHp, h.hp + 1); }
   if (kind === 'yellow') { s.radioAt = 0; if (callSupply(s)) log(s, 'Сигнал прийнято: скид уже летить.'); }
   if (kind === 'violet') { for (const a of living(s, 'alien')) if (Math.hypot(a.x - x, a.y - y) <= 4) { a.suppressed = true; a.cd = Math.max(a.cd ?? 0, 4); a.ap = 0; } raiseAlert(s, x, y, 10); (s.noise ??= []).push({ x, y, r: 16 }); }
   return true;
@@ -46,7 +46,7 @@ export function throwSmokeKind(s: GameState, u: Unit, x: number, y: number, kind
 /** Раз в «ход»: фосфорный дым жжёт всех внутри. */
 export function smokeTick(s: GameState) {
   if (!s.smokes?.some(m => m.kind === 'wp')) return;
-  for (const m of s.smokes) if (m.kind === 'wp') for (const u of living(s)) if (u.x === m.x && u.y === m.y && (u.fl ?? 0) === 0) { u.hp = Math.max(0, u.hp - 1); u.morale = Math.max(0, u.morale - 4); }
+  for (const m of s.smokes) if (m.kind === 'wp') for (const u of living(s)) if (u.x === m.x && u.y === m.y && (u.fl ?? 0) === 0) { u.hp = Math.max(0, u.hp - 1); }
 }
 /** Клетка закрыта многоспектральным дымом (не видна даже дрону). */
 export const thermalAt = (s: GameState, x: number, y: number) => !!s.smokes?.some(m => m.kind === 'thermal' && m.x === x && m.y === y);

@@ -86,8 +86,6 @@ export interface Unit {
   overwatch: boolean;
   bleeding: boolean; // −1 HP в начале хода, пока не перевязан
   fracture: boolean; // −20% меткости, −2 к ходу
-  morale: number; // 0–100; <50 — штраф к меткости, <30 — паника
-  panic: boolean;
   traits: TraitId[];
   perks: PerkId[];
   bio: string;
