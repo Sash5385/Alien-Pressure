@@ -7,10 +7,11 @@ import { weaponIcon } from './render/models';
 import { Arsenal } from './Arsenal';
 import { Equip, Icon as ItemIcon, landCols, type EquipPreview, type EquipTab } from './Equip';
 import { ATT, setSec, setHelmet, toggleAtt, toggleGearItem, unlockGear, type AttId } from './game/campaign';
-import { chooseOption, sandboxMission, setMapSize, setLoc, setRt, buy, choosePerk, COST, DEPLOY, equip, heal, setClass, maxHpOf, MAX_ROSTER, OBJECTIVE_NAME, recruit, TECH_INFO, unlock, type Campaign } from './game/campaign';
+import { chooseOption, sandboxMission, setMapSize, setLoc, setRt, buy, raiseAttr, COST, DEPLOY, equip, heal, setClass, maxHpOf, MAX_ROSTER, OBJECTIVE_NAME, recruit, TECH_INFO, unlock, type Campaign } from './game/campaign';
 import { BIOME_NAME, DIFF } from './game/difficulty';
 import { PERKS, RANKS, TRAITS, XP_STEPS } from './game/traits';
-import type { ArmorId, PerkId, Tech } from './game/types';
+import { ATTRS, ATTR_IDS, baseAttrs } from './game/attrs';
+import type { ArmorId, Tech } from './game/types';
 import { ARMORS, WEAPONS } from './game/weapons';
 import { GEARS, GEAR_SLOTS, HELMETS, type GearDef } from './game/gear';
 import { btn, cta, glass, HN, hudH, HudScreen } from './hud';
@@ -186,6 +187,10 @@ export function Camp({ c, onChange, onStart, onMenu }: {
             {Array.from(new Set(LOCATIONS.map(l => l.arch))).map(a => <optgroup key={a} label={a}>{LOCATIONS.filter(l => l.arch === a).map(l => <option key={l.id} value={l.id}>{l.name}{l.weather ? ' · ' + ({ night: 'ніч', rain: 'дощ', fog: 'туман' } as Record<string, string>)[l.weather] : ''}</option>)}</optgroup>)}
           </select>
         )}
+        {!!c.grown?.length && <div style={{ fontSize: 12, lineHeight: 1.45, background: 'rgba(76,217,100,.14)', borderRadius: 10, padding: '6px 10px', position: 'relative' }}>
+          <b>📈 Після місії виросло:</b> {c.grown.map(g => <span key={g.name} style={{ whiteSpace: 'nowrap', marginRight: 10 }}>{g.name} {g.up.join(' ')}</span>)}
+          <button aria-label="Сховати" onClick={() => act(x => { x.grown = []; return null; })} style={{ position: 'absolute', top: 2, right: 4, border: 0, background: 'none', cursor: 'pointer', fontSize: 14 }}>✕</button>
+        </div>}
         <div style={{ display: 'grid', gridTemplateColumns: c.mapSize >= 640 ? '1fr 1fr' : '1fr', gap: 6 }}>
         <button style={{ ...btn(achOpen), padding: '8px 10px', fontSize: 13 }} onClick={() => { setAchOpen(true); if (c.achNew?.length) act(x => { x.achNew = []; return null; }); }}>🏆 Досягнення ({(c.ach ?? []).length}/{ACH.length}){c.achNew?.length ? ` · нових ${c.achNew.length}` : ''}</button>
         {c.mapSize >= 640 && <button style={{ ...btn(worldMap), padding: '8px 10px', fontSize: 13 }} onClick={() => setWorldMap(true)}>🗺 Карта світу ({(c.cleared ?? []).length}/{LOCATIONS.length})</button>}
@@ -328,9 +333,10 @@ export function Camp({ c, onChange, onStart, onMenu }: {
                   {sb('Броня', `${ar.hp}`, ar.hp * 20, '#7aa0d8')}
                   {sb('Вага', `${kgTot} кг`, kgTot * 6, kgTot > 11 ? HN.warn : '#f08a3a')}
                   {sb('Рух', `${mv}`, mv * 12, '#4cc3ea')}
+                  {ATTR_IDS.map(k => { const v = (s.attr ?? baseAttrs())[k]; return <div key={k} title={`${ATTRS[k].name}: ${ATTRS[k].desc}. Росте: ${ATTRS[k].grow}`}>{sb(`${ATTRS[k].icon} ${ATTRS[k].name.slice(0, 4)}`, `${v}/10`, v * 10, ATTRS[k].color)}</div>; })}
                   <div style={{ fontSize: 10.5, lineHeight: 1.35, opacity: 0.85 }}>{CLASSES[s.cls].desc}</div>
                   <div style={{ fontSize: 10.5, lineHeight: 1.35, opacity: 0.7 }}>{s.traits.map(t => TRAITS[t].name).join(', ')}{s.fracture ? ' · перелом' : ''} · вбито {s.kills} · досвід {s.xp}{s.rank < XP_STEPS.length ? `/${XP_STEPS[s.rank]}` : ''}</div>
-                  {s.perkPoints > 0 && <><b style={{ color: '#c47a00', fontSize: 12 }}>Підвищення! Обери вміння:</b>{(Object.keys(PERKS) as PerkId[]).map(p => <button key={p} style={{ ...btn(), padding: '5px 8px', fontSize: 11 }} onClick={() => act(x => choosePerk(x, s.id, p))}>{PERKS[p]}</button>)}</>}
+                  {s.perkPoints > 0 && <><b style={{ color: '#c47a00', fontSize: 12 }}>Підвищення! +1 до характеристики:</b>{ATTR_IDS.map(k => <button key={k} title={ATTRS[k].desc} disabled={(s.attr ?? baseAttrs())[k] >= 10} style={{ ...btn(), padding: '5px 8px', fontSize: 11 }} onClick={() => act(x => raiseAttr(x, s.id, k))}>{ATTRS[k].icon} {ATTRS[k].name}</button>)}</>}
                   {msg && <div style={{ fontSize: 11, color: '#c0392b', fontWeight: 700 }}>{msg}</div>}
                 </>)}
               </div>
@@ -368,6 +374,9 @@ export function Camp({ c, onChange, onStart, onMenu }: {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: 8 }}>
               {bar('HP ' + hp + '/' + max, hp / max * 100, hp / max < 0.4 ? HN.warn : HN.good)}{bar('Броня ' + ar.hp, ar.hp * 20)}{bar('Вага ' + kgTot + ' кг', kgTot * 6, kgTot > 11 ? HN.warn : HN.accent)}{bar('Рух ' + (5 + w.move + ar.move), (5 + w.move + ar.move) * 12)}
             </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,minmax(0,1fr))', gap: 8 }}>
+              {ATTR_IDS.map(k => { const v = (s.attr ?? baseAttrs())[k]; return <div key={k} title={`${ATTRS[k].name}: ${ATTRS[k].desc}. Росте: ${ATTRS[k].grow}`}>{bar(`${ATTRS[k].icon} ${ATTRS[k].name} ${v}`, v * 10, ATTRS[k].color)}</div>; })}
+            </div>
             {open && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
                 {open === 'weapon' && <button style={btn(false)} onClick={() => setArsenal('weapon')}>🔫 Відкрити арсенал ({Object.keys(WEAPONS).length})</button>}
@@ -387,8 +396,8 @@ export function Camp({ c, onChange, onStart, onMenu }: {
             {s.perkPoints > 0 && (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center' }}>
                 <b style={{ color: HN.accent }}>Підвищення!</b>
-                {(Object.keys(PERKS) as PerkId[]).map(p => (
-                  <button key={p} style={{ ...btn(), padding: '6px 12px', fontSize: 12 }} onClick={() => act(x => choosePerk(x, s.id, p))}>{PERKS[p]}</button>
+                {ATTR_IDS.map(k => (
+                  <button key={k} title={ATTRS[k].desc} disabled={(s.attr ?? baseAttrs())[k] >= 10} style={{ ...btn(), padding: '6px 12px', fontSize: 12 }} onClick={() => act(x => raiseAttr(x, s.id, k))}>{ATTRS[k].icon} {ATTRS[k].name} +1</button>
                 ))}
               </div>
             )}

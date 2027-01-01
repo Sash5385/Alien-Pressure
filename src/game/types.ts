@@ -1,4 +1,5 @@
 import type { TraitId } from './traits';
+import type { Attrs } from './attrs';
 
 export type UnitKind = 'soldier' | 'trooper' | 'sniper' | 'psi' | 'heavy' | 'commander';
 export type ClassId = 'assault' | 'sniper' | 'medic' | 'engineer';
@@ -41,6 +42,7 @@ export interface Soldier {
   sec?: WeaponId; // запасное оружие
   helmet?: string; gear?: string[]; // каска и до двух предметов обвеса
   att?: ('optic' | 'supp' | 'mag' | 'nvg')[]; // обвес оружия
+  attr?: Attrs; // характеристики 1–10, ростуть після успішних місій
 }
 
 export type Team = 'human' | 'alien';
@@ -103,6 +105,7 @@ export interface Unit {
   hurt?: string[]; // ранены части тела: torso, armL, armR, legL, legR
   hcut?: number; // шанс, что каска погасит часть урона, %
   stealth?: number; // заметность ниже: 0..0.6
+  attr?: Attrs; gx?: number[]; lx?: number; ly?: number; staDrain?: number; // характеристики й лічильники росту за бій
   blastRes?: number; // защита от взрывов
   bagExtra?: number; // дополнительные слоты рюкзака
   kneelAim?: number; // прибавка к меткости с колена и лёжа
@@ -170,6 +173,7 @@ export interface GameState {
   vis: boolean[][]; // что видят бойцы сейчас
   seen: boolean[][]; // что исследовано
   revealed: number[]; // пришельцы, выдавшие себя выстрелом
+  spotIds?: number[]; // прибульці, яких уже хтось помітив (для росту пильності)
   missionNo: number;
   difficulty: Difficulty;
   objective: Objective;

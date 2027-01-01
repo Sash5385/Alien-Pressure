@@ -432,3 +432,17 @@ test('бинт: вибір кого лікувати, рана без крово
   s.medkits = 0; assert.equal(bandageTargets(s, h).length, 0);
   h.traits = ['medic']; assert.equal(bandage(s, h), a); assert.equal(a.bleeding, false); assert.equal(s.medkits, 0);
 });
+
+test('характеристики: вплив на бійця й ріст після місії', async () => {
+  const { applyAttrs, baseAttrs, growAfter } = await import('../src/game/attrs');
+  const base = { aim: 50, hp: 8, maxHp: 8, bleedRes: 0, stealth: 0 } as any;
+  const hi = { ...base }; applyAttrs(hi, { aim: 9, sta: 9, tough: 10, alert: 8, stealth: 9 });
+  assert.equal(hi.aim, 62); assert.equal(hi.maxHp, 10); assert.equal(hi.sightBonus, 1); assert.ok(hi.staDrain < 1 && hi.stealth > 0);
+  const lo = { ...base }; applyAttrs(lo, { aim: 1, sta: 1, tough: 1, alert: 1, stealth: 1 });
+  assert.equal(lo.aim, 38); assert.equal(lo.maxHp, 6); assert.equal(lo.sightBonus, -1); assert.ok(lo.staDrain > 1);
+  const sol = { name: 'Тест', attr: baseAttrs() } as any;
+  const up = growAfter(sol, { gx: [10, 100, 0, 5, 0] } as any);
+  assert.equal(up.length, 2); // не більше двох за місію
+  assert.equal(sol.attr.tough, 5); assert.equal(sol.attr.stealth, 5);
+  assert.deepEqual(growAfter({ attr: { ...baseAttrs(), aim: 10 } } as any, { gx: [99, 0, 0, 0, 0] } as any), []); // максимум 10
+});

@@ -142,7 +142,7 @@ function humanThink(s: GameState, u: Unit, hooks: RtHooks) {
     if (s.huge && u.stance === 'stand') (s.noise ??= []).push({ x: u.x, y: u.y, r: 8 }); // бег шумит: лагеря в 8 клетках просыпаются
     // следующий шаг назначается раньше, чем боец дойдёт до клетки, поэтому бег непрерывный (без остановок на каждой клетке)
     const tired = (u.sta ?? 100) < 25, en = encumbrance(u);
-    u.sta = Math.max(0, (u.sta ?? 100) - step * (u.stance === 'prone' ? 0.6 : u.stance === 'kneel' ? 1.2 : 2.6) * (1 + en)); // бег утомляет, с тяжёлым грузом — сильнее
+    u.sta = Math.max(0, (u.sta ?? 100) - step * (u.stance === 'prone' ? 0.6 : u.stance === 'kneel' ? 1.2 : 2.6) * (1 + en) * (u.staDrain ?? 1)); // бег утомляет, с тяжёлым грузом — сильнее
     u.cd = step * 0.8 / ((u.stance === 'prone' ? CRAWL_SPEED : u.stance === 'kneel' ? SNEAK_SPEED : RUN_SPEED) * (tired ? 0.8 : 1) * (1 - 0.3 * en)) * slowMul(u); u.ap = 0;
     void hooks.step(u).catch(() => {});
     if ((!s.huge || cf > 0) && path.length === 1 && !wp) nextDest(u);

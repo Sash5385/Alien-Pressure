@@ -1,3 +1,4 @@
+import { applyAttrs, baseAttrs } from './attrs';
 import { log, rand } from './combat';
 import { BIOME_NAME, DIFF } from './difficulty';
 import { applyTraits, shuffle } from './traits';
@@ -37,6 +38,7 @@ const human = (s: Soldier, x: number, y: number, tech: Tech): Unit => {
   if (s.att?.includes('nvg')) u.nvg = true;
   if (tech.armor) u.maxHp += 2;
   if (tech.optics) u.aim += 5;
+  applyAttrs(u, s.attr ?? baseAttrs());
   u.hp = Math.max(1, u.maxHp - s.hpLoss);
   return u;
 };

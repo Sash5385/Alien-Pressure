@@ -1,3 +1,4 @@
+import { growHit, growTick, growWound } from './attrs';
 import { weatherNow } from './weather';
 import { bldgAt, coverAt, flOf, sagBuilding } from './floors';
 import { nightAmount } from './tod';
@@ -115,7 +116,7 @@ function calcHit(s: GameState, a: Unit, t: Unit, reaction: boolean, bonus: numbe
   const add = (l: string, v: number) => { if (v) { v = Math.round(v); sum += v; out?.push([l, v]); } };
   add('Укриття цілі', -coverBonus(s, a, t));
   add('Відстань понад прицільну', -Math.max(0, dist - a.falloffFrom) * a.falloff);
-  add('Постріл із засідки', reaction ? -10 : 0);
+  add('Постріл із засідки', reaction ? -10 + (a.attr ? (a.attr.alert - 5) * 2 : 0) : 0);
   add('Перелом', a.fracture ? -20 : 0);
   add('Поранена рука', a.team === 'alien' && hurtN(a, 'arm') === 1 ? -15 : 0);
   add('Ціль не насторожі', t.team === 'alien' && !t.alert ? 15 : 0);
@@ -213,10 +214,12 @@ export function shoot(s: GameState, a: Unit, t: Unit, reaction = false, bonus = 
     } else if (t.hp > 0) maimed(t, part);
   }
   const killed = hit && t.hp <= 0;
+  if (hit) growHit(a);
   const alerted = a.team === 'human' ? raiseAlert(s, a.x, a.y, Math.max(4, Math.round(noiseOf(a) * 0.6))) : undefined; // выстрел слышно
   let wound: ShotResult['wound'];
   if (t.team === 'human') {
     if (hit && !killed) {
+      growWound(t);
       const roll = rand(s);
       if (roll < 0.25 * (1 - (t.bleedRes ?? 0)) && !t.bleeding) { t.bleeding = true; wound = 'bleed'; }
       else if (roll >= 0.25 && roll < 0.45 && !t.fracture) { t.fracture = true; wound = 'fracture'; }
@@ -424,6 +427,7 @@ export function alienReactions(s: GameState, mover: Unit): ShotResult[] {
 
 /** Реальний час: периодические эффекты (раз в «ход»): кровотечение, упавшие, паника, огонь, дым. */
 export function humanPulse(s: GameState) {
+  growTick(s);
   for (const a of living(s)) a.suppressed = false;
   tickFire(s);
   smokeTick(s);
@@ -446,6 +450,7 @@ export function humanPulse(s: GameState) {
 
 /** Начало хода людей: кровотечение, паника, восстановление AP. */
 export function startHumanTurn(s: GameState) {
+  growTick(s);
   for (const a of living(s, 'alien')) a.suppressed = false;
   tickFire(s);
   smokeTick(s);
@@ -674,6 +679,7 @@ export function blast(s: GameState, owner: Unit | null, x: number, y: number, la
     const killed = t.hp <= 0;
     hits.push({ id: t.id, dmg, killed });
     if (t.team === 'human') {
+      if (!killed) growWound(t);
       if (!killed && !t.bleeding && rand(s) < 0.25 * (1 - (t.bleedRes ?? 0))) t.bleeding = true;
     } else if (killed) {
       if (owner) { owner.kills += 1; if (owner.team === 'human') streak(s, owner); }

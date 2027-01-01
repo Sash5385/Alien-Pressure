@@ -1,3 +1,4 @@
+import { baseAttrs, growAfter, rollAttrs, type AttrId } from './attrs';
 import { FINAL_MISSION } from './story';
 import { BIOME_NAME } from './difficulty';
 import { rand } from './combat';
@@ -19,6 +20,7 @@ export interface Campaign {
   missionNo: number;
   objective: Objective;
   biome: Biome;
+  grown?: { name: string; up: string[] }[]; // ріст характеристик за останню місію
   stats?: Stats; ach?: string[]; achNew?: string[]; // статистика, достижения и непросмотренные новые
   cleared?: number[]; // локації, які вже зачищено
   loc?: number; // локація великих карт (-1/пусто — за номером місії)
@@ -108,7 +110,7 @@ const KEY_SB = 'alien-pressure:sandbox'; // песочница сохраняе�
 function mkSoldier(c: Campaign, name: string, bio: string, cls?: ClassId): Soldier {
   const count = (k: ClassId) => c.roster.filter(r => r.cls === k).length;
   cls ??= [...CLASS_IDS].sort((a, b) => count(a) - count(b) || rand(c) - 0.5)[0]; // самый редкий класс
-  return { id: c.nextId++, name, bio, traits: pickTraits(c), hpLoss: 0, fracture: false, kills: 0, missions: 0, xp: 0, rank: 0, perks: [], perkPoints: 0, weapon: 'rifle', armor: 'none', cls };
+  return { id: c.nextId++, name, bio, traits: pickTraits(c), hpLoss: 0, fracture: false, kills: 0, missions: 0, xp: 0, rank: 0, perks: [], perkPoints: 0, weapon: 'rifle', armor: 'none', cls, attr: rollAttrs(() => rand(c), cls) };
 }
 
 export function newCampaign(difficulty: Difficulty, seed = Date.now() >>> 0, sandbox = false): Campaign {
@@ -145,7 +147,7 @@ export function sandboxMission(c: Campaign, o: MissionOption): string | null {
 const pickBiome = (c: Campaign): Biome => (['ruins', 'forest', 'lake'] as const)[Math.floor(rand(c) * 3)];
 
 export const maxHpOf = (s: Soldier, t: Tech) =>
-  8 + (s.traits.includes('tough') ? 3 : 0) + (t.armor ? 2 : 0) + ARMORS[s.armor].hp + s.perks.filter(p => p === 'hp').length * 2;
+  8 + (s.traits.includes('tough') ? 3 : 0) + (t.armor ? 2 : 0) + ARMORS[s.armor].hp + s.perks.filter(p => p === 'hp').length * 2 + Math.round(((s.attr?.tough ?? 5) - 5) / 2.5);
 
 /** Все действия лагеря возвращают текст ошибки или null. */
 export function recruit(c: Campaign): string | null {
@@ -200,6 +202,7 @@ export function chooseOption(c: Campaign, i: number): string | null {
 }
 
 export function finishMission(c: Campaign, s: GameState, deployed: number[]) {
+  const grown: { name: string; up: string[] }[] = [];
   const keep: MissionOption = { objective: c.objective, biome: c.biome, boss: c.boss, risky: c.risky, variant: c.variant };
   for (const sol of [...c.roster]) {
     if (!deployed.includes(sol.id)) continue;
@@ -215,7 +218,9 @@ export function finishMission(c: Campaign, s: GameState, deployed: number[]) {
     sol.missions += 1;
     sol.xp += u.kills * 2 + 1 + (s.status === 'won' ? 1 : 0);
     while (sol.rank < XP_STEPS.length && sol.xp >= XP_STEPS[sol.rank]) { sol.rank += 1; sol.perkPoints += 1; }
+    if (s.status === 'won') { const g = growAfter(sol, u); if (g.length) grown.push({ name: sol.name, up: g }); }
   }
+  c.grown = grown; // що виросло за місію — показує табір
   c.roster.forEach(x => { x.hpLoss = Math.max(0, x.hpLoss - 3); }); // отдых между миссиями
   c.rng = (s.rng + Math.floor(rand(c) * 1e6)) >>> 0;
   { const alive = deployed.filter(id => s.units.some(u => u.id === id && u.hp > 0)).length; const n = recordMission(c.stats ??= emptyStats(), c.ach ??= [], s, alive, deployed.length, (c.cleared ?? []).length + (s.status === 'won' && s.huge && s.locId !== undefined && !(c.cleared ?? []).includes(s.locId) ? 1 : 0)); c.achNew = [...(c.achNew ?? []), ...n]; }
@@ -301,12 +306,22 @@ export function load(sandbox = false): Campaign | null {
     c.helmets ??= ['none', 'cap']; c.gears ??= ['kneepads'];
     c.boss ??= false; c.risky ??= false; c.variant ??= 0; if (!c.sandbox) c.rt = true; c.rt ??= true; // реальний час — основний режим кампанії
     c.options ??= [{ objective: c.objective, biome: c.biome, boss: false, risky: false }];
-    for (const s of c.roster) { s.xp ??= 0; s.rank ??= 0; s.perks ??= []; s.perkPoints ??= 0; s.weapon ??= 'rifle'; s.armor ??= 'none'; s.cls ??= 'assault'; }
+    for (const s of c.roster) { s.xp ??= 0; s.rank ??= 0; s.perks ??= []; s.perkPoints ??= 0; s.weapon ??= 'rifle'; s.armor ??= 'none'; s.cls ??= 'assault'; s.attr ??= baseAttrs(); }
     return c;
   } catch { return null; }
 }
 export function clearSave(sandbox = false) {
   try { localStorage.removeItem(sandbox ? KEY_SB : KEY); } catch { /* ignore */ }
+}
+
+/** Очко звання: +1 до характеристики на вибір. */
+export function raiseAttr(c: Campaign, id: number, k: AttrId): string | null {
+  const s = c.roster.find(x => x.id === id);
+  if (!s || s.perkPoints <= 0) return 'Немає очок підвищення.';
+  const a = (s.attr ??= baseAttrs());
+  if (a[k] >= 10) return 'Уже максимум.';
+  a[k] += 1; s.perkPoints -= 1;
+  return null;
 }
 
 export function choosePerk(c: Campaign, id: number, perk: PerkId): string | null {
