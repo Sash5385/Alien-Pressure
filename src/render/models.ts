@@ -485,6 +485,11 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
     else if (hlook === 'command') { shell(0.365, 0.05, hcol); put(box(0.4, 0.05, 0.05), std(0xc42a2a, 0.7), hc.x, hc.y + 0.12, F - 0.03, head); put(cyl(0.012, 0.5, 4), std(0x15171a), hc.x - 0.3, hc.y + 0.4, hc.z - 0.1, head); }
     else if (hlook === 'hood') { shell(0.4, 0.02, hcol, 0.95); put(box(0.5, 0.2, 0.12), std(hcol, 0.95), hc.x, hc.y - 0.16, hc.z - 0.22, head); for (let i = 0; i < 8; i++) put(box(0.03, 0.14, 0.03), std(i % 2 ? 0x6a5a32 : 0x3a4a22, 0.95), hc.x - 0.28 + i * 0.08, hc.y + 0.26, hc.z + 0.05, head, [0.5, 0, 0]); }
     else if (hlook === 'heavy') { shell(0.39, 0.07, hcol, 0.45); put(box(0.52, 0.34, 0.07), std(hcol, 0.45, 0.5), hc.x, hc.y - 0.04, F + 0.05, head); for (let i = -2; i <= 2; i++) put(box(0.02, 0.3, 0.02), std(0x15171a), hc.x + i * 0.1, hc.y - 0.04, F + 0.1, head); for (const x of [-0.37, 0.37]) put(box(0.05, 0.24, 0.22), std(hcol, 0.45, 0.5), hc.x + x, hc.y - 0.04, hc.z, head); }
+    if (gset.includes('goggles')) { // балістичні окуляри на шоломі над обличчям: ремінь, рамка, дві лінзи
+      const gy = hc.y + (hlook === 'none' ? 0.2 : 0.24), lens = new THREE.MeshStandardMaterial({ color: 0x3a8fd0, roughness: 0.05, metalness: 0.5, emissive: 0x0a2a44 });
+      { const st = put(new THREE.TorusGeometry(hlook === 'none' ? 0.33 : 0.38, 0.022, 6, 28), std(0x15171a, 0.85), hc.x, gy, hc.z, head); st.rotation.x = Math.PI / 2; } // ремінь довкола голови/шолома
+      put(rbox(0.5, 0.15, 0.08, 0.4), std(0x1b1d1a, 0.6), hc.x, gy, F + 0.03, head);
+      for (const sx of [-1, 1]) put(rbox(0.21, 0.12, 0.03, 0.45), lens, hc.x + sx * 0.12, gy, F + 0.08, head); }
     if (gset.includes('pouches')) for (const x of [-0.3, -0.12, 0.12, 0.3]) { put(rbox(0.12, 0.16, 0.1), soft(0x343b28), x, hc.y - 0.78, 0.3, torso); put(rbox(0.13, 0.05, 0.11), soft(0x3e4630), x, hc.y - 0.71, 0.3, torso); }
     if (gset.includes('backpack')) { // великий рюкзак: корпус, клапан, бічні кишені, стяжки, каремат
       put(rbox(0.62, 0.8, 0.34, 0.3), soft(0x4a5538), 0, hc.y - 0.55, -0.45, torso); put(rbox(0.6, 0.2, 0.36, 0.3), soft(0x3e4630), 0, hc.y - 0.16, -0.46, torso);
@@ -510,9 +515,11 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
       const ring = put(new THREE.TorusGeometry(0.02, 0.005, 5, 10), std(0xb8bcc2, 0.3, 0.8), x - 0.03, y + 0.1, 0.32, torso); ring.rotation.y = Math.PI / 2; }
     if (gset.includes('flask')) put(cyl(0.06, 0.2, 10), std(0x5a6a3a, 0.7), 0.3, 0.42, -0.25, hips);
     if (gset.includes('sling')) put(box(0.06, 0.8, 0.04), std(0x1b1d1a, 0.8), 0.06, hc.y - 0.55, 0.28, torso, [0, 0, 0.7]);
-    if (gset.includes('headset')) put(cyl(0.012, 0.35, 4), std(0x15171a), hc.x + 0.32, hc.y + 0.2, hc.z - 0.15, head);
+    if (gset.includes('headset')) { const hm = std(0x2a2e33, 0.6, 0.2); // активна гарнітура: навушники з боків, мікрофон біля рота
+      for (const sx of [-1, 1]) { put(cyl(0.12, 0.09, 14), hm, hc.x + sx * 0.37, hc.y - 0.02, hc.z - 0.02, head, [0, 0, Math.PI / 2]); put(cyl(0.085, 0.02, 12), std(0x15171a, 0.8), hc.x + sx * 0.42, hc.y - 0.02, hc.z - 0.02, head, [0, 0, Math.PI / 2]); }
+      put(cyl(0.014, 0.26, 6), std(0x15171a), hc.x + 0.3, hc.y - 0.16, hc.z + 0.16, head, [1.1, 0.5, 0]); put(sph(0.03), std(0x15171a, 0.8), hc.x + 0.16, hc.y - 0.22, F - 0.02, head);
+      put(cyl(0.011, 0.35, 4), std(0x15171a), hc.x + 0.37, hc.y + 0.24, hc.z - 0.1, head); }
     if (gset.includes('tourniquet')) { const ua = bone('UpperArm.R'); if (ua) put(box(0.14, 0.08, 0.14), std(0xc42a2a, 0.7), -0.62, hc.y - 0.3, 0.0, ua); }
-    if (gset.includes('gloves')) for (const n2 of ['L', 'R']) { const la = bone('LowerArm.' + n2); if (la) { const lw = inner.worldToLocal(la.getWorldPosition(new THREE.Vector3())); put(box(0.12, 0.14, 0.12), std(0x1b1d1a, 0.85), lw.x, lw.y - 0.2, lw.z + 0.02, la); } }
     // колени и ботинки
     for (const n of ['L', 'R']) { const ul = bone('UpperLeg.' + n), ll = bone('LowerLeg.' + n), ft = bone('Foot.' + n); const kp = std(gset.includes('kneepads') ? 0x23282a : 0x1d211a, 0.8);
       if (ll && (gset.includes('kneepads') || who.gear === undefined)) { const kw = ll.getWorldPosition(new THREE.Vector3()); const kl = inner.worldToLocal(kw); put(box(0.18, 0.18, 0.14), kp, kl.x, kl.y + 0.02, kl.z + 0.12, ll); void ul; }
@@ -734,7 +741,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
       if (map[mat.name] !== undefined) { mat.color.setHex(map[mat.name]); if (mat.name === 'Skin') mat.emissive.setHex(0x3a4646); else mat.emissive.setHex(0x161a24); mat.emissiveIntensity = 1; }
     } else if (name !== 'Soldier' && mat.color) { const hsl = { h: 0, s: 0, l: 0 }; mat.color.getHSL(hsl); mat.color.setHSL(hsl.h, hsl.s * 0.72, hsl.l * 0.78); mat.roughness = 0.65; } // пришельцы: темнее и приглушённее
     if (name === 'Soldier' && mat.name === 'Grey') { const pn = mesh.name + '|' + (mesh.parent?.name ?? ''); if (pn.includes('ShoulderPad')) { mat.color.setHex(0x434d34); mat.roughness = 0.9; } else if (pn.includes('Head')) { mat.color.setHex(0x2c312a); mat.roughness = 0.8; } } // наплічники й смуга на шоломі — не сяють білим
-    if (name === 'Soldier' && mat.name === 'Skin') { mat.color.setHex(TONES[(who?.id ?? 0) % TONES.length]); mat.roughness = 0.62; if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) gloves(mesh as THREE.SkinnedMesh, mat, (who?.gear ?? []).includes('gloves') ? 0x17191b : [0x2a2c2a, 0x3b4230, 0x6e5a40][(who?.id ?? 0) % 3]); }
+    if (name === 'Soldier' && mat.name === 'Skin') { mat.color.setHex(TONES[(who?.id ?? 0) % TONES.length]); mat.roughness = 0.62; if ((mesh as THREE.SkinnedMesh).isSkinnedMesh && (who?.gear ?? []).includes('gloves')) gloves(mesh as THREE.SkinnedMesh, mat, 0x17191b); } // рукавички — лише коли їх узято (інакше голі руки)
     mesh.material = mat;
   });
   if (name === 'Enemy') inner.traverse(o => { if (/Enemy_Head/.test(o.name)) o.visible = false; });
@@ -774,7 +781,8 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
       inner.updateMatrixWorld(true);
       const f = weaponFrame(node, rigR.wrist.getWorldPosition(new THREE.Vector3()));
       if (f) {
-        const mounted = mountGun(node, weapon, f, att, false, who?.weapon);
+        const lz = !!who?.gear?.includes('laser'); // лазерний цілевказівник — на боковій планці зброї
+        const mounted = mountGun(node, weapon, f, { ...att, laser: lz }, false, who?.weapon);
         addWeaponParts(node, mounted ? 'mounted' : weapon, f, mounted ? { mag: att?.mag } : att);
         const g = node.getObjectByName('gun')?.children[0];
         if (rigL) hold = makeHold(node, f, g?.userData.body ?? weapon, g?.userData.size as number[] | undefined, height, [rigL, rigR]);

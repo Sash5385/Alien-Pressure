@@ -5,8 +5,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { SPEC, type Finish, type GunSpec } from '../game/catalog';
 import { ALIEN_LOOK, alienGun } from './alienGuns';
 
-export type Att = { optic?: boolean; supp?: boolean; mag?: boolean };
-export interface GunBuild { body: string; finish: Finish; len: number; scope?: number; supp?: string; bipod?: boolean; grip?: boolean; light?: boolean; mag?: 'drum' | 'box' }
+export type Att = { optic?: boolean; supp?: boolean; mag?: boolean; laser?: boolean };
+export interface GunBuild { body: string; finish: Finish; len: number; scope?: number; supp?: string; bipod?: boolean; grip?: boolean; light?: boolean; mag?: 'drum' | 'box'; laser?: boolean }
 
 const cache = new Map<string, THREE.Object3D>();
 /** Старые идентификаторы оружия → корпуса из пакета. */
@@ -79,6 +79,11 @@ export function buildGun(b: GunBuild): THREE.Object3D | null {
   if (b.bipod) add('Bipod', (a, s) => { a.rotation.y = Math.PI / 2; a.position.set(gb.max.x - L * 0.2, by - s[1] * 0.5 + 0.05, 0); root.userData.foot = (by - s[1] + 0.05) / L; }, L * 0.12 / 1.33);
   if (b.grip) add('Grip', (a, s) => a.position.set(gb.max.x - L * 0.27, by - s[1] * 0.5 - 0.02, 0), 0.9);
   if (b.light) add('Flashlight', (a, s) => a.position.set(gb.max.x - L * (pistol ? 0.12 : 0.18), by - s[1] * 0.9, 0), pistol ? 0.75 : 1);
+  if (b.laser) { // лазерний цілевказівник на боковій планці: корпус, кнопка й червона лінза
+    const lm = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.5, metalness: 0.4 }), k = pistol ? 0.6 : 1;
+    const bx = new THREE.Mesh(new THREE.BoxGeometry(L * 0.16 * k, H * 0.2, H * 0.18), lm); bx.position.set(gb.max.x - L * (pistol ? 0.2 : 0.3), by, H * 0.3); bx.castShadow = true; root.add(bx);
+    const ln = new THREE.Mesh(new THREE.SphereGeometry(H * 0.07, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a2a })); ln.position.set(bx.position.x + L * 0.08 * k, by, H * 0.3); root.add(ln);
+  }
   if (b.mag) { // пулемётный магазин: барабан или короб под ресивером
     const dm = new THREE.MeshStandardMaterial({ color: 0x1c1f22, roughness: 0.55, metalness: 0.4 });
     const m = b.mag === 'drum' ? new THREE.Mesh(new THREE.CylinderGeometry(L * 0.075, L * 0.075, 0.16, 20).rotateX(Math.PI / 2), dm) : new THREE.Mesh(new THREE.BoxGeometry(L * 0.15, L * 0.11, 0.22), dm);
@@ -106,6 +111,7 @@ export function gunForWeapon(wid: string, att?: Att): THREE.Object3D | null {
   const x = { ...b };
   if (att?.supp && !x.supp) x.supp = 'Silencer_2';
   if (att?.optic && !x.scope && !/Sniper/.test(x.body)) x.scope = 2;
+  if (att?.laser) x.laser = true;
   return buildGun(x);
 }
 
