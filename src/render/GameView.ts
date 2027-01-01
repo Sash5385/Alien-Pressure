@@ -1489,8 +1489,13 @@ export class GameView {
 vec3 gdet = texture2D(tGrass, vW.xz * 0.4).rgb, ddet = texture2D(tDirt, vW.xz * 0.4).rgb;
 diffuseColor.rgb *= mix(vec3(1.0), gdet * 1.9, 0.85);
 float gl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(vec3(gl), diffuseColor.rgb, 0.8); // естественнее: меньше насыщенность
-float sandM = vSand <= 0.001 ? 0.0 : vSand >= 0.999 ? 1.0 : smoothstep(0.17, 0.42, vSand + (ddet.r - 0.5) * 0.3 + (texture2D(tDirt, vW.xz * 0.11 + 0.3).r - 0.5) * 0.22); // рвана межа піску й трави замість розмитої плями
+float sandM = vSand <= 0.001 ? 0.0 : vSand >= 0.999 ? 1.0 : smoothstep(0.12, 0.36, vSand + (ddet.r - 0.5) * 0.26 + (texture2D(tDirt, vW.xz * 0.11 + 0.3).r - 0.5) * 0.24 + (texture2D(tDirt, vW.xz * 0.037 + 0.61).r - 0.5) * 0.3); // рвана межа піску й трави: три масштаби шуму — не овальні латки
 { float lush = 1.0 - smoothstep(0.32, 0.48, texture2D(tDirt, vW.xz * 0.013 + 0.17).r); diffuseColor.rgb *= mix(vec3(1.0), vec3(0.68, 0.84, 0.66), lush * 0.75 * (1.0 - sandM)); } // соковитіші темні куртини трави
+{ float hv = smoothstep(0.3, 0.72, texture2D(tDirt, vW.xz * 0.0065 + 0.71).r); // великі плями відтінку: холодніша й тепліша трава
+  diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.84, 1.02, 0.9), vec3(1.14, 1.04, 0.76), hv), 1.0 - sandM);
+  float clo = step(0.86, texture2D(tGrass, vW.xz * 2.7 + 0.4).g * texture2D(tDirt, vW.xz * 0.05).r * 1.9) * (1.0 - sandM) * (1.0 - smoothstep(18.0, 34.0, distance(cameraPosition, vW)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.9, 0.72), clo * 0.35); } // дрібні світлі цятки конюшини/квітів зблизька
+float sEdge = sandM * (1.0 - sandM) * 4.0; diffuseColor.rgb *= mix(vec3(1.0), vec3(0.78, 0.74, 0.62), sEdge * 0.55); // вологий темніший ґрунт на межі трави й піску
 diffuseColor.rgb = mix(diffuseColor.rgb, uSand * (0.85 + 0.3 * diffuseColor.g) * (0.45 + ddet * 1.3), sandM);
 { float dry = smoothstep(0.4, 0.7, texture2D(tDirt, vW.xz * 0.017 + 0.53).r) * (1.0 - sandM); // суха трава плямами
   diffuseColor.rgb *= mix(vec3(1.0), vec3(1.16, 1.06, 0.74), dry * 0.6); }
@@ -2533,6 +2538,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     fog.color.set(this.baseFog.color); fog.near = this.baseFog.near; fog.far = this.baseFog.far;
     this.renderer.toneMappingExposure = 3.5; this.sun.color.set(0xfff0d0); this.sun.intensity = 2.0; this.hemi.intensity = 1.3;
     if (this.rain) { this.scene.remove(this.rain); this.rain.geometry.dispose(); this.rain = null; }
+    if (this.splash) { this.scene.remove(this.splash); this.splash.geometry.dispose(); (this.splash.material as THREE.Material).dispose(); this.splash = null; }
     if (this.snow) { this.scene.remove(this.snow); this.snow.geometry.dispose(); this.snow = null; }
     if (this.torch) { this.scene.remove(this.torch, this.torch.target); this.torch = null; }
     if (this.beam) this.scene.remove(this.beam);
@@ -2585,6 +2591,15 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       this.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xbcd0ff, transparent: true, opacity: 0.35 }));
       this.rain.frustumCulled = false;
       this.scene.add(this.rain);
+      if (this.quality !== 'low') { // бризки: крапля розбивається об землю — короткий світлий вінчик
+        const SN = 480, sg = new THREE.BufferGeometry();
+        sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SN * 3).fill(-999), 3));
+        sg.setAttribute('aT0', new THREE.BufferAttribute(new Float32Array(SN).fill(-9), 1));
+        this.splash = new THREE.Points(sg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: { value: 0 }, uPx: { value: this.renderer.domElement.height / (2 * Math.tan(this.camera.fov * Math.PI / 360)) } },
+          vertexShader: 'attribute float aT0; uniform float uT, uPx; varying float vA; void main(){ float a = clamp((uT - aT0) / 0.32, 0.0, 1.0); vA = (1.0 - a) * step(uT - aT0, 0.32); vec4 mv = modelViewMatrix * vec4(position + vec3(0.0, a * 0.06, 0.0), 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = min(uPx * (0.07 + a * 0.18) / -mv.z, 22.0); }',
+          fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float ring = smoothstep(0.55, 0.8, d) * (1.0 - smoothstep(0.85, 1.0, d)) + (1.0 - smoothstep(0.0, 0.35, d)) * 0.6; if (vA * ring < 0.02) discard; gl_FragColor = vec4(0.88, 0.92, 1.0, vA * ring * 0.65); }' }));
+        this.splash.frustumCulled = false; this.scene.add(this.splash);
+      }
     }
   }
   private stepRain(dt: number) {
@@ -2622,16 +2637,26 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     }
     this.snow?.position.set(this.controls.target.x, 0, this.controls.target.z);
     const r = this.rain; if (!r) return;
+    const sp = this.splash; this.splT += dt;
     const a = (r.geometry.getAttribute('position') as THREE.BufferAttribute), arr = a.array as Float32Array;
     for (let i = 0; i < arr.length; i += 6) {
       const fall = 26 * dt;
       arr[i + 1] -= fall; arr[i + 4] -= fall;
-      if (arr[i + 4] < 0) { arr[i + 1] += 26; arr[i + 4] += 26; }
+      if (arr[i + 4] < 0) { arr[i + 1] += 26; arr[i + 4] += 26; if (sp && Math.random() < 0.6 && Math.abs(arr[i]) < 16 && Math.abs(arr[i + 2]) < 16) this.addSplash(arr[i] + this.controls.target.x, arr[i + 2] + this.controls.target.z); }
     }
+    if (sp) { const u = (sp.material as THREE.ShaderMaterial).uniforms; u.uT.value = this.splT; u.uPx.value = this.renderer.domElement.height / (2 * Math.tan(this.camera.fov * Math.PI / 360)); }
     a.needsUpdate = true;
     r.position.set(this.controls.target.x, 0, this.controls.target.z);
   }
   private snow: THREE.Points | null = null;
+  private splash: THREE.Points | null = null; private splT = 0; private splI = 0;
+  private addSplash(x: number, z: number) {
+    const sp = this.splash; if (!sp) return; const cx = Math.floor(x), cz = Math.floor(z);
+    if (cx < 0 || cz < 0 || cx >= this.state.size || cz >= this.state.size) return;
+    const y = this.state.terrain[cz]?.[cx] === 'water' ? -0.3 : this.hy(cx, cz) + 0.03;
+    const pa = sp.geometry.getAttribute('position') as THREE.BufferAttribute, ta = sp.geometry.getAttribute('aT0') as THREE.BufferAttribute, i = this.splI++ % pa.count;
+    pa.setXYZ(i, x, y, z); ta.setX(i, this.splT); pa.needsUpdate = ta.needsUpdate = true;
+  }
   private syncSmoke() {
     const live = new Set<string>();
     for (const m of this.state.smokes ?? []) {
@@ -2931,8 +2956,8 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       c.addPass(new RenderPass(this.scene, this.camera));
       try { // мягкие тени в углах и под карнизами
         const ao = new GTAOPass(this.scene, this.camera, w, h);
-        ao.blendIntensity = 0.85;
-        ao.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 10, distanceFallOff: 1, screenSpaceRadius: false });
+        ao.blendIntensity = 1.0;
+        ao.updateGtaoMaterial({ radius: 0.95, distanceExponent: 1.6, thickness: 1.6, scale: 1.25, samples: 12, distanceFallOff: 1, screenSpaceRadius: false }); // ширше й глибше: кути кімнат, біля стін, під бійцями
         c.addPass(ao);
       } catch { /* без AO */ }
       c.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.35, 0.5, 1.0));

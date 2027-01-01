@@ -190,7 +190,7 @@ vec3 fabric(vec3 base, vec3 p, float camo, float sc){
  *  костюм і очі не чіпає, тож годиться й для злитих деталей голови. */
 /** Тактичні рукавиці на «рукавицях» базової моделі: вершини, що прив’язані до кісток пальців, фарбуються в колір рукавиці;
  *  на межі з передпліччям — манжета, на тильному боці — темніші накладки на кісточках, між пальцями — шви. */
-function gloves(mesh: THREE.SkinnedMesh, mat: THREE.MeshStandardMaterial, col: number) {
+function gloves(mesh: THREE.SkinnedMesh, mat: THREE.MeshStandardMaterial, col: number, fingerless = false) {
   const g = mesh.geometry;
   if (!g.getAttribute('aGlove')) {
     const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight'), bones = mesh.skeleton.bones;
@@ -202,11 +202,11 @@ function gloves(mesh: THREE.SkinnedMesh, mat: THREE.MeshStandardMaterial, col: n
   }
   const gc = new THREE.Color(col);
   mat.customProgramCacheKey = () => 'glove';
-  mat.onBeforeCompile = sh => { sh.uniforms.uGlove = { value: gc };
+  mat.onBeforeCompile = sh => { sh.uniforms.uGlove = { value: gc }; sh.uniforms.uFl = { value: fingerless ? 1 : 0 };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aGlove; varying vec2 vGl; varying vec3 vGP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGl = aGlove; vGP = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGlove; varying vec2 vGl; varying vec3 vGP;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGlove; uniform float uFl; varying vec2 vGl; varying vec3 vGP;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-{ float gl = smoothstep(.3, .55, vGl.x), cuff = smoothstep(.3, .42, vGl.x) * (1. - smoothstep(.5, .62, vGl.x));
+{ float gl = smoothstep(.3, .55, vGl.x) * (1. - uFl * smoothstep(.35, .6, vGl.y)), cuff = smoothstep(.3, .42, vGl.x) * (1. - smoothstep(.5, .62, vGl.x));
   float seam = smoothstep(.42, .5, vGl.y) * (1. - smoothstep(.5, .58, vGl.y)); // шов там, де пальці відходять від долоні
   vec3 gcol = uGlove * (1. - .35 * seam) * (.92 + .08 * sin(vGP.x * 160.) * sin(vGP.y * 160.));
   gcol = mix(gcol, uGlove * .55, smoothstep(.85, .95, vGl.y) * .6); // темніші кінчики пальців
@@ -741,7 +741,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
       if (map[mat.name] !== undefined) { mat.color.setHex(map[mat.name]); if (mat.name === 'Skin') mat.emissive.setHex(0x3a4646); else mat.emissive.setHex(0x161a24); mat.emissiveIntensity = 1; }
     } else if (name !== 'Soldier' && mat.color) { const hsl = { h: 0, s: 0, l: 0 }; mat.color.getHSL(hsl); mat.color.setHSL(hsl.h, hsl.s * 0.72, hsl.l * 0.78); mat.roughness = 0.65; } // пришельцы: темнее и приглушённее
     if (name === 'Soldier' && mat.name === 'Grey') { const pn = mesh.name + '|' + (mesh.parent?.name ?? ''); if (pn.includes('ShoulderPad')) { mat.color.setHex(0x434d34); mat.roughness = 0.9; } else if (pn.includes('Head')) { mat.color.setHex(0x2c312a); mat.roughness = 0.8; } } // наплічники й смуга на шоломі — не сяють білим
-    if (name === 'Soldier' && mat.name === 'Skin') { mat.color.setHex(TONES[(who?.id ?? 0) % TONES.length]); mat.roughness = 0.62; if ((mesh as THREE.SkinnedMesh).isSkinnedMesh && (who?.gear ?? []).includes('gloves')) gloves(mesh as THREE.SkinnedMesh, mat, 0x17191b); } // рукавички — лише коли їх узято (інакше голі руки)
+    if (name === 'Soldier' && mat.name === 'Skin') { mat.color.setHex(TONES[(who?.id ?? 0) % TONES.length]); mat.roughness = 0.62; if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) { const tg = (who?.gear ?? []).includes('gloves'); gloves(mesh as THREE.SkinnedMesh, mat, tg ? 0x17191b : 0x4a5236, !tg); } } // тактичні рукавички — чорні на всю кисть; без них — оливкові рукавиці без пальців
     mesh.material = mat;
   });
   if (name === 'Enemy') inner.traverse(o => { if (/Enemy_Head/.test(o.name)) o.visible = false; });
