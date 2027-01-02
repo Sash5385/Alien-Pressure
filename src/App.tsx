@@ -29,7 +29,7 @@ export function App() {
   const launch = (c0: Campaign, deployed: number[]) => {
     if (!c0.daily) clearMission(); // місія дня не чіпає збережений бій кампанії
     const st = createMission({
-        rng: c0.rng, difficulty: c0.difficulty, missionNo: c0.missionNo, objective: c0.objective, biome: c0.biome, size: c0.mapSize, loc: c0.loc !== undefined && c0.loc >= 0 ? c0.loc : c0.missionNo - 1, boss: c0.boss, risky: c0.risky, variant: c0.variant, tech: c0.tech,
+        rng: c0.rng, difficulty: c0.difficulty, missionNo: c0.missionNo, objective: c0.objective, biome: c0.biome, size: c0.mapSize >= 640 && c0.missionNo === 1 && c0.objective === 'clear' && !c0.sandbox && !c0.boss ? 44 : c0.mapSize >= 640 && c0.boss ? 64 : c0.mapSize, /* навчання — мала карта, бос — звичайна більша */ loc: c0.loc !== undefined && c0.loc >= 0 ? c0.loc : c0.missionNo - 1, boss: c0.boss, risky: c0.risky, variant: c0.variant, tech: c0.tech,
         soldiers: c0.roster.filter(s => deployed.includes(s.id)),
         intro: !c0.sandbox && c0.missionNo === 1 && c0.objective === 'clear' && !c0.boss,
     });

@@ -671,7 +671,7 @@ export function selfBlast(s: GameState, u: Unit): GrenadeResult {
 }
 
 /** Взрыв (граната/мина): центр 5, край 3 (−броня); бьёт и по своим, срывает половинные укрытия. Убийства засчитываются owner. */
-export function blast(s: GameState, owner: Unit | null, x: number, y: number, label: string, oil = false, opts?: { r: number; center: number; edge: number; noFire?: boolean }, fl = 0): GrenadeResult {
+export function blast(s: GameState, owner: Unit | null, x: number, y: number, label: string, oil = false, opts?: { r: number; center: number; edge: number; noFire?: boolean; fire?: boolean }, fl = 0): GrenadeResult {
   const R = opts?.r ?? BLAST, hits: GrenadeResult['hits'] = [];
   for (const t of living(s)) {
     const d = Math.hypot(t.x - x, t.y - y);
@@ -740,7 +740,7 @@ export function blast(s: GameState, owner: Unit | null, x: number, y: number, la
   for (const c of hot) if (carFireAt(s, c.x, c.y)) chain.push(detonateCar(s, owner, c.x, c.y)); // авто, що вже горіло, вибухає одразу
   // огонь: в лесу и у воды горит трава, в руинах — только разлитое топливо бочек
   const ignited: GrenadeResult['ignited'] = [];
-  if ((oil || s.biome !== 'ruins') && !opts?.noFire) {
+  if (opts?.fire && !opts?.noFire) { // трава й кущі горять лише від запальних (фосфорних) — звичайна граната лише вибухає
     for (let cy = Math.max(0, Math.floor(y - 1.5)); cy <= Math.min(s.size - 1, Math.ceil(y + 1.5)); cy++) {
       for (let cx = Math.max(0, Math.floor(x - 1.5)); cx <= Math.min(s.size - 1, Math.ceil(x + 1.5)); cx++) {
         if (Math.hypot(cx - x, cy - y) <= 1.5 && igniteTile(s, cx, cy, oil ? 2 : 3)) ignited.push({ x: cx, y: cy });
@@ -821,6 +821,7 @@ export const alienSees = (s: GameState, u: Unit) =>
 /** Тревога: все непредупреждённые пришельцы в радиусе узнают о бойцах. Возвращает их id. */
 export function raiseAlert(s: GameState, x: number, y: number, radius: number): number[] {
   const ids: number[] = [];
+  s.alertAt = { x, y, t: s.turnNo };
   for (const a of living(s, 'alien')) {
     if (!a.alert && Math.hypot(a.x - x, a.y - y) <= radius) { a.alert = true; ids.push(a.id); }
   }

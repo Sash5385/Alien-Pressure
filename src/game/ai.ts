@@ -259,7 +259,12 @@ export async function alienIter(s: GameState, u: Unit, h: AiHooks, g: Grp | unde
     return 'stop';
   }
   const bel = believed(s, humans);
-  const H = bel.length ? bel : humans; // куда идти: к запомненным позициям, а без памяти — на шум и тревогу
+  let H = bel.length ? bel : humans; // куда идти: к запомненным позициям, а без памяти — шукати: прочісувати місце тривоги
+  if (!bel.length && s.alertAt && humans.length && s.objective !== 'defend' && s.objective !== 'hold') { // хвилі штурму знають, куди йти
+    const a = s.alertAt, sr = ((u.id * 7 + s.turnNo * 3) % 8) / 8 * Math.PI * 2, r = Math.hypot(u.x - a.x, u.y - a.y) < 4 ? 4 + (u.id + s.turnNo) % 5 : 0; // дійшов — розходяться колом, кожен у свій бік
+    const sx = Math.max(1, Math.min(s.size - 2, Math.round(a.x + Math.cos(sr) * r))), sy = Math.max(1, Math.min(s.size - 2, Math.round(a.y + Math.sin(sr) * r)));
+    H = [{ ...humans[0], x: sx, y: sy }];
+  }
   let best: [number, number] | null = null;
   let bestScore = Infinity;
   const cands: { p: [number, number]; sc: number }[] = [];

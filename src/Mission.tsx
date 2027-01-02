@@ -4,11 +4,11 @@ import { runAlienTurn } from './game/ai';
 import { braceGun, isBraced, restSpot, unbrace, tickCars, breachTile, setBreach, fireBreach, setAutoReact, autoReact, hitParts, PART_NAME, canFire as armsOk, canSelfBlast, immobile, type BodyPart, callSupply, radioReady, droneReady, aimedShot, bandage, bandageTargets, canLaunch, LAUNCH, peekShot, peekTile, canMelee, canRevive, coverSource, melee, revive, canShootBarrel, checkEnd, digIn, setStance, trenchAt, hitChance, isVisible, living, log, medicHeal, mineTile, nearBeacon, placeCharge, placeMine, reload, shoot, shootBarrel, startHumanTurn, suppress } from './game/combat';
 import { CLASSES } from './game/classes';
 import type { GameState, Unit } from './game/types';
-import { btn, cta, glass, loadUi, saveUi, UI_NAMES, UI_SCALES, VERSION } from './ui';
+import { btn, cta, glass, loadUi, saveUi, UI_NAMES, UI_SCALES, VERSION, loadTheme, saveTheme } from './ui';
 import { TRAITS } from './game/traits';
 import { reinforce } from './game/mission';
 import { GameView, setTimeScale, WEATHER_NAME, weatherOf, type Weather } from './render/GameView';
-import { rtTick, orderAttack, orderMove, TURN_SECS, CD_PER_AP, canQuick, type RtHooks } from './game/rt';
+import { rtTick, orderAttack, orderMove, TURN_SECS, CD_PER_AP, canQuick, tapSoldier, type RtHooks } from './game/rt';
 import { bldgAt, flOf, stairPos } from './game/floors';
 import { clearBuilding, focusFire, holdAll, regroup } from './game/orders';
 import { maxLevel } from './render/buildings';
@@ -198,7 +198,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
       if (e.target instanceof HTMLInputElement || st.status !== 'playing') return;
       if (e.code === 'Escape') { // Esc: скасувати прицілювання, потім наказ вибраного бійця
         const u = st.units.find(v => v.id === st.selectedId && v.hp > 0);
-        if (st.aiming) st.aiming = null; else if (u && (u.dest || u.queue?.length || u.atk)) { u.dest = undefined; u.queue = undefined; u.route = undefined; u.atk = undefined; } else st.radialOff = true;
+        if (st.aiming) st.aiming = null; else if (u && (u.dest || u.queue?.length || u.atk)) { u.dest = undefined; u.queue = undefined; u.route = undefined; u.atk = undefined; } else if (st.radialOff === false) st.radialOff = true; else st.selectedId = null; // Esc: далі — зняти вибір
         view.current?.syncUnits(); rerender();
       }
       if (e.code === 'KeyC') { view.current?.setFollow(!view.current.follow); rerender(); } // C — камера за бійцем
@@ -415,7 +415,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
 
   const pick = (id: number) => {
     if (!canAct) return;
-    s.radialOff = s.selectedId === id ? !s.radialOff : true; s.selectedId = id; s.targetId = null; s.targetBarrel = null; s.aiming = null;
+    tapSoldier(s, id);
     sfx('select');
     const u = s.units.find(v => v.id === id);
     if (u) view.current!.panTo(u.x, u.y); // кнопка бойца сверху: камера сразу к нему, в любом режиме
@@ -890,7 +890,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
         const showRadial = !pb && !!sel && s.radialOff === false && !s.turning && !s.aiming && !sel.dest && !help && !invOpen && !ordersOpen && radial.length > 0;
         try { // одноразова підказка про кільце дій (для тих, хто пропустив навчання)
           if (showRadial) localStorage.setItem('ap_ringTip', '1');
-          else if (!pb && sel && !brief && localStorage.getItem('ap_ringTip') !== '1') { localStorage.setItem('ap_ringTip', '1'); s.log.push((touch ? 'Підказка: тапни' : 'Підказка: клацни') + ' вибраного бійця ще раз — навколо нього з’являться його дії.'); }
+          else if (!pb && sel && !brief && localStorage.getItem('ap_ringTip') !== '1') { localStorage.setItem('ap_ringTip', '1'); s.log.push((touch ? 'Підказка: двічі тапни' : 'Підказка: двічі клацни') + ' бійця — навколо нього з’являться його дії. Ще один тап по вибраному — зняти вибір.'); }
         } catch { /* без localStorage — без підказки */ }
         const target = sel && tgt && !wl ? { u: tgt, chance, peek: !!peek && direct === null, can: canFire && chance !== null, auto: false, parts: hitParts(s, sel, tgt), fire } : null;
         return <MapUI view={view.current} s={s} items={radial} stanceNow={stanceNow} zoom={Math.min(1.25, z)} narrow={narrow} showRadial={showRadial} target={target}
@@ -987,6 +987,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
               </label>
             ))}
             <button style={nb(false, false)} onClick={() => { setMuted(!isMuted()); sfx('click'); rerender(); }}>{isMuted() ? 'Звук: вимк' : 'Звук: ввімк'}</button>
+            <button style={nb(false, false)} onClick={() => { saveTheme(loadTheme() === 'neo' ? 'comic' : 'neo'); sfx('click'); rerender(); }}>{loadTheme() === 'neo' ? 'Тема: Неон-ніч' : 'Тема: Комікс'}</button>
             <div style={{ display: 'grid', gap: 4 }}>
               <span style={{ opacity: 0.7, fontSize: 11 }}>Розмір інтерфейсу</span>
               <div style={{ display: 'flex', gap: 4 }}>

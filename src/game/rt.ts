@@ -41,6 +41,14 @@ export function quickAct<T>(s: GameState, u: Unit, f: () => T): T {
 }
 /** Реальний час: боєць може кинути гранату/дим зараз (на ходу теж). */
 export const canQuick = (s: GameState, u: Unit) => !!s.rt && !u.down && !u.busyRt && u.hp > 0;
+/** Тап по своєму бійцю: вибрати; одинарний по вибраному — зняти вибір; подвійний — відкрити коло дій. */
+export function tapSoldier(s: GameState, id: number): boolean {
+  const now = performance.now(), dbl = s.tapSel?.id === id && now - s.tapSel.t < 420;
+  s.tapSel = { id, t: now }; s.targetId = null; s.targetBarrel = null; s.aiming = null;
+  if (dbl) { s.selectedId = id; s.radialOff = false; return true; }
+  if (s.selectedId === id) { s.selectedId = null; s.radialOff = true; return false; }
+  s.selectedId = id; s.radialOff = true; return true;
+}
 /** Затримка реакції на наказ іти після дії, с. */
 const REACT = 0.35;
 /** Приказ идти (бойцы выполняют по клетке за раз). */

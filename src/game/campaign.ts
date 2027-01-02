@@ -115,7 +115,7 @@ function mkSoldier(c: Campaign, name: string, bio: string, cls?: ClassId): Soldi
 
 export function newCampaign(difficulty: Difficulty, seed = Date.now() >>> 0, sandbox = false): Campaign {
   const c: Campaign = {
-    v: 1, rng: seed, difficulty, rt: true, missionNo: 1, objective: 'clear', biome: 'ruins', mapSize: 44, roster: [], fallen: [], scrap: 3,
+    v: 1, rng: seed, difficulty, rt: true, missionNo: 1, objective: 'clear', biome: 'ruins', mapSize: 640, roster: [], fallen: [], scrap: 3,
     tech: { armor: false, optics: false, kits: false, grenades: false }, nextId: 1, over: false, weapons: ['rifle', 'smg', 'p01', 'a01'], armors: ['none'], helmets: ['none', 'cap'], gears: ['kneepads'], boss: false, risky: false, variant: 0, options: [],
   };
   for (const r of shuffle(ROSTER, c).slice(0, DEPLOY)) c.roster.push(mkSoldier(c, r.name, r.bio));

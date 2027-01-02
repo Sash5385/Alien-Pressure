@@ -201,7 +201,9 @@ export interface GameState {
   drone?: { x: number; y: number; until: number }; // разведдрон: видит всё вокруг точки, пока не истечёт время
   droneAt?: number; // дрон снова готов
   radioAt?: number; // реальное время, с которого рация снова готова
+  alertAt?: { x: number; y: number; t: number }; // де піднялася тривога: без пам'яті про бійців прибульці прочісують це місце
   aiMem?: Record<number, { x: number; y: number; t: number }>; // что пришельцы знают о бойцах: последняя замеченная позиция
+  tapSel?: { id: number; t: number }; // останній тап по бійцю: подвійний — коло дій, одинарний по вибраному — зняти вибір
   radialOff?: boolean; // коло дій згорнуто; false — відкрите (повторний тап по вибраному бійцю)
   noise?: { x: number; y: number; r?: number }[]; // выстрелы бойцов с последней проверки (будят спящих)
   pits?: { x: number; y: number }[]; // ямы, в которых прячутся пришельцы (огромная карта)

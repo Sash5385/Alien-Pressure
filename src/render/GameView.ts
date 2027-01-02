@@ -35,7 +35,7 @@ import { compactGroups, mergeStatic } from './merge';
 import { buildBuilding, lampParts, setWeatherVisuals, showFloors, STOREY, type BuildingObj } from './buildings';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { reachable, findPath } from '../game/pathfinding';
-import { CD_PER_AP, orderAttack, orderMove, quickAct } from '../game/rt';
+import { CD_PER_AP, orderAttack, orderMove, quickAct, tapSoldier } from '../game/rt';
 import { bldgAt, coverAt, flOf } from '../game/floors';
 import { encumbrance } from '../game/inventory';
 import { SMOKE, throwSmokeKind, type SmokeId } from '../game/smoke';
@@ -454,7 +454,7 @@ export class GameView {
       if (document.hidden || this.halt) return; // вкладка схована або відкрито повтор — не малюємо
       const dt = Math.min(0.05, rawDt);
       this.perfGovernor(rawDt);
-      this.stepRain(dt); this.litter.step(dt * TS);
+      this.stepRain(dt); this.litter.step(dt * TS); this.fadeFog(dt);
       if (this.skyU) this.skyU.uTime.value = this.clock.elapsedTime;
       this.todT += rawDt; if (this.todT > 0.4) { this.todT = 0; GROUND_SKY.value.copy((this.scene.fog as THREE.Fog).color).lerp(this.hemi.color, 0.4); if (this.skyU) { GLASS_SKY.top.value.copy(this.skyU.top.value).lerp(this.skyU.mid.value, 0.3); GLASS_SKY.hor.value.copy(this.skyU.hor.value); } if (this.state.todOn) this.applyTod(this.state.tod ?? 0.5); if (this.lampLights.length) this.updateLampLights(); this.updateSoundScape(); }
       tickWind(this.clock.elapsedTime); this.updateGrassPush();
@@ -547,9 +547,9 @@ export class GameView {
           this.vel.set(id, nv);
           if (dist > 0.001) {
             const fy = tr?.yaw ?? u?.facing ?? 0, turn = u ? Math.abs(Math.atan2(Math.sin(fy - m.rotation.y), Math.cos(fy - m.rotation.y))) : 0; // спершу розвертається, потім іде (без ковзання боком)
-            const step = Math.min(dist, nv * dt) * (dist > 1.6 ? 1 : Math.max(0.15, Math.min(1, 1 - (turn - 0.6) / 1.2)));
+            const step = Math.min(dist, nv * dt) * (dist > 1.6 ? 1 : Math.max(0.3, Math.min(1, 1 - (turn - 1.1) / 1.6)));
             if (tr) { // згладжена лінія: середнє точок шляху навколо поточної позиції
-              tr.p += step; const q = smoothPath(tr.P, tr.cum, tr.p, 0.9), k = 1 - Math.exp(-30 * dt), ex = q[0] - m.position.x, ez = q[1] - m.position.z;
+              tr.p += step; const q = smoothPath(tr.P, tr.cum, tr.p, 1.35), k = 1 - Math.exp(-30 * dt), ex = q[0] - m.position.x, ez = q[1] - m.position.z;
               if (Math.hypot(ex, ez) > 0.003) tr.yaw = Math.atan2(ex, ez);
               m.position.x += ex * k; m.position.z += ez * k;
             } else { m.position.x += (dx / dist) * step; m.position.z += (dz / dist) * step; }
@@ -718,6 +718,10 @@ export class GameView {
 
   /** Высота клетки в мире. */
   private bridgeSet: Set<number> | null = null; private bridgeRef: unknown = null; // міст упав → масив новий → перебудувати
+  /** Висота землі під предметом розміром r: найвища з кількох точок згладженого рельєфу — на схилі не провалюється. */
+  private groundTop(wx: number, wz: number, r = 0.32) {
+    let h = this.hs(wx, wz); for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, -r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, r * 0.7]]) h = Math.max(h, this.hs(wx + dx, wz + dz)); return h;
+  }
   private hy(x: number, y: number) {
     const n = this.state.size, sg = this.sg;
     const cx = Math.max(0, Math.min(n - 1, Math.floor(x))), cy = Math.max(0, Math.min(n - 1, Math.floor(y)));
@@ -944,7 +948,7 @@ export class GameView {
     s.loot.forEach((l, i) => {
       if (this.lootMeshes.has(l as unknown as string)) return;
       const g = new THREE.Group(), off = (i % 3) * 0.12 - 0.1;
-      g.position.set(l.x + 0.5 + off, this.hy(l.x, l.y) + 0.12, l.y + 0.5 - off);
+      { const wx = l.x + 0.5 + off, wz = l.y + 0.5 - off, onB = !!s.bidx?.[l.y * s.size + l.x] || s.bridges.some(b => b.x === l.x && b.y === l.y); g.position.set(wx, (onB ? this.hy(l.x, l.y) : Math.max(this.hy(l.x, l.y), this.groundTop(wx, wz))) + 0.12, wz); } // на схилі — по найвищій точці під предметом
       const lg = l.kind === 'wpn' && l.w ? gunForWeapon(l.w) : null;
       if (lg) { // реальная модель оружия на земле
         const sz = lg.userData.size as number[]; lg.scale.setScalar(0.78 / sz[0]); lg.position.y = 0.02; lg.rotation.y = ((l.x * 7 + l.y * 3) % 6); lg.rotation.z = 0;
@@ -2605,7 +2609,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       const m = u && this.unitMeshes.get(u.id);
       if (u && m) {
         this.torch.position.set(m.position.x, m.position.y + 1.6, m.position.z);
-        this.torch.target.position.set(m.position.x + Math.sin(u.facing) * 6, m.position.y, m.position.z + Math.cos(u.facing) * 6);
+        this.torch.target.position.set(m.position.x + Math.sin(m.rotation.y) * 6, m.position.y, m.position.z + Math.cos(m.rotation.y) * 6);
         if (this.beam) { // промінь від ствола, трохи вниз
           const yaw = m.rotation.y, by = m.position.y + (u.stance === 'prone' ? 0.25 : u.stance === 'kneel' ? 0.8 : 1.25);
           this.beam.position.set(m.position.x + Math.sin(yaw) * 0.35, by, m.position.z + Math.cos(yaw) * 0.35);
@@ -3031,11 +3035,20 @@ void main(){ vec2 off = vec2(0.0);
       this.fogTex.needsUpdate = true;
       return;
     }
+    const T = (this.fogT ??= new Uint8Array(n * n).fill(115)), first = !this.fogInit; this.fogInit = true;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const i = ((n - 1 - y) * n + x) * 4;
-      this.fogData[i + 3] = vis[y][x] ? 0 : seen[y][x] ? 40 : 115;
+      const j = (n - 1 - y) * n + x; T[j] = vis[y][x] ? 0 : seen[y][x] ? 40 : 115;
+      if (first) this.fogData[j * 4 + 3] = T[j];
     }
     this.fogTex.needsUpdate = true;
+  }
+  private fogT: Uint8Array | null = null;
+  /** Туман розсіюється й густішає плавно (не клітинками), зокрема під променем ліхтаря. */
+  private fadeFog(dt: number) {
+    const T = this.fogT; if (!T || this.state.huge) return;
+    const D = this.fogData, k = Math.max(1, Math.round(dt * 420)); let ch = false;
+    for (let j = 0; j < T.length; j++) { const a = D[j * 4 + 3], b = T[j]; if (a !== b) { D[j * 4 + 3] = a < b ? Math.min(b, a + k) : Math.max(b, a - k); ch = true; } }
+    if (ch) this.fogTex.needsUpdate = true;
   }
 
   private uy(u: { x: number; y: number; fl?: number }) { return this.hy(u.x, u.y) + (u.fl ? u.fl * STOREY + 0.1 : 0); }
@@ -3756,7 +3769,7 @@ void main(){ vec2 off = vec2(0.0);
     }
     const at = s.units.find(v => v.hp > 0 && v.x === x && v.y === y && isVisible(s, v));
     const sel = s.units.find(v => v.id === s.selectedId && v.hp > 0);
-    if (at?.team === 'human') { s.radialOff = s.selectedId === at.id ? !s.radialOff : true; /* коло дій — лише повторним тапом по вибраному бійцю */ s.selectedId = at.id; s.targetId = null; s.targetBarrel = null; s.aiming = null; this.focusOn(at.x, at.y); sfx('select'); }
+    if (at?.team === 'human') { if (tapSoldier(s, at.id)) this.focusOn(at.x, at.y); sfx('select'); } // тап — вибір/зняти вибір, подвійний — коло дій
     else if (at?.team === 'alien') { if (sel) { s.targetId = at.id; s.targetBarrel = null; if (s.rt && !sel.down) { orderAttack(sel, at); sfx('click'); } } }
     else if (barrelAt(s, x, y)) { if (sel) { s.targetBarrel = { x, y }; s.targetId = null; } }
     else if (s.rt) { // реальное время: приказ идти

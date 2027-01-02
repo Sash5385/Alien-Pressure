@@ -307,7 +307,12 @@ export function buildBuilding(spec: BuildingSpec): BuildingObj {
 /** Показывать этажи до lvl включительно (крыша — только если показаны все). */
 export function showFloors(b: BuildingObj, lvl: number, roof = true) {
   b.userData.floors.forEach((g, i) => { g.visible = i <= lvl; });
-  if (b.userData.roof) b.userData.roof.visible = roof && lvl >= b.userData.floors.length - 1;
+  const rg = b.userData.roof; if (!rg) return;
+  const top = lvl >= b.userData.floors.length - 1, ghost = !roof && lvl === b.userData.floors.length - 1; // бійці на верхньому поверсі: дах напівпрозорий, а не зникає
+  rg.visible = roof ? top : ghost;
+  rg.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return;
+    if (ghost && !m.userData.ghostOf) { const orig = m.material as THREE.Material; const g = orig.clone(); g.transparent = true; g.opacity = 0.22; g.depthWrite = false; m.userData.ghostOf = orig; m.material = g; }
+    else if (!ghost && m.userData.ghostOf) { (m.material as THREE.Material).dispose(); m.material = m.userData.ghostOf; m.userData.ghostOf = undefined; } });
 }
 
 /** Асфальт для улиц (общий материал). */
