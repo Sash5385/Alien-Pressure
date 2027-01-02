@@ -26,7 +26,7 @@ import { alienGunOf } from './alienGuns';
 import { catOf } from '../game/catalog';
 import { HELMETS } from '../game/gear';
 import { uniformOf } from '../game/uniform';
-import { fireLit, snowTop, WIND } from './wind';
+import { fireLit, snowTop, wetLit, WIND } from './wind';
 export type Att = GunAtt;
 const loadGuns = loadGunFile;
 
@@ -756,6 +756,7 @@ export function spawnModel(name: ModelName, height: number, tint?: number, weapo
   if (name === 'Soldier') inner.traverse(o => { if ((o as THREE.Bone).isBone && o.name === 'Head') o.scale.setScalar(0.8); }); // пропорции ближе к реальным: голова меньше
   if (name === 'Soldier') addGear(inner, mixer, actions.get('Idle'), armor);
   if (who) dressCharacter(inner, mixer, actions.get('Idle'), name, who);
+  inner.traverse(o => { const mm = (o as THREE.Mesh).material; if (mm && !Array.isArray(mm)) wetLit(mm); }); // під дощем бійці й прибульці мокро блищать
   if (name === 'Enemy') inner.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const mm = m.material as THREE.MeshStandardMaterial;
     if (m.userData?.gearMerged) mm.emissive?.setHex(0x161a24);
     if ((m.userData?.gearMerged && !mm.flatShading) || mm.name === 'Skin') alienSkin(mm); }); // голова й руки «сірого»: живий блиск, прожилки, цятки

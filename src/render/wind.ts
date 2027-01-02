@@ -83,8 +83,21 @@ if (uSnowTop > 0.0) { float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1
 
 /** Відсвіт вогню без справжніх ламп: до 8 джерел (x, y, z, сила), тепле мерехтливе світло на поверхнях поруч. */
 export const FIRE = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -99, 0, 0)) };
+/** Дощ: 0..1 — поверхні темнішають і блищать, верхні грані (дахи, плечі, шолом) — найбільше. */
+export const WET = { value: 0 };
+export function wetLit<M extends THREE.Material>(m: M): M {
+  if (m.userData.wetLit || !(m as unknown as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m; m.userData.wetLit = true;
+  const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.uniforms.uWetS = WET;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWetS;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (uWetS > 0.0) { float upF = clamp(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)), 0.0, 1.0);
+  float wk = uWetS * (0.45 + 0.55 * upF); diffuseColor.rgb *= 1.0 - 0.16 * wk; roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.32), wk * 0.8); }`); };
+  m.customProgramCacheKey = () => pk() + '|wet';
+  return m;
+}
 export function fireLit<M extends THREE.Material>(m: M): M {
-  if (m.userData.fireLit) return m; m.userData.fireLit = true;
+  if (m.userData.fireLit) return m; m.userData.fireLit = true; wetLit(m);
   const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.uniforms.uFire = FIRE; sh.uniforms.uFT = WIND.uTime;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;').replace('#include <project_vertex>', `#include <project_vertex>

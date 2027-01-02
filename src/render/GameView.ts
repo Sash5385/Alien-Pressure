@@ -18,7 +18,7 @@ import { DROP_AT, endReload, RELOAD_SECS } from './hold';
 import { Litter } from './litter';
 import { applyTwoHands, EYE_MATS, gunForWeapon, setWinter, WEATHER_FX, spawnCover, spawnModel, type Spawned } from './models';
 import { buildShip } from './ship';
-import { FIRE, fireLit, SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec } from './wind';
+import { FIRE, fireLit, SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec, WET } from './wind';
 import { Leaves } from './leaves';
 import { containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo } from './props';
 import { lodMeshes, lowGeo, shrubGeo, stoneGeo, treeGeo, updateLod } from './foliage';
@@ -2523,7 +2523,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     const w = this.weatherOn ? this.getWeather() : 'clear';
     this.nightAmt = w === 'night' ? 1 : w === 'dusk' ? 0.3 : 0;
     WINDOW_GLOW.value = this.nightAmt; setWeatherVisuals(this.nightAmt, w === 'rain');
-    GROUND_WET.value = ROAD_WET.value = w === 'rain' ? 1 : 0;
+    GROUND_WET.value = ROAD_WET.value = WET.value = w === 'rain' ? 1 : 0;
     GROUND_SNOW.value = SNOW.value = w === 'snow' ? 1 : 0; WEATHER_FX.rain.value = w === 'rain' ? 1 : 0; WEATHER_FX.snow.value = w === 'snow' ? 1 : 0; for (const o of this.lilies) o.visible = w !== 'snow';
     if (this.grassMat) this.grassMat.visible = w !== 'snow'; // трава під снігом
     for (const b of this.grassChunks) b.visible = w !== 'snow';
