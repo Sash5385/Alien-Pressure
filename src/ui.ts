@@ -47,7 +47,7 @@ export const useUiSize = (): [number, (i: number) => void] => {
  *  Компоненти мають вбудовані стилі, тому темна тема — шар CSS поверх них (атрибутні селектори + !important). */
 export type Theme = 'comic' | 'neo';
 const THEME_KEY = 'alien-pressure:theme';
-export const loadTheme = (): Theme => { try { return localStorage.getItem(THEME_KEY) === 'neo' ? 'neo' : 'comic'; } catch { return 'comic'; } };
+export const loadTheme = (): Theme => { try { return localStorage.getItem(THEME_KEY) === 'comic' ? 'comic' : 'neo'; } catch { return 'neo'; } };
 const W = ['[style*="background: rgb(255, 255, 255)"]', '[style*="background: rgb(255, 244, 201)"]', '[style*="background: rgba(255, 255, 255"]', '[style*="background: rgb(245, 247, 251)"]', '[style*="background: rgb(232, 238, 248)"]', '[style*="background: rgb(227, 232, 240)"]'];
 const ON = ['[style*="background: rgb(255, 225, 77)"]', '[style*="rgb(255, 225, 77), rgb(255, 174, 31)"]'];
 const sc = (sel: string | string[]) => (typeof sel === 'string' ? [sel] : sel).map(s => `html[data-theme=neo] ${s}`).join(',');
