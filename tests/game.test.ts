@@ -12,7 +12,7 @@ import { CATALOG } from '../src/game/catalog';
 import { autoPickup, bagOf, dropItem, giveItem, takers } from '../src/game/inventory';
 import { dailyCampaign, finishMission, nameCommander, newCampaign } from '../src/game/campaign';
 import { braceGun, bracedAt, BRACE_AIM, isBraced, peekTile, restSpot, unbrace, setStance, throwRange } from '../src/game/combat';
-import { orderMove } from '../src/game/rt';
+import { orderMove, quickAct } from '../src/game/rt';
 import { actOf, FINAL_MISSION } from '../src/game/story';
 
 const soldier = (i: number, extra: Record<string, unknown> = {}) => ({ id: i + 1, name: 'S' + i, weapon: 'a06', armor: 'vest', cls: 'assault', traits: [], perks: [], bio: '', hpLoss: 0, fracture: false, att: [], ...extra });
@@ -456,4 +456,14 @@ test('швидка реакція: наказ іти після дії — ру�
   u.stance = 'prone'; u.ap = u.maxAp; u.grenades = 1;
   assert.equal(throwRange(u), 5);
   u.stance = 'stand'; assert.equal(throwRange(u), 8);
+});
+
+test('граната на ходу: кидок у відкаті кроку — одразу, ціна йде в замок', () => {
+  const s = mission(); s.rt = { speed: 1, paused: false, clock: 0, pulseAt: 0, planAt: -9, auto: true };
+  const u = living(s, 'human')[0]; u.ap = 0; u.cd = 0.3; u.stepCd = true; u.grenades = 2; u.lock = 0;
+  let ran = false;
+  quickAct(s, u, () => { ran = true; u.ap -= 1; u.grenades -= 1; return true; });
+  assert.ok(ran); assert.equal(u.grenades, 1); assert.equal(u.ap, 0);
+  assert.ok((u.lock ?? 0) >= 2.3, 'стріляти пізніше');
+  assert.ok(Math.abs((u.cd ?? 0) - 0.3) < 1e-9, 'біг не переривається');
 });

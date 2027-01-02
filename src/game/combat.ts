@@ -643,7 +643,7 @@ export interface GrenadeResult {
 
 /** Можно ли кинуть гранату в клетку: дальность и исследованная клетка. */
 export function canThrow(s: GameState, u: Unit, x: number, y: number): boolean {
-  return u.grenades > 0 && u.ap > 0 && x >= 0 && y >= 0 && x < s.size && y < s.size &&
+  return u.grenades > 0 && (u.ap > 0 || (!!s.rt && !u.down)) && x >= 0 && y >= 0 && x < s.size && y < s.size &&
     Math.hypot(u.x - x, u.y - y) <= throwRange(u) && s.seen[y][x];
 }
 

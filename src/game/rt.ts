@@ -29,6 +29,18 @@ export function rtInit(s: GameState) {
 const aiState = new WeakMap<Unit, AiSt>();
 let plan = new Map<number, Grp>();
 
+/** Реальний час: дія «на ходу» (граната, дим) — виконується одразу, навіть на бігу чи у відкаті;
+ *  її ціна й залишок відкату переходять у замок на стрільбу/дії, тож безкоштовних дій немає. */
+export function quickAct<T>(s: GameState, u: Unit, f: () => T): T {
+  const locked = (u.lock ?? 0) > 0;
+  if (!s.rt || (u.ap > 0 && !locked)) return f();
+  const stepping = !!u.stepCd && (u.cd ?? 0) > 0, rem = stepping ? 0 : (u.cd ?? 0), ap0 = u.ap;
+  u.ap = u.maxAp; const r = f(); const spent = u.maxAp - u.ap; u.ap = ap0;
+  if (spent > 0) { u.lock = (u.lock ?? 0) + rem + spent * CD_PER_AP * slowMul(u); if (!stepping && (u.cd ?? 0) > 0) { u.cd = Math.min(u.cd ?? 0, REACT); u.ap = 0; } }
+  return r;
+}
+/** Реальний час: боєць може кинути гранату/дим зараз (на ходу теж). */
+export const canQuick = (s: GameState, u: Unit) => !!s.rt && !u.down && !u.busyRt && u.hp > 0;
 /** Затримка реакції на наказ іти після дії, с. */
 const REACT = 0.35;
 /** Приказ идти (бойцы выполняют по клетке за раз). */

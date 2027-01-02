@@ -35,7 +35,7 @@ import { compactGroups, mergeStatic } from './merge';
 import { buildBuilding, lampParts, setWeatherVisuals, showFloors, STOREY, type BuildingObj } from './buildings';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { reachable, findPath } from '../game/pathfinding';
-import { CD_PER_AP, orderAttack, orderMove } from '../game/rt';
+import { CD_PER_AP, orderAttack, orderMove, quickAct } from '../game/rt';
 import { bldgAt, coverAt, flOf } from '../game/floors';
 import { encumbrance } from '../game/inventory';
 import { SMOKE, throwSmokeKind, type SmokeId } from '../game/smoke';
@@ -3412,7 +3412,7 @@ void main(){ vec2 off = vec2(0.0);
   async throwAt(u: Unit, x: number, y: number) {
     const s = this.state;
     s.busy = true;
-    const res = throwGrenade(s, u, x, y);
+    const res = quickAct(s, u, () => throwGrenade(s, u, x, y)); // реальний час: кидок і на бігу
     const hids = this.hitIds(res); this.hold(hids);
     this.focusOn(x, y);
     this.blast.visible = false;
@@ -3518,7 +3518,7 @@ void main(){ vec2 off = vec2(0.0);
     const s = this.state;
     s.busy = true;
     const sk = (s.smokeKind ?? 'white') as SmokeId;
-    if (!throwSmokeKind(s, u, x, y, sk)) { s.busy = false; return; }
+    if (!quickAct(s, u, () => throwSmokeKind(s, u, x, y, sk))) { s.busy = false; return; }
     this.focusOn(x, y);
     this.blast.visible = false;
     this.worldHold++;

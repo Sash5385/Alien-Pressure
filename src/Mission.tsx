@@ -8,7 +8,7 @@ import { btn, cta, glass, loadUi, saveUi, UI_NAMES, UI_SCALES, VERSION } from '.
 import { TRAITS } from './game/traits';
 import { reinforce } from './game/mission';
 import { GameView, setTimeScale, WEATHER_NAME, weatherOf, type Weather } from './render/GameView';
-import { rtTick, orderAttack, orderMove, TURN_SECS, CD_PER_AP, type RtHooks } from './game/rt';
+import { rtTick, orderAttack, orderMove, TURN_SECS, CD_PER_AP, canQuick, type RtHooks } from './game/rt';
 import { bldgAt, flOf, stairPos } from './game/floors';
 import { clearBuilding, focusFire, holdAll, regroup } from './game/orders';
 import { maxLevel } from './render/buildings';
@@ -232,7 +232,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const doQ = (label: string, f: () => boolean, snd = 'select') => {
     if (!sel || sel.down) return;
     const run = () => { const ok = f(); if (ok) { sfx(snd as 'select'); view.current?.syncUnits(); rerender(); } return ok; };
-    if (sel.ap > 0 || !s.rt) { run(); return; }
+    if ((sel.ap > 0 && !((sel.lock ?? 0) > 0)) || !s.rt) { run(); return; } // замок після дії — у чергу
     sel.qAct = run; sel.qLabel = label; sel.dest = undefined; sel.atk = undefined;
     log(s, `${sel.name}: «${label}» — виконає, щойно буде готовий.`); sfx('click'); rerender();
   };
@@ -243,7 +243,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const fireT = tgt ?? autoT?.u, fireC = tgt ? chance : autoT?.c ?? null;
   const canFire = wl ? canAct && !!sel && sel.ap >= LAUNCH[wl].ap && sel.ammo >= LAUNCH[wl].rounds : (canAct && !!sel && !sel.down && (s.rt || sel.ap > 0) && fireC !== null) || barrelOk;
   const bTs = canAct && sel ? bandageTargets(s, sel) : [], canBandage = bTs.length > 0;
-  const canGrenade = canAct && !!sel && sel.ap > 0 && sel.grenades > 0;
+  const canGrenade = canAct && !!sel && (sel.ap > 0 || canQuick(s, sel)) && sel.grenades > 0; // реальний час: кидок і на бігу
   const canRoll = canAct && !!sel && !sel.down && (s.rt ? (sel.cd ?? 0) <= 0 && !sel.busyRt : sel.ap > 0);
   const canBags = canAct && !!sel && !sel.down && sel.ap > 0 && (s.mats ?? 0) > 0;
   const toggleBags = () => {
@@ -266,7 +266,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
     view.current!.syncUnits();
     rerender();
   };
-  const canSmoke = canAct && !!sel && sel.ap > 0 && (smokeCount(sel) > 0 || sel.grenades > 0);
+  const canSmoke = canAct && !!sel && (sel.ap > 0 || canQuick(s, sel)) && (smokeCount(sel) > 0 || sel.grenades > 0);
   const toggleSmoke = () => {
     if (!canSmoke || !sel) return;
     const on = s.aiming === 'grenade' && s.smokeMode;
