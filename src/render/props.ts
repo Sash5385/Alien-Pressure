@@ -40,15 +40,16 @@ export function containerGeo() {
   for (const x of [-0.1, 0.1]) parts.push(box(0.03, H - 0.25, 0.03, x, H / 2, W / 2 + 0.01, 0x6a6a6a));
   return fin(parts);
 }
-/** Пучок травы: четыре тонких стебля разной высоты, тёмный низ и светлые кончики. */
-export function grassClumpGeo() {
+/** Пучок травы: пять тонких вигнутих стебел разной высоты, тёмный низ и светлые кончики; нормали скруглены поперёк стебля. */
+export function grassClumpGeo(lite = false) {
   const blades: THREE.BufferGeometry[] = [];
   for (let b = 0; b < 5; b++) {
-    const ang = b * 1.9 + hash(b, 2) * 0.8, h = 0.24 + hash(b, 4) * 0.26, w = 0.017 + hash(b, 6) * 0.007, pos: number[] = [], idx: number[] = [];
+    const ang = b * 1.9 + hash(b, 2) * 0.8, h = 0.24 + hash(b, 4) * 0.26, w = 0.017 + hash(b, 6) * 0.007, pos: number[] = [], nor: number[] = [], idx: number[] = [];
     const bend = (0.05 + hash(b, 8) * 0.1);
-    pos.push(-w, 0, 0, w, 0, 0, -w * 0.7, h * 0.5, bend * 0.25, w * 0.7, h * 0.5, bend * 0.25, 0, h, bend);
-    idx.push(0, 1, 2, 1, 3, 2, 2, 3, 4);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+    for (const t of lite ? [0, 0.5] : [0, 0.38, 0.72]) { const ww = w * (1 - 0.55 * t * t), z = bend * t * t, sl = 2 * bend * t / h; for (const sd of [-1, 1]) { pos.push(sd * ww, h * t, z); const nx = sd * 0.45, nz = 1, ny = -sl; const L = Math.hypot(nx, ny, nz); nor.push(nx / L, ny / L, nz / L); } }
+    pos.push(0, h, bend); { const L = Math.hypot(0, 2 * bend / h, 1); nor.push(0, -2 * bend / h / L, 1 / L); }
+    idx.push(...(lite ? [0, 1, 2, 1, 3, 2, 2, 3, 4] : [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6])); // lite — на величезних картах, 3 трикутники на стебло
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
     g.rotateY(ang).translate(Math.cos(ang) * 0.05, 0, Math.sin(ang) * 0.05);
     blades.push(paint(g, 0x243c14, 0x9ac05a, 0, h));
   }

@@ -34,7 +34,7 @@ export function smoothNormals(g: THREE.BufferGeometry, t: number) {
 }
 
 /** Крона: темна серцевина й листки-ромби по поверхні «хмарок». Нормалі сферичні — світло лягає м'яко, як на об'єм. */
-function crown(b: Build, blobs: [...P3, number][], leaves: number, size: number, pal: [number, number, number], seed: number) {
+function crown(b: Build, blobs: [...P3, number][], leaves: number, size: number, pal: [number, number, number], seed: number, round = false) {
   const rnd = rand(seed), y0 = Math.min(...blobs.map(q => q[1] - q[3])), y1 = Math.max(...blobs.map(q => q[1] + q[3]));
   const [cd, cm, cl] = pal.map(x => new THREE.Color(x)), mid = new THREE.Vector3(0, (y0 * 0.65 + y1 * 0.35), 0), area = blobs.reduce((s, q) => s + q[3] ** 2, 0);
   const n = new THREE.Vector3(), c = new THREE.Vector3(), t = new THREE.Vector3(), s = new THREE.Vector3(), f = new THREE.Vector3(), sn = new THREE.Vector3();
@@ -52,7 +52,11 @@ function crown(b: Build, blobs: [...P3, number][], leaves: number, size: number,
       sn.copy(c).sub(mid).normalize().lerp(n, 0.45).normalize();
       const v = Math.max(0, Math.min(1, (c.y - y0) / (y1 - y0) + (rnd() - 0.5) * 0.45)), col = v < 0.5 ? cd.clone().lerp(cm, v * 2) : cm.clone().lerp(cl, v * 2 - 1); col.multiplyScalar(0.86 + rnd() * 0.28);
       const p0 = c.clone().addScaledVector(t, -L * 0.5), p2 = c.clone().addScaledVector(t, L * 0.5), p1 = c.clone().addScaledVector(s, w).addScaledVector(f, L * 0.08), p3 = c.clone().addScaledVector(s, -w).addScaledVector(f, L * 0.08), dk = col.clone().multiplyScalar(0.72);
-      b.tri(p0, p2, p1, sn, dk, col, col); b.tri(p0, p3, p2, sn, dk, col, col);
+      if (!round) { b.tri(p0, p2, p1, sn, dk, col, col); b.tri(p0, p3, p2, sn, dk, col, col); continue; }
+      // овальний листок (кущі): 6 точок, краї трохи вигнуті вниз — м'якша, пухка форма
+      const qp = (u: number, side: number) => c.clone().addScaledVector(t, L * u).addScaledVector(s, w * side * 1.15).addScaledVector(f, -Math.abs(side) * L * 0.06);
+      const l1 = qp(-0.22, 1), l2 = qp(0.18, 0.85), r1 = qp(-0.22, -1), r2 = qp(0.18, -0.85), mc = col.clone().multiplyScalar(0.9);
+      b.tri(p0, l1, r1, sn, dk, mc, mc); b.tri(l1, l2, r1, sn, mc, col, mc); b.tri(r1, l2, r2, sn, mc, col, col); b.tri(l2, p2, r2, sn, col, col, col);
     }
   }
 }
@@ -99,8 +103,8 @@ export function treeGeo(kind: 0 | 1 | 2, dens = 1): THREE.BufferGeometry {
 /** Кущ: низькі «хмарки» листя; 0 — густий, 1 — розлогий. */
 export function shrubGeo(kind: 0 | 1, dens = 1): THREE.BufferGeometry {
   const b = new Build(), big = 1 / Math.sqrt(dens);
-  if (kind === 0) crown(b, [[0, 0.32, 0, 0.32], [0.24, 0.22, 0.1, 0.24], [-0.23, 0.24, 0.05, 0.25], [0.02, 0.2, -0.25, 0.23]], 260 * dens, 0.13 * big, [0x22401a, 0x3c6a29, 0x64923c], 31);
-  else crown(b, [[0.12, 0.27, 0.05, 0.27], [-0.2, 0.2, -0.12, 0.23], [-0.06, 0.18, 0.26, 0.2], [0.3, 0.16, -0.14, 0.19]], 240 * dens, 0.12 * big, [0x2f481c, 0x52762f, 0x809c48], 47);
+  if (kind === 0) crown(b, [[0, 0.32, 0, 0.32], [0.24, 0.22, 0.1, 0.24], [-0.23, 0.24, 0.05, 0.25], [0.02, 0.2, -0.25, 0.23]], 260 * dens, 0.13 * big, [0x22401a, 0x3c6a29, 0x64923c], 31, true);
+  else crown(b, [[0.12, 0.27, 0.05, 0.27], [-0.2, 0.2, -0.12, 0.23], [-0.06, 0.18, 0.26, 0.2], [0.3, 0.16, -0.14, 0.19]], 240 * dens, 0.12 * big, [0x2f481c, 0x52762f, 0x809c48], 47, true);
   return b.geo();
 }
 

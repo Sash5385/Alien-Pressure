@@ -1080,7 +1080,7 @@ export class GameView {
     this.crateGeo = crateGeo(); this.containerGeo = containerGeo(); this.flowerGeo = flowerGeo();
     this.crateMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: wtex, roughness: 0.85 });
     this.contMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }); void stex;
-    this.grassGeo = grassClumpGeo();
+    this.grassGeo = grassClumpGeo(true);
     this.grassMat = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true, side: THREE.DoubleSide }); sway(this.grassMat, { amp: 0.09, h: 0.4, base: 0.02, oh: 0.4, push: true });
     const fog = this.scene.fog as THREE.Fog; fog.near = 45; fog.far = 135;
     // ямы: тёмный круг и земляной вал
