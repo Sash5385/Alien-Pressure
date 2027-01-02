@@ -21,7 +21,7 @@ import { buildShip } from './ship';
 import { FIRE, fireLit, SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec, WET, CLOUD, CLOUD_TEX } from './wind';
 import { Leaves } from './leaves';
 import { containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo } from './props';
-import { lodMeshes, lowGeo, shrubGeo, stoneGeo, treeGeo, updateLod } from './foliage';
+import { lodMeshes, lowGeo, shrubGeo, smoothNormals, stoneGeo, treeGeo, updateLod } from './foliage';
 import { ruinWalls } from './ruins';
 import { cottage, cottageMaterial, rubbleGeo, WINDOW_GLOW } from './cottage';
 import { CAR_KINDS, carGeo, carMaterial, ROAD_WET, ROAD_Y, streetGeo, streetMaterial, streetProps } from './streets';
@@ -1197,8 +1197,8 @@ export class GameView {
   /** Дрібниці на землі: камінці (більше на голому ґрунті), гілочки й опале листя (у лісі й біля дерев). Інстанси на шматок карти. */
   private clutter(x0: number, x1: number, z0: number, z1: number): THREE.InstancedMesh[] {
     const s = this.state, n = s.size;
-    this.clutterG ??= [new THREE.IcosahedronGeometry(0.045, 0), new THREE.CylinderGeometry(0.007, 0.012, 0.36, 4).rotateZ(Math.PI / 2), new THREE.PlaneGeometry(0.075, 0.05).rotateX(-Math.PI / 2)];
-    this.clutterM ??= [snowTop(new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true })), new THREE.MeshStandardMaterial({ color: 0x5a4430, roughness: 1 }), new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide })];
+    this.clutterG ??= [smoothNormals(new THREE.IcosahedronGeometry(0.045, 0), 1), new THREE.CylinderGeometry(0.007, 0.012, 0.36, 6).rotateZ(Math.PI / 2), new THREE.PlaneGeometry(0.075, 0.05).rotateX(-Math.PI / 2)];
+    this.clutterM ??= [snowTop(new THREE.MeshStandardMaterial({ roughness: 0.95 })), new THREE.MeshStandardMaterial({ color: 0x5a4430, roughness: 1 }), new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide })];
     if (this.treeN !== this.treeSpots.length) { this.treeN = this.treeSpots.length; this.treeK = new Set(this.treeSpots.map(q => q.k)); }
     const P: [number, number, number][][] = [[], [], []];
     for (let y = z0; y < z1; y++) for (let x = x0; x < x1; x++) {
@@ -1458,11 +1458,11 @@ export class GameView {
     gt.wrapS = gt.wrapT = THREE.RepeatWrapping;
     gt.repeat.set(n / 4, n / 4);
     gt.colorSpace = THREE.SRGBColorSpace;
-    gt.anisotropy = 4;
+    gt.anisotropy = this.aniso();
     ground.map = gt;
     ground.color.set(0xffffff);
     const tb = (import.meta as any).env?.BASE_URL ?? '/', tl = new THREE.TextureLoader();
-    const dt = (nm: string, srgb: boolean) => { const t = tl.load(`${tb}tex/${nm}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+    const dt = (nm: string, srgb: boolean) => { const t = tl.load(`${tb}tex/${nm}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = this.aniso(); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
     const tGrass = dt('grass', true), tDirt = dt('dirt', true);
     const gn = dt('grass_n', false); gn.repeat.set(n / 2.5, n / 2.5); ground.normalMap = gn; ground.normalScale.set(0.55, 0.55); // мелкий рельеф травы
     const sandCol = { ruins: [0.5, 0.45, 0.38], forest: [0.42, 0.32, 0.18], lake: [0.72, 0.64, 0.42] }[biome];
@@ -3017,6 +3017,8 @@ void main(){ vec2 off = vec2(0.0);
   }
 
   /** Межа щільності пікселів: на великих Retina-екранах не більше ~3.6 Мп кадру (MacBook 1440×900 → ~1.6 замість 2) */
+  /** Анізотропія текстур землі/доріг: чітко під кутом (до 8, якщо відеокарта вміє) */
+  private aniso() { return this.quality === 'low' ? 4 : Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); }
   private maxDpr() { const a = Math.max(1, this.host.clientWidth * this.host.clientHeight); return Math.max(1, Math.min(devicePixelRatio, 2, Math.sqrt(3.6e6 / a))); }
   /** Адаптивное разрешение: если кадры медленные — снижаем, если быстрые — возвращаем. */
   private adaptDpr(rawDt: number) {

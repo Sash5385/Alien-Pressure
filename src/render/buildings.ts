@@ -72,7 +72,7 @@ function materials() {
   const base = (import.meta as any).env?.BASE_URL ?? '/';
   const L = new THREE.TextureLoader();
   const tex = (n: string) => {
-    const t = L.load(`${base}tex/${n}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    const t = L.load(`${base}tex/${n}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
     if (!n.endsWith('_n')) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };

@@ -452,7 +452,7 @@ function dressCharacter(inner: THREE.Object3D, mixer: THREE.AnimationMixer, pose
   const put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, host: THREE.Object3D, rot?: [number, number, number]) => {
     const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); if (rot) o.rotation.set(...rot); o.castShadow = true; inner.add(o); items.push({ o, host }); return o;
   };
-  const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d), sph = (r: number) => new THREE.SphereGeometry(r, 10, 8), cyl = (r: number, h: number, n = 8) => new THREE.CylinderGeometry(r, r, h, n);
+  const box = (w: number, h: number, d: number) => new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.28), sph = (r: number) => new THREE.SphereGeometry(r, 18, 14), cyl = (r: number, h: number, n = 14) => new THREE.CylinderGeometry(r, r, h, n); // заокруглене спорядження
   /** м'яка тканинна річ: заокруглена, гладке світло, камуфляж (fab=1) чи просто тканина (.5) */
   const soft = (c: number, fab = 1, r = 0.9) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: r, flatShading: false }); m.userData.fab = fab; return m; };
   const F = hc.z + 0.26; // передняя плоскость лица

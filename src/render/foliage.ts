@@ -24,6 +24,14 @@ class Build {
   }
 }
 const UP = new THREE.Vector3(0, 1, 0);
+/** М'якші нормалі неіндексованої геометрії: усереднення по вершинах у тій самій точці, t — частка згладжування (0 — гранчасто, 1 — кругло). */
+export function smoothNormals(g: THREE.BufferGeometry, t: number) {
+  const p = g.attributes.position, n = g.attributes.normal, acc = new Map<string, THREE.Vector3>(), key = (i: number) => `${Math.round(p.getX(i) * 1e4)},${Math.round(p.getY(i) * 1e4)},${Math.round(p.getZ(i) * 1e4)}`;
+  for (let i = 0; i < p.count; i++) { const k = key(i); let a = acc.get(k); if (!a) acc.set(k, a = new THREE.Vector3()); a.x += n.getX(i); a.y += n.getY(i); a.z += n.getZ(i); }
+  const v = new THREE.Vector3(), f = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { f.fromBufferAttribute(n, i); v.copy(acc.get(key(i))!).normalize(); f.lerp(v, t).normalize(); n.setXYZ(i, f.x, f.y, f.z); }
+  n.needsUpdate = true; return g;
+}
 
 /** Крона: темна серцевина й листки-ромби по поверхні «хмарок». Нормалі сферичні — світло лягає м'яко, як на об'єм. */
 function crown(b: Build, blobs: [...P3, number][], leaves: number, size: number, pal: [number, number, number], seed: number) {
@@ -48,7 +56,7 @@ function crown(b: Build, blobs: [...P3, number][], leaves: number, size: number,
     }
   }
 }
-const limb = (from: P3, to: P3, r0: number, r1: number, seg = 5) => {
+const limb = (from: P3, to: P3, r0: number, r1: number, seg = 8) => {
   const a = new THREE.Vector3(...from), d = new THREE.Vector3(...to).sub(a), len = d.length();
   return new THREE.CylinderGeometry(r1, r0, len, seg, 1, true).translate(0, len / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize())).translate(...from);
 };
@@ -57,16 +65,16 @@ const limb = (from: P3, to: P3, r0: number, r1: number, seg = 5) => {
 export function treeGeo(kind: 0 | 1 | 2, dens = 1): THREE.BufferGeometry {
   const b = new Build(), big = 1 / Math.sqrt(dens); // менше листків — вони більші, щоб крона не рідшала
   if (kind === 0) {
-    b.add(limb([0, -0.05, 0], [0.03, 0.75, 0.02], 0.13, 0.085, 7), 0x3a2a1c, 0x6a4e34, 0, 0.9);
-    for (const [x, y, z] of [[0.34, 1.2, 0.1], [-0.32, 1.25, -0.08], [0.04, 1.4, -0.3], [0.02, 1.5, 0.12]] as P3[]) b.add(limb([0.03, 0.68, 0.02], [x, y, z], 0.06, 0.025, 4), 0x4e3a26, 0x6a4e34, 0.6, 1.4);
+    b.add(limb([0, -0.05, 0], [0.03, 0.75, 0.02], 0.13, 0.085, 12), 0x3a2a1c, 0x6a4e34, 0, 0.9);
+    for (const [x, y, z] of [[0.34, 1.2, 0.1], [-0.32, 1.25, -0.08], [0.04, 1.4, -0.3], [0.02, 1.5, 0.12]] as P3[]) b.add(limb([0.03, 0.68, 0.02], [x, y, z], 0.06, 0.025, 6), 0x4e3a26, 0x6a4e34, 0.6, 1.4);
     crown(b, [[0.02, 1.62, 0, 0.46], [0.36, 1.32, 0.12, 0.35], [-0.35, 1.36, -0.08, 0.36], [0.05, 1.3, -0.37, 0.33], [-0.05, 1.28, 0.37, 0.33]], 560 * dens, 0.155 * big, [0x22401a, 0x40702a, 0x6a9a3e], 11);
   } else if (kind === 1) {
-    b.add(limb([0, -0.05, 0], [0.05, 1.5, 0.02], 0.075, 0.035, 6), 0xb8b2a4, 0xe4dfd2, 0, 1.2);
+    b.add(limb([0, -0.05, 0], [0.05, 1.5, 0.02], 0.075, 0.035, 10), 0xb8b2a4, 0xe4dfd2, 0, 1.2);
     for (const [y, a] of [[0.25, 0.4], [0.45, 2.6], [0.62, 4.6], [0.82, 1.5], [0.98, 3.6]]) b.add(new THREE.BoxGeometry(0.07, 0.025, 0.03).translate(0, 0, 0.055).rotateY(a).translate(0.02, y, 0), 0x2e2a26, 0x2e2a26, 0, 1); // темні риски на корі
     crown(b, [[0.05, 1.98, 0.02, 0.3], [0.16, 1.62, 0.1, 0.34], [-0.17, 1.58, -0.06, 0.33], [0.06, 1.24, -0.16, 0.3], [-0.04, 1.2, 0.2, 0.28]], 520 * dens, 0.125 * big, [0x3c5a1e, 0x668a36, 0x98b050], 23);
   } else {
     const rnd = rand(7);
-    b.add(limb([0, -0.05, 0], [0, 1.9, 0], 0.095, 0.02, 6), 0x3a281a, 0x5e4630, 0, 1.4);
+    b.add(limb([0, -0.05, 0], [0, 1.9, 0], 0.095, 0.02, 10), 0x3a281a, 0x5e4630, 0, 1.4);
     const lo = new THREE.Color(0x16341f), hi = new THREE.Color(0x4d8048), tiers = 8;
     for (let k = 0; k < tiers; k++) { // яруси хвойних лап: кожна — згин донизу
       const f = k / (tiers - 1), y = 0.55 + f * 1.55, R = 0.62 * (1 - f) ** 0.85 + 0.1, m = Math.max(5, Math.round((13 - f * 7) * Math.sqrt(dens)));
@@ -78,8 +86,9 @@ export function treeGeo(kind: 0 | 1 | 2, dens = 1): THREE.BufferGeometry {
         b.tri(p0, p1, md, nl, c0, c1, c1); b.tri(p0, md, p2, nr, c0, c1, c1); b.tri(md, p1, p3, nl, c1, c1, c2); b.tri(md, p3, p2, nr, c1, c2, c1);
       }
     }
-    b.add(new THREE.ConeGeometry(0.4, 1.5, 7, 1, true).translate(0, 1.28, 0), 0x0e2214, 0x1f3f26, 0.5, 2); // темна серцевина, щоб не світилося наскрізь
-    b.add(new THREE.ConeGeometry(0.09, 0.3, 5, 1, true).translate(0, 2.25, 0), 0x2f5a34, 0x5c8f52, 2.1, 2.4);
+    b.add(new THREE.ConeGeometry(0.4, 1.5, 12, 1, true).translate(0, 1.28, 0), 0x0e2214, 0x1f3f26, 0.5, 2); // темна серцевина, щоб не світилося наскрізь
+    b.add(new THREE.ConeGeometry(0.09, 0.3, 8, 1, true).translate(0, 2.25, 0), 0x2f5a34, 0x5c8f52, 2.1, 2.4);
+    return smoothNormals(b.geo(), 0.6); // м'якше світло на лапах — округла ялинка
   }
   return b.geo();
 }
@@ -101,7 +110,7 @@ export function stoneGeo(seed: number, moss: boolean): THREE.BufferGeometry {
       m *= 1 + 0.025 * Math.sin(v.x * 17 + sd) * Math.sin(v.y * 19) * Math.sin(v.z * 15 + sd);
       p.setXYZ(i, v.x * m * r + off[0], v.y * m * r * sy + off[1], v.z * m * r * 0.92 + off[2]);
     }
-    g.computeVertexNormals();
+    g.computeVertexNormals(); smoothNormals(g, 0.65); // обтесаний, але без різких граней світла
     const col = new Float32Array(p.count * 3), n = g.attributes.normal, base = new THREE.Color(0x8b877c), low = new THREE.Color(0x4a473f), ms = new THREE.Color(0x5c7434), c = new THREE.Color();
     for (let i = 0; i < p.count; i += 3) {
       const y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, x = p.getX(i), z = p.getZ(i), up = n.getY(i);
