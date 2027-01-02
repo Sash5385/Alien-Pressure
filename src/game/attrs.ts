@@ -1,5 +1,5 @@
 import type { GameState, Soldier, Unit } from './types';
-import { los, sightOf, living, isNight, ALERT_SIGHT } from './combat';
+import { los, sightOf, living, isNight, ALERT_SIGHT, stealthOf } from './combat';
 
 /** Характеристики бійця (1–10, середнє 5). Ростуть від того, що боєць робить у бою. */
 export type AttrId = 'aim' | 'sta' | 'tough' | 'alert' | 'stealth';
@@ -47,7 +47,7 @@ export function growTick(s: GameState) {
     if (h.lx !== undefined && h.ly !== undefined) bump(h, 1, Math.min(12, Math.hypot(h.x - h.lx, h.y - h.ly)));
     h.lx = h.x; h.ly = h.y;
     if (!h.down && as.some(a => Math.hypot(a.x - h.x, a.y - h.y) <= 10)
-      && !as.some(a => Math.hypot(h.x - a.x, h.y - a.y) <= (isNight(s) ? 8 : ALERT_SIGHT) * (1 - (h.stealth ?? 0)) && los(s, a, h))) bump(h, 4);
+      && !as.some(a => Math.hypot(h.x - a.x, h.y - a.y) <= (isNight(s) ? 8 : ALERT_SIGHT) * (1 - stealthOf(h)) && los(s, a, h))) bump(h, 4);
   }
   const seen = (s.spotIds ??= []);
   for (const a of as) {

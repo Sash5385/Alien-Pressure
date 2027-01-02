@@ -183,6 +183,7 @@ export class GameView {
   private printSide = 0;
   private printGeo = new THREE.CircleGeometry(0.07, 8);
   /** Відбиток підошви для показу шляху: носок, підбор, протектор. */
+  private pathGeo = (() => { const g = new THREE.PlaneGeometry(0.095, 0.2); g.rotateX(-Math.PI / 2); return g; })(); // сліди-підказка шляху: дрібніші за справжні
   private bootGeo = (() => { const g = new THREE.PlaneGeometry(0.14, 0.29); g.rotateX(-Math.PI / 2); return g; })();
   private bootTex = (() => {
     const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d')!;
@@ -200,9 +201,9 @@ export class GameView {
     const pts: THREE.Vector3[] = [], L = cum[cum.length - 1], n = Math.max(1, Math.ceil(L / 0.2)); // слід ляже тією ж згладженою лінією, якою піде боєць
     for (let i = 0; i <= n; i++) { const p = L * i / n, q = smoothPath(pts0, cum, p, 0.9), j = Math.min(pts0.length - 1, Math.round(p)); pts.push(new THREE.Vector3(q[0], pts0[j].y, q[1])); }
     let mat = this.bootMat.get(color);
-    if (!mat) { mat = new THREE.MeshBasicMaterial({ map: this.bootTex, color, transparent: true, opacity, depthWrite: false, depthTest: false }); /* поверх трави: шлях видно навіть у густій траві */ this.bootMat.set(color, mat); }
+    if (!mat) { mat = new THREE.MeshBasicMaterial({ map: this.bootTex, color, transparent: true, opacity: opacity * 0.8, depthWrite: false, depthTest: false }); /* поверх трави: шлях видно навіть у густій траві */ this.bootMat.set(color, mat); }
     const steps: { x: number; y: number; z: number; a: number }[] = [];
-    const STEP = 0.4; let carry = STEP * 0.6;
+    const STEP = 0.34; let carry = STEP * 0.6;
     for (let i = 1; i < pts.length; i++) {
       const p0 = pts[i - 1], p1 = pts[i], dx = p1.x - p0.x, dz = p1.z - p0.z, len = Math.hypot(dx, dz);
       if (len < 1e-4) continue;
@@ -210,11 +211,11 @@ export class GameView {
       for (let d = carry; d <= len; d += STEP) { const k = d / len; steps.push({ x: p0.x + dx * k, y: p0.y + (p1.y - p0.y) * k, z: p0.z + dz * k, a }); carry = d + STEP - len; }
       if (carry > len) carry -= len;
     }
-    const m = new THREE.InstancedMesh(this.bootGeo, mat, Math.max(1, steps.length));
+    const m = new THREE.InstancedMesh(this.pathGeo, mat, Math.max(1, steps.length));
     m.count = steps.length;
     const o = new THREE.Object3D();
     steps.forEach((st, i) => {
-      const side = i % 2 ? 1 : -1, nx = Math.cos(st.a) * 0.08 * side, nz = -Math.sin(st.a) * 0.08 * side; // зсув уліво/вправо від осі руху
+      const side = i % 2 ? 1 : -1, nx = Math.cos(st.a) * 0.06 * side, nz = -Math.sin(st.a) * 0.06 * side; // зсув уліво/вправо від осі руху
       o.position.set(st.x + nx, st.y, st.z + nz); o.rotation.set(0, st.a + Math.PI, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
     });
     m.frustumCulled = false; m.renderOrder = 2;
@@ -222,7 +223,7 @@ export class GameView {
   }
   /** Звільняє ресурси підсвітки перед перебудовою: кільця й матеріали створюються щоразу, спільні геометрії/матеріали лишаємо. */
   private dropBoots(g: THREE.Object3D) {
-    const sharedGeo = new Set<THREE.BufferGeometry>([this.bootGeo, this.barGeo, ...this.tileGeos.values()]);
+    const sharedGeo = new Set<THREE.BufferGeometry>([this.bootGeo, this.pathGeo, this.barGeo, ...this.tileGeos.values()]);
     const sharedMat = new Set<THREE.Material>([this.barFull, this.barHalf, this.barTrench, ...this.bootMat.values()]);
     for (const c of g.children) {
       const m = c as THREE.Mesh;
@@ -468,7 +469,7 @@ export class GameView {
           if (r.obj.userData.silOn !== occ) { r.obj.userData.silOn = occ; r.obj.traverse(c => { if (c.userData.sil) c.visible = occ; }); } } }
       FROST.value += ((this.quality === 'low' ? 0 : Math.max(0, this.mistAmt - 0.6) / 0.4) - FROST.value) * Math.min(1, rawDt);
       DEW.value += ((this.quality === 'low' ? 0 : this.mistAmt) - DEW.value) * Math.min(1, rawDt);
-      if (this.hoverSq.visible) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 5); this.hoverSq.scale.setScalar(1 + k * 0.12); (this.hoverSq.material as THREE.MeshBasicMaterial).opacity = 0.45 + k * 0.4; }
+      if (this.hoverSq.visible) { const k = 0.5 + 0.5 * Math.sin(this.clock.elapsedTime * 5); this.hoverSq.scale.setScalar(1 + k * 0.05); (this.hoverSq.material as THREE.MeshBasicMaterial).opacity = 0.45 + k * 0.4; }
       WIND.uGust.value += ((this.weatherOn && this.getWeather() === 'rain' ? 1.7 : 1) - WIND.uGust.value) * Math.min(1, rawDt * 0.5);
       if (this.quality !== 'low' && this.weatherOn) { // світлячки вночі над травою; на світанку й заході — пилинки в променях
         const w = this.getWeather(), night = this.nightAmt > 0.55 && w !== 'rain', gold = (w === 'dusk' || w === 'dawn') && this.nightAmt < 0.5;
@@ -673,7 +674,7 @@ export class GameView {
       if (this.mistTex) { this.mistTex.offset.x += rawDt * 0.004; this.mistTex.offset.y += rawDt * 0.0015; }
       this.stepCamera(dt);
       if (!this.twoOn && Math.abs(this.spin) > 0.02) { this.orbit(this.spin * rawDt, 0, 1); this.spin *= Math.exp(-rawDt * 5); }
-      this.controls.update(); this.fogPlane.position.y = Math.min(4.2, Math.max(this.controls.target.y + 0.4, this.camera.position.y - 1.2)); // туман завжди нижче камери
+      this.controls.update(); this.camGuard(); this.fogPlane.position.y = Math.min(4.2, Math.max(this.controls.target.y + 0.4, this.camera.position.y - 1.2)); // туман завжди нижче камери
       VIEW.uFrom.value.set(this.camera.position.x, this.camera.position.z); VIEW.uTo.value.set(this.controls.target.x, this.controls.target.z);
       { // камера и тень не выходят за карту; тень следует за камерой
         const t = this.controls.target, cx = Math.max(0, Math.min(n, t.x)), cz = Math.max(0, Math.min(n, t.z));
@@ -861,40 +862,21 @@ export class GameView {
     const fresh = keys.some(k => !this.trenchMeshes.has(k));
     for (const g of this.trenchMeshes.values()) this.scene.remove(g);
     this.trenchMeshes.clear();
-    const has = new Set(keys);
-    const bag = [0x9a8a62, 0x8c7d57, 0xa5956b].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1 }));
-    const earth = new THREE.MeshStandardMaterial({ color: 0x5d4a30, roughness: 1, flatShading: true });
-    for (const q of [...bag, earth]) fireLit(snowTop(q));
-    const wall = new THREE.MeshStandardMaterial({ color: 0x3e2f1e, roughness: 1 });
-    const floor = new THREE.MeshBasicMaterial({ color: 0x1f160d });
-    const wood = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 1 });
-    const bagG = new THREE.BoxGeometry(0.33, 0.13, 0.19);
-    for (const t of this.state.trenches) {
+    const earth = new THREE.MeshStandardMaterial({ color: 0x3f3120, roughness: 1, flatShading: true });
+    const clod = new THREE.MeshStandardMaterial({ color: 0x35291a, roughness: 1, flatShading: true });
+    for (const q of [earth, clod]) fireLit(snowTop(q));
+    const hole = new THREE.MeshBasicMaterial({ color: 0x1a120a });
+    const wall = new THREE.MeshBasicMaterial({ color: 0x20170e, side: THREE.BackSide });
+    for (const t of this.state.trenches) { // окоп — маленька ямка на одного бійця: темне дно, стінка й насип викопаної землі довкола
       const k = `${t.x},${t.y}`;
       const g = new THREE.Group();
       g.position.set(t.x + 0.5, this.hy(t.x, t.y), t.y + 0.5);
-      const h = (t.x * 7 + t.y * 13) | 0;
-      const f = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), floor);
-      f.rotation.x = -Math.PI / 2; f.position.y = 0.03;
-      g.add(f);
-      const ew = has.has(`${t.x + 1},${t.y}`) || has.has(`${t.x - 1},${t.y}`);
-      const dk = new THREE.Mesh(new THREE.BoxGeometry(ew ? 1 : 0.55, 0.02, ew ? 0.55 : 1), wood); // настил
-      dk.position.y = 0.045; dk.receiveShadow = true;
-      g.add(dk);
-      // стороны: [dx, dy, поворот] — если за краем нет окопа, строим стенку
-      for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
-        if (has.has(`${t.x + dx},${t.y + dy}`)) continue;
-        const along = dx === 0; // стенка идёт вдоль x, если сторона северная/южная
-        const rot = along ? 0 : Math.PI / 2;
-        const put = (m: THREE.Mesh, off: number, y: number, d: number) => {
-          m.position.set(along ? off : dx * d, y, along ? dy * d : off);
-          m.rotation.y = rot; m.castShadow = true; m.receiveShadow = true; g.add(m);
-        };
-        put(new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.14, 0.06), wall), 0, 0.07, 0.4); // внутренняя стенка ямы
-        put(new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.12, 0.3), earth), 0, 0.06, 0.58); // земляной вал
-        for (let i = 0; i < 3; i++) put(new THREE.Mesh(bagG, bag[(h + i + dx + dy * 2 + 9) % 3]), -0.33 + i * 0.33 + ((h >> i) % 3 - 1) * 0.015, 0.19, 0.5); // нижний ряд
-        for (let i = 0; i < 2; i++) put(new THREE.Mesh(bagG, bag[(h + i + 1) % 3]), -0.17 + i * 0.34, 0.32, 0.5); // верхний ряд со смещением
-      }
+      const h = (t.x * 7 + t.y * 13) | 0, rnd = (i: number) => ((Math.sin(h * 12.9898 + i * 78.233) * 43758.5453) % 1 + 1) % 1;
+      const f = new THREE.Mesh(new THREE.CircleGeometry(0.36, 20), hole); f.rotation.x = -Math.PI / 2; f.position.y = 0.04; f.renderOrder = 1; g.add(f);
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.08, 20, 1, true), wall); w.position.y = 0.035; g.add(w);
+      const mound = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.085, 5, 20), earth); mound.rotation.x = -Math.PI / 2; mound.scale.set(1, 1, 0.75); mound.position.y = 0.045; mound.castShadow = true; mound.receiveShadow = true; g.add(mound);
+      for (let i = 0; i < 5; i++) { const a = rnd(i) * Math.PI * 2, r = 0.47 + rnd(i + 9) * 0.08;
+        const cm = new THREE.Mesh(new THREE.DodecahedronGeometry(0.035 + rnd(i + 3) * 0.03, 0), clod); cm.position.set(Math.cos(a) * r, 0.03, Math.sin(a) * r); cm.rotation.set(rnd(i + 1) * 3, rnd(i + 2) * 3, 0); cm.castShadow = true; g.add(cm); }
       this.scene.add(g);
       this.trenchMeshes.set(k, g);
     }
@@ -1968,7 +1950,7 @@ void main(){
     }
     this.rigs.set(u.id, sp);
     this.play(u.id, 'Idle');
-    this.addRim(sp.obj, u.team === 'human' ? 0xcfe6ff : 0xa8ffb0, u.team === 'alien');
+    if (u.team === 'alien') this.addRim(sp.obj, 0xa8ffb0, true); // бійці без підсвітки контуру — на вигляд природніші
     const UNI = uniformOf();
     if (u.team === 'human') { // силует крізь стіни: малюється лише там, де бійця щось закриває
       const sil: THREE.SkinnedMesh[] = [];
@@ -2159,13 +2141,17 @@ void main(){
       } else if (sp0?.actions.has('Death')) {
         if (sp0.inner) { sp0.inner.rotation.set(0, 0, 0); sp0.inner.position.z = 0; sp0.inner.position.y = 0; } // падіння з пози стоячи, без нахилу бігу й віддачі
         this.dying.add(id);
-        this.play(id, 'Death', true);
+        const isAl = this.state.units.find(v => v.id === id)?.team === 'alien', react = isAl && sp0.actions.has('HitReact') ? 260 : 0;
+        if (react) { // прибулець: здригається від удару, хитається — і лише тоді падає; з рани бризкає зелене
+          this.play(id, 'HitReact', true); this.burst(m.position.clone().setY(m.position.y + 0.9), 0x7dff4a, 14, 1.1, 700);
+          setTimeout(() => { if (this.dying.has(id)) this.play(id, 'Death', true); }, react);
+        } else this.play(id, 'Death', true);
         setTimeout(() => { // фіксуємо останній кадр падіння: труп лежить, а не стоїть у позі прив’язки
           const r = this.rigs.get(id), a = r?.actions.get('Death');
           if (r && a) { r.mixer.stopAllAction(); a.reset().play(); a.time = a.getClip().duration; a.paused = true; r.mixer.update(0); }
           this.corpses.set(id, m); this.unitMeshes.delete(id); this.goals.delete(id); this.dying.delete(id);
-          if (this.state.units.find(v => v.id === id)?.team === 'alien') setTimeout(() => this.dissolve(id, m), 1400);
-        }, 1300);
+          if (isAl) { this.burst(m.position.clone().setY(m.position.y + 0.2), 0x5fd13a, 10, 0.5, 900); setTimeout(() => this.dissolve(id, m), 1400); } // калюжка слизу при падінні
+        }, 1300 + react);
       } else { m.rotation.z = Math.PI / 2; m.position.y += 0.15; this.corpses.set(id, m); this.unitMeshes.delete(id); this.goals.delete(id); }
     }
     for (const m of this.corpses.values()) { const cx = Math.floor(m.position.x), cy = Math.floor(m.position.z); m.visible = !!this.state.seen[cy]?.[cx]; }
@@ -2356,7 +2342,7 @@ void main(){
   private reloadAt = new Map<number, number>(); private shT = new THREE.Vector2(1e9, 0);
   private silMat = new THREE.MeshBasicMaterial({ color: 0x5fd0ff, transparent: true, opacity: 0.38, depthFunc: THREE.GreaterDepth, depthWrite: false, fog: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc }); // лише там, де самого бійця не видно
   private cheered = false; private waved = new Set<number>();
-  private hoverSq = (() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.46, 4, 1, Math.PI / 4), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.7, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 2; return m; })();
+  private hoverSq = (() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.465, 4, 1, Math.PI / 4), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.6, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 2; return m; })();
   private embers: { x: number; y: number; z: number; t0: number; life: number }[] = [];
   private flashA = 0; private flashEl = Object.assign(document.createElement('div'), { style: 'position:absolute;inset:0;background:#fff3d6;opacity:0;pointer-events:none' });
   private frus = new THREE.Frustum(); private frusM = new THREE.Matrix4(); private frusS = new THREE.Sphere(new THREE.Vector3(), 1.3);
@@ -2430,6 +2416,14 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   }
   private smokeMeshes = new Map<string, THREE.Mesh>();
   private worldHold = 0;
+  /** Камера не пірнає під землю й не залазить у будинки: тримаємо її над рельєфом і над дахом, якщо вона над будинком. */
+  private camGuard() {
+    const p = this.camera.position, n = this.state.size;
+    let floor = this.hs(Math.max(0, Math.min(n, p.x)), Math.max(0, Math.min(n, p.z))) + 0.7;
+    for (const b of this.state.bldgs ?? []) { if (b.x === undefined || b.y === undefined) continue; const m = 0.6;
+      if (p.x > b.x - m && p.x < b.x + b.w + m && p.z > b.y - m && p.z < b.y + b.d + m) floor = Math.max(floor, this.hy(b.x + (b.w >> 1), b.y + (b.d >> 1)) + b.floors * STOREY + (b.roof === 'gable' ? 1.6 : 0.6)); }
+    if (p.y < floor) { p.y = floor; this.camera.lookAt(this.controls.target); }
+  }
   /** Кидок: замах, граната вилітає з руки на звуці кидка й летить дугою; повертається, коли впала. */
   private async lob(u: Unit, x: number, y: number, color: number) {
     this.play(u.id, 'Punch', true);
@@ -3046,7 +3040,7 @@ void main(){ vec2 off = vec2(0.0);
 
   private uy(u: { x: number; y: number; fl?: number }) { return this.hy(u.x, u.y) + (u.fl ? u.fl * STOREY + 0.1 : 0); }
   private ring(x: number, y: number, color: number, r0 = 0.3, r1 = 0.42, fl = 0) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 24), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 48), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(x + 0.5, this.hy(x, y) + 0.07 + fl * STOREY, y + 0.5);
     this.highlight.add(ring);
   }
@@ -3066,14 +3060,14 @@ void main(){ vec2 off = vec2(0.0);
       this.highlight.add(bar);
     }
     if (s.trenches.some(t => t.x === x && t.y === y) || craterAt(s, x, y)) {
-      const r = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.4, 4, 1, Math.PI / 4), this.barTrench);
+      const r = new THREE.Mesh(new THREE.RingGeometry(0.47, 0.49, 32), this.barTrench);
       r.rotation.x = -Math.PI / 2; r.position.set(x + 0.5, y0, y + 0.5); this.highlight.add(r);
     }
   }
   private barGeo = new THREE.BoxGeometry(0.86, 0.05, 0.12);
   private barFull = new THREE.MeshBasicMaterial({ color: 0x3cff7a });
   private barHalf = new THREE.MeshBasicMaterial({ color: 0xffd34d });
-  private barTrench = new THREE.MeshBasicMaterial({ color: 0xff9f43, side: THREE.DoubleSide });
+  private barTrench = new THREE.MeshBasicMaterial({ color: 0xffb066, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false });
 
   private drawHighlight() {
     this.dropBoots(this.highlight); this.highlight.clear();
@@ -3115,8 +3109,8 @@ void main(){ vec2 off = vec2(0.0);
     const u = s.units.find(v => v.id === s.selectedId && v.hp > 0);
     if (!u) return;
     if (!u.dest) { // в движении кружок скрыт
-      this.ring(u.x, u.y, 0xffd34d, 0.24, 0.285, u.fl ?? 0);
-      const halo = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.42, 32), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      this.ring(u.x, u.y, 0xffd34d, 0.262, 0.285, u.fl ?? 0);
+      const halo = new THREE.Mesh(new THREE.RingGeometry(0.285, 0.33, 48), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
       halo.rotation.x = -Math.PI / 2; halo.position.set(u.x + 0.5, this.hy(u.x, u.y) + 0.068 + (u.fl ?? 0) * STOREY, u.y + 0.5); halo.userData.pulse = true; // м'яке пульсування навколо вибраного
       this.highlight.add(halo);
     }
@@ -3143,7 +3137,7 @@ void main(){ vec2 off = vec2(0.0);
       }
       return;
     }
-    if (s.aiming === 'grenade' && !s.busy) {
+    if (s.aiming === 'grenade' && (!s.busy || s.rt)) {
       const am = new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.22 });
       for (let y = 0; y < s.size; y++) for (let x = 0; x < s.size; x++) {
         if (!this.canAim(u, x, y)) continue;
@@ -3325,8 +3319,14 @@ void main(){ vec2 off = vec2(0.0);
   /** Выстрел: очередь (боец и важкий — 3 патрона, пехотинец — 2, снайпер — 1), последний патрон решает исход. */
   async shotFx(r: ShotResult) {
     this.hold([r.targetId]);
-    try { await this.shotFx2(r); } finally { this.release([r.targetId]); this.syncUnits(); }
+    try { await this.shotFx2(r); } finally {
+      const id = r.targetId, t = this.state.units.find(u => u.id === id);
+      if (t && t.hp <= 0 && !r.killed) this.owed.set(id, (this.owed.get(id) ?? 0) + 1); // ціль уже вбита наступним пострілом черги (засідки): падає лише після нього
+      else { this.release([id]); if (r.killed) { for (let i = this.owed.get(id) ?? 0; i > 0; i--) this.release([id]); this.owed.delete(id); } }
+      this.syncUnits();
+    }
   }
+  private owed = new Map<number, number>();
 
   private async shotFx2(r: ShotResult) {
     const a = this.state.units.find(u => u.id === r.attackerId)!;
@@ -3382,7 +3382,7 @@ void main(){ vec2 off = vec2(0.0);
     }
     if (am) { am.position.x -= Math.sin(f) * 0.07; am.position.z -= Math.cos(f) * 0.07; } // отдача
     await Promise.all(shots);
-    this.release([r.targetId]); this.syncUnits(); this.hold([r.targetId]); // пуля долетела: гибель и падение показываем сейчас
+    if (r.killed || t.hp > 0) { this.release([r.targetId]); this.syncUnits(); this.hold([r.targetId]); } // пуля долетела: гибель и падение показываем сейчас (лише якщо вбила саме ця)
     if (r.hit) {
       sfx('hit');
       if (t.team === 'human') try { navigator.vibrate?.(r.killed ? [60, 40, 90] : 35); } catch { /* */ } // телефон вібрує, коли влучили по бійцю
@@ -3668,7 +3668,7 @@ void main(){ vec2 off = vec2(0.0);
   /** ПКМ: повернуть выбранного бойца к клетке (бесплатно); в режиме гранаты — отмена. */
   private rightClick(e: PointerEvent) {
     const s = this.state;
-    if (s.turn !== 'human' || s.busy || s.status !== 'playing') return;
+    if (s.turn !== 'human' || (s.busy && !s.rt) || s.status !== 'playing') return;
     if (s.aiming || s.turning) { s.aiming = null; s.turning = false; this.syncUnits(); this.onChange(); return; }
     const u = s.units.find(v => v.id === s.selectedId && v.hp > 0);
     const t = this.tileAt(e);

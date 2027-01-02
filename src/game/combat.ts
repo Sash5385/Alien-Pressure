@@ -161,7 +161,7 @@ export function rollPart(s: GameState): BodyPart {
 }
 export function maimed(u: Unit, p: BodyPart) { if (p === 'head') return; const h = (u.hurt ??= []); if (!h.includes(p)) h.push(p); }
 
-export const moveRange = (u: Unit) => immobile(u) ? 0 : Math.min(u.stance === 'prone' ? 2 : 99, Math.max(1, Math.ceil((u.move - (u.fracture ? 2 : 0)) / (hurtN(u, 'leg') === 1 ? 2 : 1)))); // лёжа — ползком не больше 2 клеток
+export const moveRange = (u: Unit) => immobile(u) ? 0 : Math.min(u.stance === 'prone' ? 2 : 99, Math.max(1, Math.ceil((u.move - (u.fracture ? 2 : 0)) / (hurtN(u, 'leg') === 1 ? 2 : 1) * (u.stance === 'kneel' ? 0.6 : 1)))); // лёжа — ползком не больше 2 клеток; навприсядки — повільніше, тихіше // лёжа — ползком не больше 2 клеток
 
 export function faceToward(u: Unit, x: number, y: number) {
   if (x !== u.x || y !== u.y) u.facing = Math.atan2(x - u.x, y - u.y);
@@ -813,8 +813,10 @@ export function placeCharge(s: GameState, u: Unit): { x: number; y: number } | n
 export const ALERT_SIGHT = 12;
 
 /** Пришелец видит бойца (радиус + линия видимости). */
+/** Помітність бійця: спорядження + стійка (навприсядки −20%, повзком −40%). */
+export const stealthOf = (h: Unit) => Math.min(0.75, (h.stealth ?? 0) + (h.stance === 'prone' ? 0.4 : h.stance === 'kneel' ? 0.2 : 0));
 export const alienSees = (s: GameState, u: Unit) =>
-  living(s, 'human').some(h => Math.hypot(h.x - u.x, h.y - u.y) <= (isNight(s) ? 8 : ALERT_SIGHT) * (1 - (h.stealth ?? 0)) && los(s, u, h));
+  living(s, 'human').some(h => Math.hypot(h.x - u.x, h.y - u.y) <= (isNight(s) ? 8 : ALERT_SIGHT) * (1 - stealthOf(h)) && los(s, u, h));
 
 /** Тревога: все непредупреждённые пришельцы в радиусе узнают о бойцах. Возвращает их id. */
 export function raiseAlert(s: GameState, x: number, y: number, radius: number): number[] {
