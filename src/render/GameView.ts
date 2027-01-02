@@ -313,7 +313,7 @@ export class GameView {
     const n = state.size;
     setWinter(weatherNow(state) === 'snow'); // зимовий камуфляж — до появи бійців
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true }); // трафарет — для силуетів бійців за стінами
-    this.dpr = Math.min(devicePixelRatio, 2);
+    this.dpr = this.maxDpr();
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false; // тіні оновлюємо самі: на телефонній графіці, коли камера стоїть, — через кадр
@@ -2938,7 +2938,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
   }
 
   /** Высокое: свечение (bloom), сглаживание, тени 2048. Обычное: прямой рендер, тени 1024. */
-  /** Автоподстройка под слабое устройство: если FPS < 24 — сначала низкое качество, затем меньший радиус подгрузки карты. */
+  /** Автоподстройка под слабое устройство: если FPS < 40 — сначала низкое качество, затем меньший радиус подгрузки карты. */
   private hugeR = 4; private perfT = 0; private perfN = 0; private perfWarm = 0; private perfStage = 0;
   perfNote: string | null = null;
   private perfGovernor(dt: number) {
@@ -2948,7 +2948,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     this.perfT += dt; this.perfN++;
     if (this.perfT < 4) return;
     const fps = this.perfN / this.perfT; this.perfT = 0; this.perfN = 0;
-    if (fps >= 24 || this.perfStage >= 3) return;
+    if (fps >= 40 || this.perfStage >= 3) return;
     this.perfStage++;
     if (this.quality !== 'low') { this.setQuality(this.quality === 'high' ? 'mid' : 'low', false); this.perfNote = 'Низький FPS: графіку знижено'; }
     else if (this.state.huge && this.hugeR > 2) { this.hugeR--; this.perfNote = 'Низький FPS: зменшено дальність промальовки'; }
@@ -3007,12 +3007,14 @@ void main(){ vec2 off = vec2(0.0);
     if (save) { try { localStorage.setItem('alien-pressure:gfx', q); } catch { /* ignore */ } }
   }
 
+  /** Межа щільності пікселів: на великих Retina-екранах не більше ~3.6 Мп кадру (MacBook 1440×900 → ~1.6 замість 2) */
+  private maxDpr() { const a = Math.max(1, this.host.clientWidth * this.host.clientHeight); return Math.max(1, Math.min(devicePixelRatio, 2, Math.sqrt(3.6e6 / a))); }
   /** Адаптивное разрешение: если кадры медленные — снижаем, если быстрые — возвращаем. */
   private adaptDpr(rawDt: number) {
     this.ft = this.ft * 0.95 + Math.min(rawDt, 0.2) * 0.05;
     if (this.res || ++this.frames < 90) return; // роздільність обрано вручну — не чіпаємо
     this.frames = 0;
-    const max = Math.min(devicePixelRatio, 2);
+    const max = this.maxDpr();
     let d = this.dpr;
     if (this.ft > 0.034 && d > 0.75) d = Math.max(0.75, d - 0.25);
     else if (this.ft < 0.018 && d < max) d = Math.min(max, d + 0.25);
@@ -3810,7 +3812,7 @@ void main(){ vec2 off = vec2(0.0);
   }
   setRes(r: number) {
     this.res = r; try { localStorage.setItem('ap_res', String(r)); } catch { /* ignore */ }
-    if (!r) { this.dpr = Math.min(devicePixelRatio, 2); this.frames = 0; this.ft = 0.02; this.renderer.setPixelRatio(this.dpr); this.composer?.setPixelRatio(this.dpr); }
+    if (!r) { this.dpr = this.maxDpr(); this.frames = 0; this.ft = 0.02; this.renderer.setPixelRatio(this.dpr); this.composer?.setPixelRatio(this.dpr); }
     this.resize();
   }
 
