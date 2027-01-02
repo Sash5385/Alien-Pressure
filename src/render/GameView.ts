@@ -1651,16 +1651,25 @@ void main(){
     let x0 = n, x1 = 0, y0 = n, y1 = 0;
     for (const [x, y] of tiles) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
     x0 -= 2; y0 -= 2; x1 += 2; y1 += 2; // вода шире русла: берег там, где рельеф уходит под воду (кромка плавная и неровная)
-    const wg = new THREE.PlaneGeometry(x1 - x0, y1 - y0, (x1 - x0) * 3, (y1 - y0) * 3), wp = wg.attributes.position, wc = new Float32Array(wp.count * 3), wcx = (x0 + x1) / 2, wcz = (y0 + y1) / 2;
-    for (let i = 0; i < wp.count; i++) { // мілкість: від неї колір і прозорість
-      const sh = Math.exp(-Math.max(0, -0.3 - this.hs(wcx + wp.getX(i), wcz - wp.getY(i))) * 2.2);
-      wc.set([sh, sh, sh], i * 3);
+    // вода шматками 32×32: видимі лише ті, що в кадрі (одна суцільна площина на величезній карті — мільйони трикутників щокадру)
+    const WB = 32, seg = this.state.huge ? 2 : 3, wet = new Set(tiles.map(([x, y]) => `${Math.floor(x / WB)},${Math.floor(y / WB)}`));
+    this.waterMat = waterMaterial({ wet: GROUND_WET, snow: GROUND_SNOW, sky: GROUND_SKY, sky2: () => this.skyU ? { top: this.skyU.top, hor: this.skyU.hor } : null });
+    for (let by = Math.floor(y0 / WB) * WB; by < y1; by += WB) for (let bx = Math.floor(x0 / WB) * WB; bx < x1; bx += WB) {
+      const bx0 = Math.max(x0, bx), bx1 = Math.min(x1, bx + WB), by0 = Math.max(y0, by), by1 = Math.min(y1, by + WB);
+      if (bx1 <= bx0 || by1 <= by0) continue;
+      if (![-1, 0, 1].some(j => [-1, 0, 1].some(i => wet.has(`${bx / WB + i},${by / WB + j}`)))) continue; // поруч немає води
+      if (!wet.has(`${bx / WB},${by / WB}`)) { let any = false; for (const [x, y] of tiles) if (x >= bx0 - 2 && x < bx1 + 2 && y >= by0 - 2 && y < by1 + 2) { any = true; break; } if (!any) continue; }
+      const wg = new THREE.PlaneGeometry(bx1 - bx0, by1 - by0, (bx1 - bx0) * seg, (by1 - by0) * seg), wp = wg.attributes.position, wc = new Float32Array(wp.count * 3), wcx = (bx0 + bx1) / 2, wcz = (by0 + by1) / 2;
+      for (let i = 0; i < wp.count; i++) { // мілкість: від неї колір і прозорість
+        const sh = Math.exp(-Math.max(0, -0.3 - this.hs(wcx + wp.getX(i), wcz - wp.getY(i))) * 2.2);
+        wc.set([sh, sh, sh], i * 3);
+      }
+      wg.setAttribute('color', new THREE.BufferAttribute(wc, 3));
+      const water = new THREE.Mesh(wg, this.waterMat);
+      water.rotation.x = -Math.PI / 2; water.position.set(wcx, -0.3, wcz);
+      water.receiveShadow = true;
+      this.scene.add(water);
     }
-    wg.setAttribute('color', new THREE.BufferAttribute(wc, 3));
-    const water = new THREE.Mesh(wg, (this.waterMat = waterMaterial({ wet: GROUND_WET, snow: GROUND_SNOW, sky: GROUND_SKY, sky2: () => this.skyU ? { top: this.skyU.top, hor: this.skyU.hor } : null })));
-    water.rotation.x = -Math.PI / 2; water.position.set((x0 + x1) / 2, -0.3, (y0 + y1) / 2);
-    water.receiveShadow = true;
-    this.scene.add(water);
     { const near = tiles.flatMap(([x, y]) => [[x, y], [x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as [number, number][]), seen = new Set<string>(), cells = near.filter(([x, y]) => { const k = `${x},${y}`; return !seen.has(k) && !!seen.add(k); });
       const br = this.state.bridges; for (const o of shorePlants(cells, (x, z) => -0.3 - this.hs(x, z), (x, z) => x < 0.3 || z < 0.3 || x > n - 0.3 || z > n - 0.3 || br.some(b => Math.abs(b.x + 0.5 - x) < 0.85 && Math.abs(b.y + 0.5 - z) < 0.85), -0.3, this.quality === 'low')) { this.scene.add(o); if (o.userData.lily) this.lilies.push(o); } }
   }
@@ -2977,7 +2986,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       c.setPixelRatio(this.dpr);
       c.setSize(w, h);
       c.addPass(new RenderPass(this.scene, this.camera));
-      try { // мягкие тени в углах и под карнизами
+      if (!this.state.huge) try { // мягкие тени в углах и под карнизами (на величезній карті — ні: другий повний прохід сцени)
         const ao = new GTAOPass(this.scene, this.camera, w, h);
         ao.blendIntensity = 1.0;
         ao.updateGtaoMaterial({ radius: 0.95, distanceExponent: 1.6, thickness: 1.6, scale: 1.25, samples: 12, distanceFallOff: 1, screenSpaceRadius: false }); // ширше й глибше: кути кімнат, біля стін, під бійцями
