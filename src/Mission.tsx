@@ -8,7 +8,7 @@ import { btn, cta, glass, loadUi, saveUi, UI_NAMES, UI_SCALES, VERSION } from '.
 import { TRAITS } from './game/traits';
 import { reinforce } from './game/mission';
 import { GameView, setTimeScale, WEATHER_NAME, weatherOf, type Weather } from './render/GameView';
-import { rtTick, orderAttack, orderMove, TURN_SECS, type RtHooks } from './game/rt';
+import { rtTick, orderAttack, orderMove, TURN_SECS, CD_PER_AP, type RtHooks } from './game/rt';
 import { bldgAt, flOf, stairPos } from './game/floors';
 import { clearBuilding, focusFire, holdAll, regroup } from './game/orders';
 import { maxLevel } from './render/buildings';
@@ -243,7 +243,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const fireT = tgt ?? autoT?.u, fireC = tgt ? chance : autoT?.c ?? null;
   const canFire = wl ? canAct && !!sel && sel.ap >= LAUNCH[wl].ap && sel.ammo >= LAUNCH[wl].rounds : (canAct && !!sel && !sel.down && (s.rt || sel.ap > 0) && fireC !== null) || barrelOk;
   const bTs = canAct && sel ? bandageTargets(s, sel) : [], canBandage = bTs.length > 0;
-  const canGrenade = canAct && !!sel && sel.ap > 0 && sel.grenades > 0 && sel.stance !== 'prone';
+  const canGrenade = canAct && !!sel && sel.ap > 0 && sel.grenades > 0;
   const canRoll = canAct && !!sel && !sel.down && (s.rt ? (sel.cd ?? 0) <= 0 && !sel.busyRt : sel.ap > 0);
   const canBags = canAct && !!sel && !sel.down && sel.ap > 0 && (s.mats ?? 0) > 0;
   const toggleBags = () => {
@@ -266,7 +266,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
     view.current!.syncUnits();
     rerender();
   };
-  const canSmoke = canAct && !!sel && sel.ap > 0 && sel.stance !== 'prone' && (smokeCount(sel) > 0 || sel.grenades > 0);
+  const canSmoke = canAct && !!sel && sel.ap > 0 && (smokeCount(sel) > 0 || sel.grenades > 0);
   const toggleSmoke = () => {
     if (!canSmoke || !sel) return;
     const on = s.aiming === 'grenade' && s.smokeMode;
@@ -347,7 +347,10 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
   const canStance = (st: 'stand' | 'kneel' | 'prone') => canAct && !!sel && st !== stanceNow && (rank[st] <= rank[stanceNow] || apOk);
   const doStance = (st: 'stand' | 'kneel' | 'prone') => {
     if (!sel) return;
-    if (rank[st] > rank[stanceNow] && sel.ap <= 0 && s.rt) { const u = sel; doQ(st === 'prone' ? 'Лягти' : 'Навколішки', () => { const ok = setStance(s, u, st); if (ok) u.autoProne = false; return ok; }); return; }
+    if (rank[st] > rank[stanceNow] && sel.ap <= 0 && s.rt && !sel.down) { // реальний час: лягає/сідає одразу, навіть на бігу чи після пострілу; стріляти — трохи пізніше
+      const u = sel; u.stance = st; u.brace = undefined; u.autoProne = false; u.lock = (u.lock ?? 0) + CD_PER_AP * 0.5;
+      if (u.dest) { u.dest = undefined; u.queue = undefined; u.route = undefined; }
+      log(s, `${u.name} ${st === 'prone' ? 'лягає' : 'сідає на коліно'}.`); sfx('select'); view.current?.syncUnits(); rerender(); return; }
     if (!setStance(s, sel, st)) return; sel.autoProne = false;
     view.current!.syncUnits();
     rerender();
@@ -785,7 +788,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
             const free = Math.max(0, bagOf(sel) - bagUsed(sel)), g = groups.find(v => v.key === bagSel), near = takers(s, sel);
             // чому річ зараз не використати (порожньо — можна)
             const busy = !canAct ? 'Зараз не твій хід' : sel.down ? 'Боєць поранений' : sel.ap <= 0 ? (s.rt ? 'Боєць ще не готовий' : 'Немає дій') : '';
-            const why = !g ? '' : busy || (g.it === 'mag' ? (sel.ammo >= sel.maxAmmo ? 'Магазин у зброї повний' : '') : sel.stance === 'prone' ? 'Лежачи не кинути' : '');
+            const why = !g ? '' : busy || (g.it === 'mag' ? (sel.ammo >= sel.maxAmmo ? 'Магазин у зброї повний' : '') : '');
             const use = () => {
               if (!g || why) return;
               if (g.it === 'mag') { doReload(); sfx('select'); return; }

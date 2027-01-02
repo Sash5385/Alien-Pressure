@@ -29,12 +29,15 @@ export function rtInit(s: GameState) {
 const aiState = new WeakMap<Unit, AiSt>();
 let plan = new Map<number, Grp>();
 
+/** Затримка реакції на наказ іти після дії, с. */
+const REACT = 0.35;
 /** Приказ идти (бойцы выполняют по клетке за раз). */
 export function orderMove(u: Unit, x: number, y: number, fl = 0, append = false) {
   if (immobile(u)) return;
   u.atk = undefined; unbrace(u);
   if (u.autoProne && u.stance === 'prone') { u.stance = 'stand'; u.autoProne = false; } // ліг сам — на наказ іти встає й біжить, а не повзе
   if (append && u.dest) { (u.queue ??= []).push({ x, y, fl }); return; }
+  if (!u.stepCd && (u.cd ?? 0) > REACT) { u.lock = Math.max(u.lock ?? 0, (u.cd ?? 0) - REACT); u.cd = REACT; } // швидка реакція: іде одразу, а стріляти зможе, коли мине відкат дії
   u.dest = { x, y, fl }; u.queue = undefined; u.route = undefined;
 }
 /** Точка достигнута: берём следующую из очереди. */
@@ -44,11 +47,12 @@ export function orderAttack(u: Unit, t: Unit) { u.atk = t.id; u.dest = undefined
 
 /** AP → время: потратил действие — ждёшь; AP показывает «готов / не готов». */
 function settle(u: Unit, d: number) {
+  if (u.lock) u.lock = Math.max(0, u.lock - d);
   if ((u.cd ?? 0) > 0) {
     u.cd = (u.cd ?? 0) - d; u.ap = 0;
     if (u.cd <= 0) { u.cd = 0; u.ap = u.maxAp; } // засідка лишається до пострілу чи руху
   } else if (u.ap < u.maxAp && !u.busyRt) {
-    const spent = u.maxAp - u.ap;
+    const spent = u.maxAp - u.ap; u.stepCd = false;
     u.cd = spent * CD_PER_AP * (u.suppressed ? 1.25 : 1) * slowMul(u);
     u.ap = 0;
   }
@@ -82,11 +86,13 @@ function fire(s: GameState, u: Unit, t: Unit, hooks: RtHooks, peek = false) {
 
 function humanThink(s: GameState, u: Unit, hooks: RtHooks) {
   if (u.down || u.busyRt || u.hp <= 0) { u.qAct = undefined; return; }
-  if (u.qAct) { const f = u.qAct; u.qAct = undefined; u.qLabel = undefined; f(); return; } // дія з черги — раніше за автовогонь
-  if (u.ammo <= 0 && (u.mags > 0 || isAlienWeapon(u.weapon)) && !launcher(u)) { reload(s, u); return; }
+  const locked = (u.lock ?? 0) > 0; // після дії: рухатися можна, діяти — ні
+  if (locked && !u.dest) return;
+  if (u.qAct && !locked) { const f = u.qAct; u.qAct = undefined; u.qLabel = undefined; f(); return; } // дія з черги — раніше за автовогонь
+  if (!locked && u.ammo <= 0 && (u.mags > 0 || isAlienWeapon(u.weapon)) && !launcher(u)) { reload(s, u); return; }
   const t = u.atk !== undefined ? s.units.find(v => v.id === u.atk && v.hp > 0) : undefined;
   if (u.atk !== undefined && !t) u.atk = undefined;
-  if (t && !launcher(u)) {
+  if (t && !launcher(u) && !locked) {
     if (hitChance(s, u, t) !== null) { fire(s, u, t, hooks); return; }
     if (peekTile(s, u, t)) { fire(s, u, t, hooks, true); return; }
     // немає лінії вогню: подойти к ближайшей клетке, откуда цель видна
@@ -108,7 +114,7 @@ function humanThink(s: GameState, u: Unit, hooks: RtHooks) {
       if (bi < 0) { u.dest = undefined; return; }
       wp = stairPos(s, bi, tf > cf ? 'bottom' : 'top');
       if (u.x === wp.x && u.y === wp.y) {
-        if (climb(s, u, tf > cf ? 1 : -1)) { u.route = undefined; u.cd = CD_PER_AP * 0.6; u.ap = 0; u.overwatch = false; void hooks.step(u).catch(() => {}); } else waitOrCancel(u);
+        if (climb(s, u, tf > cf ? 1 : -1)) { u.route = undefined; u.cd = CD_PER_AP * 0.6; u.ap = 0; u.stepCd = false; u.overwatch = false; void hooks.step(u).catch(() => {}); } else waitOrCancel(u);
         return;
       }
     } else if (cf > 0 && bldgAt(s, u.dest.x, u.dest.y) !== bldgAt(s, u.x, u.y)) { u.dest = undefined; return; }
@@ -143,12 +149,12 @@ function humanThink(s: GameState, u: Unit, hooks: RtHooks) {
     // следующий шаг назначается раньше, чем боец дойдёт до клетки, поэтому бег непрерывный (без остановок на каждой клетке)
     const tired = (u.sta ?? 100) < 25, en = encumbrance(u);
     u.sta = Math.max(0, (u.sta ?? 100) - step * (u.stance === 'prone' ? 0.6 : u.stance === 'kneel' ? 1.2 : 2.6) * (1 + en) * (u.staDrain ?? 1)); // бег утомляет, с тяжёлым грузом — сильнее
-    u.cd = step * 0.8 / ((u.stance === 'prone' ? CRAWL_SPEED : u.stance === 'kneel' ? SNEAK_SPEED : RUN_SPEED) * (tired ? 0.8 : 1) * (1 - 0.3 * en)) * slowMul(u); u.ap = 0;
+    u.cd = step * 0.8 / ((u.stance === 'prone' ? CRAWL_SPEED : u.stance === 'kneel' ? SNEAK_SPEED : RUN_SPEED) * (tired ? 0.8 : 1) * (1 - 0.3 * en)) * slowMul(u); u.ap = 0; u.stepCd = true;
     void hooks.step(u).catch(() => {});
     if ((!s.huge || cf > 0) && path.length === 1 && !wp) nextDest(u);
     return;
   }
-  if (s.rt?.auto && !launcher(u)) { // огонь по готовности
+  if (s.rt?.auto && !launcher(u) && !locked) { // огонь по готовности
     const a = autoTarget(s, u);
     if (a) fire(s, u, a, hooks);
   }

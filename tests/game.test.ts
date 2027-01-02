@@ -11,7 +11,7 @@ import { canFire, hitChance, hitParts, immobile, living, moveRange, blast, cover
 import { CATALOG } from '../src/game/catalog';
 import { autoPickup, bagOf, dropItem, giveItem, takers } from '../src/game/inventory';
 import { dailyCampaign, finishMission, nameCommander, newCampaign } from '../src/game/campaign';
-import { braceGun, bracedAt, BRACE_AIM, isBraced, peekTile, restSpot, unbrace, setStance } from '../src/game/combat';
+import { braceGun, bracedAt, BRACE_AIM, isBraced, peekTile, restSpot, unbrace, setStance, throwRange } from '../src/game/combat';
 import { orderMove } from '../src/game/rt';
 import { actOf, FINAL_MISSION } from '../src/game/story';
 
@@ -445,4 +445,15 @@ test('характеристики: вплив на бійця й ріст пі�
   assert.equal(up.length, 2); // не більше двох за місію
   assert.equal(sol.attr.tough, 5); assert.equal(sol.attr.stealth, 5);
   assert.deepEqual(growAfter({ attr: { ...baseAttrs(), aim: 10 } } as any, { gx: [99, 0, 0, 0, 0] } as any), []); // максимум 10
+});
+
+test('швидка реакція: наказ іти після дії — рух за 0,35 с, а стріляти пізніше; граната лежачи — ближче', () => {
+  const s = mission(); const u = living(s, 'human')[0];
+  u.cd = 2.4; u.ap = 0; u.stepCd = false;
+  orderMove(u, u.x + 3, u.y);
+  assert.ok((u.cd ?? 0) <= 0.35 + 1e-9, 'рух майже одразу');
+  assert.ok((u.lock ?? 0) > 1.9, 'вогонь іще заблоковано');
+  u.stance = 'prone'; u.ap = u.maxAp; u.grenades = 1;
+  assert.equal(throwRange(u), 5);
+  u.stance = 'stand'; assert.equal(throwRange(u), 8);
 });

@@ -623,6 +623,8 @@ export function reload(s: GameState, u: Unit): boolean {
 }
 
 export const GRENADE_RANGE = 8;
+/** Лежачи кидок коротший: з-під себе, без замаху — 5 клітинок замість 8. */
+export const throwRange = (u: Unit) => u.stance === 'prone' ? 5 : GRENADE_RANGE;
 export const BLAST = 1.9;
 
 export interface GrenadeResult {
@@ -641,8 +643,8 @@ export interface GrenadeResult {
 
 /** Можно ли кинуть гранату в клетку: дальность и исследованная клетка. */
 export function canThrow(s: GameState, u: Unit, x: number, y: number): boolean {
-  return u.grenades > 0 && u.ap > 0 && u.stance !== 'prone' && x >= 0 && y >= 0 && x < s.size && y < s.size &&
-    Math.hypot(u.x - x, u.y - y) <= GRENADE_RANGE && s.seen[y][x];
+  return u.grenades > 0 && u.ap > 0 && x >= 0 && y >= 0 && x < s.size && y < s.size &&
+    Math.hypot(u.x - x, u.y - y) <= throwRange(u) && s.seen[y][x];
 }
 
 /** Бросок гранаты: тратит гранату и AP, затем взрыв. */

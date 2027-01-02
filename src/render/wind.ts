@@ -85,6 +85,8 @@ if (uSnowTop > 0.0) { float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1
 export const FIRE = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -99, 0, 0)) };
 /** Дощ: 0..1 — поверхні темнішають і блищать, верхні грані (дахи, плечі, шолом) — найбільше. */
 export const WET = { value: 0 };
+/** Тіні хмар (0..1) і текстура шуму, що й на землі: тінь пливе і по будинках, деревах, бійцях. */
+export const CLOUD = { value: 0 }, CLOUD_TEX: { value: THREE.Texture | null } = { value: null };
 export function wetLit<M extends THREE.Material>(m: M): M {
   if (m.userData.wetLit || !(m as unknown as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m; m.userData.wetLit = true;
   const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.bind(m);
@@ -99,15 +101,16 @@ if (uWetS > 0.0) { float upF = clamp(dot(normal, normalize((viewMatrix * vec4(0.
 export function fireLit<M extends THREE.Material>(m: M): M {
   if (m.userData.fireLit) return m; m.userData.fireLit = true; wetLit(m);
   const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.bind(m);
-  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.uniforms.uFire = FIRE; sh.uniforms.uFT = WIND.uTime;
+  m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); sh.uniforms.uFire = FIRE; sh.uniforms.uFT = WIND.uTime; sh.uniforms.uCloudS = CLOUD; sh.uniforms.tCloudS = CLOUD_TEX;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;').replace('#include <project_vertex>', `#include <project_vertex>
 { vec4 fw = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
 fw = instanceMatrix * fw;
 #endif
 vFW = (modelMatrix * fw).xyz; }`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW; uniform vec4 uFire[8]; uniform float uFT;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW; uniform vec4 uFire[8]; uniform float uFT; uniform float uCloudS; uniform sampler2D tCloudS;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+if (uCloudS > 0.0) { vec2 cu = (vFW.xz + vec2(vFW.y * 0.6, vFW.y * 0.3)) * 0.022 + vec2(uFT * 0.0055, uFT * 0.0028); float cs = smoothstep(0.45, 0.7, texture2D(tCloudS, cu).r * 0.6 + texture2D(tCloudS, cu * 2.3 + 0.37).r * 0.5); diffuseColor.rgb *= 1.0 - 0.22 * cs * uCloudS; }
 for (int i = 0; i < 8; i++) { vec4 f = uFire[i]; if (f.w <= 0.0) continue; vec3 d = vFW - f.xyz; float q = dot(d, d);
   if (q > 16.0) continue; float fl = .8 + .2 * sin(uFT * 13.0 + float(i) * 2.1) * sin(uFT * 7.3 + float(i));
   totalEmissiveRadiance += vec3(1.0, .42, .12) * (diffuseColor.rgb * .55 + .03) * f.w * fl * 2.2 / (1.0 + q * 1.1) * smoothstep(16.0, 5.0, q); }`); };

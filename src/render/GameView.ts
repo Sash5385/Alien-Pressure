@@ -18,7 +18,7 @@ import { DROP_AT, endReload, RELOAD_SECS } from './hold';
 import { Litter } from './litter';
 import { applyTwoHands, EYE_MATS, gunForWeapon, setWinter, WEATHER_FX, spawnCover, spawnModel, type Spawned } from './models';
 import { buildShip } from './ship';
-import { FIRE, fireLit, SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec, WET } from './wind';
+import { FIRE, fireLit, SNOW, snowTop, sway, tickWind, WIND, windBlast, windVec, WET, CLOUD, CLOUD_TEX } from './wind';
 import { Leaves } from './leaves';
 import { containerGeo, crateGeo, deadGeo, flowerGeo, grassClumpGeo } from './props';
 import { lodMeshes, lowGeo, shrubGeo, stoneGeo, treeGeo, updateLod } from './foliage';
@@ -523,7 +523,7 @@ export class GameView {
       { const d = SUN_RIM.dir.value.copy(this.sun.position).sub(this.sun.target.position).normalize(), low = 1 - Math.min(1, Math.max(0, (d.y - 0.25) / 0.45)); // що нижче сонце, то яскравіший контур
         SUN_RIM.amt.value = this.quality === 'low' ? 0 : this.sun.intensity * 0.6 * low * (1 - this.nightAmt * 0.9) * (this.getWeather() === 'fog' || this.getWeather() === 'rain' ? 0.3 : 1);
         d.transformDirection(this.camera.matrixWorldInverse); SUN_RIM.col.value.copy(this.sun.color); } if (!this.state.huge) this.updateMist();
-      GROUND_CLOUD.value = (this.skyU?.cloud.value ?? 0) * (1 - this.nightAmt) * (this.getWeather() === 'rain' || this.getWeather() === 'fog' ? 0.3 : 1);
+      CLOUD.value = GROUND_CLOUD.value = (this.skyU?.cloud.value ?? 0) * (1 - this.nightAmt) * (this.getWeather() === 'rain' || this.getWeather() === 'fog' ? 0.3 : 1);
       this.dustLight.set(0xffffff).lerp(this.sun.color, 0.35).multiplyScalar(1 - 0.62 * this.nightAmt); this.fxN.light.copy(this.dustLight); // дим і пил: темніші вночі, теплі на заході
       if (this.state.huge) { if (this.skyMesh) this.skyMesh.position.set(this.controls.target.x, 0, this.controls.target.z); this.hugeT += rawDt; if (this.hugeT > 0.15) { this.hugeT = 0; this.updateHuge(); this.updateFacades(); } }
       if (this.prints.length) { const now = this.clock.elapsedTime; this.prints = this.prints.filter(p => { const k = (now - p.t0) / (GROUND_SNOW.value ? 130 : 40); if (k >= 1) { this.scene.remove(p.m); (p.m.material as THREE.Material).dispose(); return false; } (p.m.material as THREE.MeshLambertMaterial).opacity = (GROUND_SNOW.value ? 0.55 : 0.38) * (1 - k); return true; }); }
@@ -1290,6 +1290,7 @@ export class GameView {
       if ((e.sp.rev ?? 0) !== e.rev && ((e.sp.open?.length ?? 0) !== (e.b.userData.open ?? 0) || performance.now() - this.boomT < 2500 || performance.now() - (this.revT.get(e.sp) ?? (this.revT.set(e.sp, performance.now()), Infinity)) > 2500)) { // стену пробили: перестраиваем модель (коли снаряд уже долетів)
         this.revT.delete(e.sp); if (e.sp.floors < e.b.userData.floors.length) this.sinkFloor(e.b, e.w, e.d);
         this.scene.remove(e.b); e.b.traverse(o => (o as THREE.Mesh).geometry?.dispose());
+        if (this.drips) { this.scene.remove(this.drips); this.drips.geometry.dispose(); (this.drips.material as THREE.Material).dispose(); this.drips = null; this.buildDrips(); } // будинок змінився (обвал) — струмені заново
         const nb = buildBuilding(e.sp); nb.position.copy(e.b.position); nb.userData.open = e.sp.open?.length ?? 0; this.scene.add(nb); e.b = nb; e.rev = e.sp.rev ?? 0; if (e.fac) { for (const _ of e.fac = this.facade(e)) void _; nb.userData.on = true; }
       }
       const inb = (u: Unit) => u.x >= e.x && u.x < e.x + e.w && u.y >= e.y && u.y < e.y + e.d;
@@ -1481,7 +1482,7 @@ export class GameView {
     const sandCol = { ruins: [0.5, 0.45, 0.38], forest: [0.42, 0.32, 0.18], lake: [0.72, 0.64, 0.42] }[biome];
     ground.customProgramCacheKey = () => 'ground-soft';
     ground.onBeforeCompile = sh => { // грунт и песок вместо зелени по маске вершин; у воды бегущая пена по уровню воды
-      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uWet = GROUND_WET; sh.uniforms.uSnow = GROUND_SNOW; sh.uniforms.uFrost = FROST; sh.uniforms.uSkyRef = GROUND_SKY; sh.uniforms.uCloud = GROUND_CLOUD; sh.uniforms.tGrass = { value: tGrass }; sh.uniforms.tDirt = { value: tDirt }; sh.uniforms.uSand = { value: new THREE.Vector3(...sandCol) };
+      sh.uniforms.uTime = WIND.uTime; sh.uniforms.uWet = GROUND_WET; sh.uniforms.uSnow = GROUND_SNOW; sh.uniforms.uFrost = FROST; sh.uniforms.uSkyRef = GROUND_SKY; sh.uniforms.uCloud = GROUND_CLOUD; sh.uniforms.tGrass = { value: tGrass }; sh.uniforms.tDirt = { value: tDirt }; CLOUD_TEX.value = tDirt; sh.uniforms.uSand = { value: new THREE.Vector3(...sandCol) };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float sand; varying float vSand; varying vec3 vW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = sand; vW = (modelMatrix * vec4(position, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSand; varying vec3 vW; uniform float uTime; uniform float uWet; uniform float uSnow; uniform float uFrost; uniform vec3 uSkyRef; uniform float uCloud; uniform vec3 uSand; uniform sampler2D tGrass; uniform sampler2D tDirt;')
@@ -2538,6 +2539,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     fog.color.set(this.baseFog.color); fog.near = this.baseFog.near; fog.far = this.baseFog.far;
     this.renderer.toneMappingExposure = 3.5; this.sun.color.set(0xfff0d0); this.sun.intensity = 2.0; this.hemi.intensity = 1.3;
     if (this.rain) { this.scene.remove(this.rain); this.rain.geometry.dispose(); this.rain = null; }
+    if (this.drips) { this.scene.remove(this.drips); this.drips.geometry.dispose(); (this.drips.material as THREE.Material).dispose(); this.drips = null; }
     if (this.splash) { this.scene.remove(this.splash); this.splash.geometry.dispose(); (this.splash.material as THREE.Material).dispose(); this.splash = null; }
     if (this.snow) { this.scene.remove(this.snow); this.snow.geometry.dispose(); this.snow = null; }
     if (this.torch) { this.scene.remove(this.torch, this.torch.target); this.torch = null; }
@@ -2599,6 +2601,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
           vertexShader: 'attribute float aT0; uniform float uT, uPx; varying float vA; void main(){ float a = clamp((uT - aT0) / 0.32, 0.0, 1.0); vA = (1.0 - a) * step(uT - aT0, 0.32); vec4 mv = modelViewMatrix * vec4(position + vec3(0.0, a * 0.06, 0.0), 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = min(uPx * (0.07 + a * 0.18) / -mv.z, 22.0); }',
           fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float ring = smoothstep(0.55, 0.8, d) * (1.0 - smoothstep(0.85, 1.0, d)) + (1.0 - smoothstep(0.0, 0.35, d)) * 0.6; if (vA * ring < 0.02) discard; gl_FragColor = vec4(0.88, 0.92, 1.0, vA * ring * 0.65); }' }));
         this.splash.frustumCulled = false; this.scene.add(this.splash);
+        this.buildDrips();
       }
     }
   }
@@ -2649,6 +2652,26 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
     r.position.set(this.controls.target.x, 0, this.controls.target.z);
   }
   private snow: THREE.Points | null = null;
+  private drips: THREE.LineSegments | null = null;
+  /** Дощ: вода стікає з дахів — струмені з кутів (ринви) і рідші з карниза, рвані, біжать донизу. */
+  private buildDrips() {
+    const bs = this.state.bldgs ?? []; if (!bs.length) return;
+    const pos: number[] = [], ph: number[] = [];
+    const add = (x: number, z: number, top: number, bot: number, k: number) => { pos.push(x, top, z, x, bot, z); ph.push(k, top - bot, k, 0); };
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (const sp of bs) { if (sp.x === undefined || sp.y === undefined) continue; const b = { x: sp.x, y: sp.y, w: sp.w, d: sp.d };
+      const base = this.hy(sp.x + (sp.w >> 1), sp.y + (sp.d >> 1)), top = base + sp.floors * STOREY - 0.05, bot = base + 0.02, o = 0.08;
+      for (const [cx, cz] of [[b.x - o, b.y - o], [b.x + b.w + o, b.y - o], [b.x - o, b.y + b.d + o], [b.x + b.w + o, b.y + b.d + o]]) add(cx, cz, top, bot, rnd() * 10);
+      for (let i = 0; i < Math.round((b.w + b.d) * 0.5); i++) { const side = rnd() < 0.5, t = rnd(); // карниз: кілька тонших
+        const x = side ? b.x + t * b.w : (rnd() < 0.5 ? b.x - o : b.x + b.w + o), z = side ? (rnd() < 0.5 ? b.y - o : b.y + b.d + o) : b.y + t * b.d;
+        add(x, z, top, bot, rnd() * 10 + 20); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aPh', new THREE.Float32BufferAttribute(ph, 2));
+    this.drips = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: true, uniforms: { uT: WIND.uTime, ...THREE.UniformsLib.fog },
+      vertexShader: 'attribute vec2 aPh; varying vec2 vP; \n#include <fog_pars_vertex>\nvoid main(){ vP = aPh; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition; \n#include <fog_vertex>\n}',
+      fragmentShader: 'uniform float uT; varying vec2 vP; \n#include <fog_pars_fragment>\nvoid main(){ float thin = step(20.0, vP.x); float f = fract(vP.y * (thin > 0.5 ? 1.6 : 2.4) + uT * (thin > 0.5 ? 2.2 : 3.0) + vP.x); float a = smoothstep(0.0, 0.15, f) * (1.0 - smoothstep(0.55 - thin * 0.25, 0.8 - thin * 0.25, f)); if (a < 0.02) discard; gl_FragColor = vec4(0.78, 0.86, 0.95, a * (thin > 0.5 ? 0.35 : 0.6)); \n#include <fog_fragment>\n}' }));
+    this.drips.frustumCulled = false; this.scene.add(this.drips);
+  }
   private splash: THREE.Points | null = null; private splT = 0; private splI = 0;
   private addSplash(x: number, z: number) {
     const sp = this.splash; if (!sp) return; const cx = Math.floor(x), cz = Math.floor(z);
