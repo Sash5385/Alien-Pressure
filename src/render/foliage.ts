@@ -75,20 +75,24 @@ export function treeGeo(kind: 0 | 1 | 2, dens = 1): THREE.BufferGeometry {
   } else {
     const rnd = rand(7);
     b.add(limb([0, -0.05, 0], [0, 1.9, 0], 0.095, 0.02, 10), 0x3a281a, 0x5e4630, 0, 1.4);
-    const lo = new THREE.Color(0x16341f), hi = new THREE.Color(0x4d8048), tiers = 8;
-    for (let k = 0; k < tiers; k++) { // яруси хвойних лап: кожна — згин донизу
-      const f = k / (tiers - 1), y = 0.55 + f * 1.55, R = 0.62 * (1 - f) ** 0.85 + 0.1, m = Math.max(5, Math.round((13 - f * 7) * Math.sqrt(dens)));
-      for (let i = 0; i < m; i++) {
-        const a = (i + (k % 2) * 0.5 + rnd() * 0.35) / m * Math.PI * 2, r = R * (0.85 + rnd() * 0.3), w = r * 0.36 * big + 0.03, dx = Math.cos(a), dz = Math.sin(a), up = 0.2 + rnd() * 0.05;
-        const at = (rr: number, h: number, sd: number) => new THREE.Vector3(dx * rr - dz * sd, y + h, dz * rr + dx * sd);
-        const p0 = at(0, up, 0), p1 = at(r * 0.6, up * 0.35, w), p2 = at(r * 0.6, up * 0.35, -w), p3 = at(r, -0.12 - rnd() * 0.05, 0), md = at(r * 0.6, up * 0.35 + 0.06, 0);
-        const c0 = lo.clone().multiplyScalar(0.7), c1 = lo.clone().lerp(hi, 0.35 + f * 0.4 + (rnd() - 0.5) * 0.2), c2 = c1.clone().lerp(hi, 0.5), nl = new THREE.Vector3(dx - dz * 0.5, 0.75, dz + dx * 0.5).normalize(), nr = new THREE.Vector3(dx + dz * 0.5, 0.75, dz - dx * 0.5).normalize();
-        b.tri(p0, p1, md, nl, c0, c1, c1); b.tri(p0, md, p2, nr, c0, c1, c1); b.tri(md, p1, p3, nl, c1, c1, c2); b.tri(md, p3, p2, nr, c1, c2, c1);
+    const lo = new THREE.Color(0x16341f), hi = new THREE.Color(0x4d8048), tiers = 7, S = 18;
+    const fn = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+    const face = (a: THREE.Vector3, b2: THREE.Vector3, c: THREE.Vector3, ca: THREE.Color, cb: THREE.Color, cc: THREE.Color) => { e1.subVectors(b2, a); e2.subVectors(c, a); fn.crossVectors(e1, e2).normalize(); if (fn.y < 0) { fn.negate(); b.tri(a, c, b2, fn, ca, cc, cb); } else b.tri(a, b2, c, fn, ca, cb, cc); };
+    for (let k = 0; k < tiers; k++) { // яруси-«спіднички»: округлий купол із хвилястим обвислим краєм
+      const f = k / (tiers - 1), y = 0.55 + f * 1.5, R = 0.66 * (1 - f) ** 0.85 + 0.12, m = 5 + Math.round((1 - f) * 4), ph = rnd() * 6.283, up = 0.24;
+      const ring = (t: number, i: number) => { const a = i / S * Math.PI * 2, w = Math.sin(a * m + ph), r = R * t * (1 + (t > 0.9 ? 0.13 * w : 0.04 * w)), h = y + up * (1 - t * t) - (t > 0.9 ? 0.16 + 0.06 * (1 - w) : 0); return new THREE.Vector3(Math.cos(a) * r, h, Math.sin(a) * r); };
+      const cTop = lo.clone().lerp(hi, 0.25 + f * 0.35), cMid = lo.clone().lerp(hi, 0.5 + f * 0.35), cEdge = lo.clone().lerp(hi, 0.75 + f * 0.2), cIn = lo.clone().multiplyScalar(0.6);
+      const top = new THREE.Vector3(0, y + up, 0);
+      for (let i = 0; i < S; i++) {
+        const a1 = ring(0.5, i), b1 = ring(0.5, i + 1), a2 = ring(1, i), b2 = ring(1, i + 1), v = (0.9 + rnd() * 0.2);
+        face(top, b1, a1, cTop, cMid, cMid); face(a1, b1, b2, cMid, cMid, cEdge.clone().multiplyScalar(v)); face(a1, b2, a2, cMid, cEdge.clone().multiplyScalar(v), cEdge.clone().multiplyScalar(v));
+        const ia = new THREE.Vector3(a2.x * 0.55, a2.y - 0.05, a2.z * 0.55), ib = new THREE.Vector3(b2.x * 0.55, b2.y - 0.05, b2.z * 0.55); // темний спід ярусу — щоб не світилося наскрізь
+        b.tri(a2, b2, ib, new THREE.Vector3(0, -1, 0), cEdge, cEdge, cIn); b.tri(a2, ib, ia, new THREE.Vector3(0, -1, 0), cEdge, cIn, cIn);
       }
     }
     b.add(new THREE.ConeGeometry(0.4, 1.5, 12, 1, true).translate(0, 1.28, 0), 0x0e2214, 0x1f3f26, 0.5, 2); // темна серцевина, щоб не світилося наскрізь
     b.add(new THREE.ConeGeometry(0.09, 0.3, 8, 1, true).translate(0, 2.25, 0), 0x2f5a34, 0x5c8f52, 2.1, 2.4);
-    return smoothNormals(b.geo(), 0.6); // м'якше світло на лапах — округла ялинка
+    return smoothNormals(b.geo(), 0.85); // м'яке світло — округла ялинка
   }
   return b.geo();
 }
