@@ -331,7 +331,7 @@ export class GameView {
     { // старт: камера на загоні (центр бійців), трохи позаду й зверху — загін видно одразу на будь-якому екрані
       const hs = state.units.filter(u => u.team === 'human' && u.hp > 0), k = hs.length || 1;
       const cx = hs.length ? hs.reduce((a, u) => a + u.x, 0) / k + 0.5 : n / 2, cz = hs.length ? hs.reduce((a, u) => a + u.y, 0) / k + 0.5 : n - 6;
-      const tz = cz - 3; // ціль трохи попереду загону: видно і бійців, і куди йти
+      const tz = cz - 5; // ціль трохи попереду загону: видно і бійців, і куди йти
       const tall = host.clientHeight > host.clientWidth * 1.2 ? 1.45 : 1; // телефон портретно: камера далі, щоб увесь загін влазив по ширині
       this.controls.target.set(cx, 0, tz); this.camera.position.set(cx, 11 * tall, tz + 10 * tall);
     }
@@ -2326,7 +2326,9 @@ void main(){
     this.syncUnits(true);
     return true;
   }
-  panTo(x: number, y: number) { this.focus = new THREE.Vector3(x + 0.5, 0, y + 0.5); }
+  panTo(x: number, y: number, unit = false) { this.focus = new THREE.Vector3(x + 0.5, 0, y + 0.5); if (unit) this.ahead(this.focus); }
+  /** Зсув цілі камери вперед по погляду — боєць опиняється в нижній частині екрана, видно більше попереду */
+  private ahead(v: THREE.Vector3) { const c = this.camera.position, t = this.controls.target, fx = t.x - c.x, fz = t.z - c.z, l = Math.hypot(fx, fz); if (l < 0.5) return v; const k = Math.min(9, c.distanceTo(t) * 0.24) / l; v.x += fx * k; v.z += fz * k; return v; }
   focusOn(x: number, y: number) { if (this.autoCam && !this.state.rt) this.focus = new THREE.Vector3(x + 0.5, 0, y + 0.5); }
   unfocus() { this.focus = null; }
   /* ---------- погода, следы, подсказки ---------- */
@@ -2926,7 +2928,7 @@ void main(){ vec2 q = vP * 0.11 + vec2(uTime * 0.035, uTime * 0.015); float k = 
       this.camera.position.copy(t).addScaledVector(off, nd / Math.max(d, 1e-4));
       if (Math.abs(this.zoomGoal - nd) < 0.02) this.zoomGoal = null;
     }
-    if (this.follow && !this.dragging) { const id = this.state.selectedId, m = id != null ? this.unitMeshes.get(id) : undefined; if (m && (this.vel.get(id!) ?? 0) > 0.3) this.focus = this.followV.set(m.position.x, 0, m.position.z); } // камера за бійцем, поки той іде
+    if (this.follow && !this.dragging) { const id = this.state.selectedId, m = id != null ? this.unitMeshes.get(id) : undefined; if (m && (this.vel.get(id!) ?? 0) > 0.3) this.focus = this.ahead(this.followV.set(m.position.x, 0, m.position.z)); } // камера за бійцем, поки той іде
     if (!this.focus) return;
     const t = this.controls.target, k = 1 - Math.exp(-3 * dt);
     const dx = (this.focus.x - t.x) * k, dz = (this.focus.z - t.z) * k;
@@ -3769,7 +3771,7 @@ void main(){ vec2 off = vec2(0.0);
     }
     const at = s.units.find(v => v.hp > 0 && v.x === x && v.y === y && isVisible(s, v));
     const sel = s.units.find(v => v.id === s.selectedId && v.hp > 0);
-    if (at?.team === 'human') { if (tapSoldier(s, at.id)) this.focusOn(at.x, at.y); sfx('select'); } // тап — вибір/зняти вибір, подвійний — коло дій
+    if (at?.team === 'human') { if (tapSoldier(s, at.id) && this.autoCam && !s.rt) this.panTo(at.x, at.y, true); sfx('select'); } // тап — вибір/зняти вибір, подвійний — коло дій
     else if (at?.team === 'alien') { if (sel) { s.targetId = at.id; s.targetBarrel = null; if (s.rt && !sel.down) { orderAttack(sel, at); sfx('click'); } } }
     else if (barrelAt(s, x, y)) { if (sel) { s.targetBarrel = { x, y }; s.targetId = null; } }
     else if (s.rt) { // реальное время: приказ идти

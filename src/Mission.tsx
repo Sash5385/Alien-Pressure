@@ -206,13 +206,13 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
       if (e.code === 'KeyG') hot.current.gren?.(); // G — граната
       if (/^Digit[1-9]$/.test(e.code)) { // 1–9: вибрати бійця за номером
         const n = st.units.filter(v => v.team === 'human' && v.hp > 0)[+e.code.slice(5) - 1];
-        if (n) { st.selectedId = n.id; st.radialOff = true; view.current?.panTo(n.x, n.y); view.current?.syncUnits(); rerender(); }
+        if (n) { st.selectedId = n.id; st.radialOff = true; view.current?.panTo(n.x, n.y, true); view.current?.syncUnits(); rerender(); }
       }
       if (e.code === 'Tab') { // Tab / Shift+Tab: наступний / попередній живий боєць
         e.preventDefault();
         const hs = st.units.filter(v => v.team === 'human' && v.hp > 0); if (!hs.length) return;
         const i = hs.findIndex(v => v.id === st.selectedId), n = hs[(i + (e.shiftKey ? -1 : 1) + hs.length) % hs.length];
-        st.selectedId = n.id; st.radialOff = true; view.current?.panTo(n.x, n.y); view.current?.syncUnits(); rerender();
+        st.selectedId = n.id; st.radialOff = true; view.current?.panTo(n.x, n.y, true); view.current?.syncUnits(); rerender();
       }
     };
     window.addEventListener('keydown', key);
@@ -418,7 +418,7 @@ export function Mission({ initial, onExit, onSave, sandbox, daily }: { initial: 
     tapSoldier(s, id);
     sfx('select');
     const u = s.units.find(v => v.id === id);
-    if (u) view.current!.panTo(u.x, u.y); // кнопка бойца сверху: камера сразу к нему, в любом режиме
+    if (u) view.current!.panTo(u.x, u.y, true); // кнопка бойца сверху: камера сразу к нему, в любом режиме
     view.current!.syncUnits();
     rerender();
   };
